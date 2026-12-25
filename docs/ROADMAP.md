@@ -19,8 +19,8 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 |---|---|---|
 | Known-vulnerable packages replaced, weekly security check green again | The check has failed since late November and hid new findings | **done** |
 | Off-server backups | The database is dumped only at each deploy, onto the same disk: one broken disk loses everything | **needs a decision**: where to, and root on the server |
-| Download page says what the app does today | It still asks for a server address and an account made by an administrator | **next** |
-| Password reset with a recovery code | A forgotten password locks a person out today; there is no mail server, so a code shown once at sign-up | **next** |
+| Download page says what the app does today | It asked for a server address and an account made by an administrator | **done** |
+| Password reset with a recovery code | A forgotten password locked a person out; there is no mail server, so a code is shown once at sign-up | **done** |
 | Export everything | Leaving must be as easy as joining: one ZIP with all PDFs | planned |
 | Delete my account | From the app and the web, without asking an administrator | planned |
 | Sign-up on the web | So that an account does not need the phone first | planned |
@@ -32,7 +32,7 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Home around documents: four quick actions, favourites, folders, recent | **done** |
 | Tools in three clear groups | **done** |
 | Viewer with pinch zoom and full screen | **done** |
-| Camera controls with labels | **next** |
+| Camera controls with labels | **done** |
 | Calmer page editor: fewer controls at once | planned |
 | Tablet and landscape layout: list and document side by side | planned |
 | Accessibility pass with a screen reader and the largest text size | planned |
@@ -42,10 +42,10 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Item | Status |
 |---|---|
 | Folders, favourites, trash with restore, on phone and web | **done** |
-| Find words inside an open document | **next** |
-| Filter by type and date | planned |
-| Move, tag and rename several documents at once | planned |
-| Notes on a document | planned |
+| Find words inside an open document, on phone and web | **done** |
+| Filter by type and date | **next** |
+| Move, tag and rename several documents at once | **next** |
+| Notes on a document | **next** |
 | Find duplicates | planned |
 
 ## 4. PDF tools
@@ -77,7 +77,7 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 |---|---|
 | Read aloud, without the internet | **done** |
 | Read aloud with the screen off | planned |
-| Reminders: when a bill is due, when an ID card or passport expires | planned |
+| Reminders: when a bill is due, when an ID card or passport expires | **next** |
 | Receipts to a spreadsheet (date, shop, total) | planned |
 | Private folder behind the fingerprint | planned |
 
@@ -87,7 +87,7 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 |---|---|
 | Folders, favourites and trash | **done** |
 | Upload by button or by dropping files, PDFs and pictures | **done** |
-| Previews in the list (a small picture made by the server) | **next** |
+| Previews in the list (a small picture made by the server) | **done** |
 | Edit pages: turn, reorder, delete | planned |
 | Install as an app | planned |
 | Two-step sign-in for administrators | planned |
@@ -101,9 +101,10 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 
 ## Order of the next rounds
 
-1. **Safe and findable:** recovery code, find inside a document, previews on the web, camera
-   labels, download page.
-2. **Everyday help:** reminders, filters, several documents at once, notes.
-3. **Yours to take along:** export everything, delete my account, sign-up on the web.
-4. **Bigger screens and capture:** tablet layout, book mode, whiteboard, widget.
-5. **Together:** links, then shared folders.
+Finished last: **Safe and findable** (recovery code, find inside a document, previews on the
+web, camera labels, download page).
+
+1. **Everyday help (next):** reminders, filters, several documents at once, notes.
+2. **Yours to take along:** export everything, delete my account, sign-up on the web.
+3. **Bigger screens and capture:** tablet layout, book mode, whiteboard, widget.
+4. **Together:** links, then shared folders.

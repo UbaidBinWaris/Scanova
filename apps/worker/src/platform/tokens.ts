@@ -8,6 +8,7 @@ export const ENCRYPTED_STORE = Symbol('ENCRYPTED_STORE');
 export const JOBS = Symbol('JOBS');
 export const CLOCK = Symbol('CLOCK');
 export const OCR_ENGINE = Symbol('OCR_ENGINE');
+export const PREVIEW_ENGINE = Symbol('PREVIEW_ENGINE');
 
 /** Source of the current time, injectable so tests can move it. */
 export type Clock = () => Date;

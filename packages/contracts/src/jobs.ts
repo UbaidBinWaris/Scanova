@@ -12,6 +12,8 @@ export const JOB_NAMES = {
   rotationRun: 'rotation.run',
   /** OCR one document's original PDF. */
   documentOcr: 'document.ocr',
+  /** Draw the small picture of one document's first page. */
+  documentPreview: 'document.preview',
   /** Periodic: purge documents past the trash retention. */
   trashPurge: 'trash.purge',
   /** Purge everything of a deleted (crypto-shredded) user. */
@@ -28,6 +30,7 @@ export const JOB_PAYLOAD_SCHEMAS = {
   [JOB_NAMES.rotationSweep]: EmptyPayloadSchema,
   [JOB_NAMES.rotationRun]: z.object({ runId: UuidSchema }).strict(),
   [JOB_NAMES.documentOcr]: z.object({ documentId: UuidSchema }).strict(),
+  [JOB_NAMES.documentPreview]: z.object({ documentId: UuidSchema }).strict(),
   [JOB_NAMES.trashPurge]: EmptyPayloadSchema,
   [JOB_NAMES.userPurge]: z.object({ userId: UuidSchema }).strict(),
   [JOB_NAMES.keyGarbageCollect]: EmptyPayloadSchema,

@@ -28,6 +28,11 @@
     <string name="feature_scan_camera_hd">HD photos</string>
     <string name="feature_scan_camera_auto_capture">Auto capture</string>
     <string name="feature_scan_camera_auto_enhance">Auto enhance</string>
+    <!-- The words under the camera's icons. Very short: five share one row on a small phone. -->
+    <string name="feature_scan_camera_hd_short">HD</string>
+    <string name="feature_scan_camera_auto_capture_short">Auto</string>
+    <string name="feature_scan_camera_auto_enhance_short">Enhance</string>
+    <string name="feature_scan_camera_undo_short">Undo</string>
     <string name="feature_scan_camera_notice_flash_off">Flash off</string>
     <string name="feature_scan_camera_notice_flash_auto">Flash on when needed</string>
     <string name="feature_scan_camera_notice_flash_on">Flash on</string>

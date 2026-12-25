@@ -46,6 +46,15 @@ interface AuthRepository {
     /** Changes the password. On success the server revokes every other session. */
     suspend fun changePassword(currentPassword: String, newPassword: String): AppResult<User>
 
+    /**
+     * Sets a new password with a recovery code and signs in. Returns the next code:
+     * the one that was used is spent, and the server does not show the new one again.
+     */
+    suspend fun recover(email: String, recoveryCode: String, newPassword: String): AppResult<String>
+
+    /** Makes a new recovery code and returns it, for this one time. The one before stops working. */
+    suspend fun createRecoveryCode(currentPassword: String): AppResult<String>
+
     /** Fetches the account from the server (name, storage use). */
     suspend fun refreshUser(): AppResult<User>
 
@@ -134,6 +143,30 @@ internal class AuthRepositoryImpl(
                 }
             }
         }
+
+    override suspend fun recover(email: String, recoveryCode: String, newPassword: String): AppResult<String> =
+        withContext(dispatchers.io) {
+            when (val result = remote.recover(email.trim(), recoveryCode.trim(), newPassword, deviceInfo.current())) {
+                is AppResult.Failure -> result
+                is AppResult.Success -> when (val adopted = adopt(result.value.tokens)) {
+                    is AppResult.Failure -> adopted
+                    is AppResult.Success -> AppResult.Success(result.value.recoveryCode)
+                }
+            }
+        }
+
+    override suspend fun createRecoveryCode(currentPassword: String): AppResult<String> = withContext(dispatchers.io) {
+        when (val result = remote.createRecoveryCode(currentPassword)) {
+            is AppResult.Failure -> result
+            is AppResult.Success -> {
+                values.get(KEY_USER)?.let(::decodeUser)?.let { user ->
+                    val updated = user.copy(recoveryCodeCreatedAt = result.value.createdAt)
+                    values.put(KEY_USER, JSON.encodeToString(CachedUser.serializer(), updated))
+                }
+                AppResult.Success(result.value.code)
+            }
+        }
+    }
 
     override suspend fun refreshUser(): AppResult<User> = withContext(dispatchers.io) {
         when (val result = remote.me()) {
@@ -238,6 +271,7 @@ internal class AuthRepositoryImpl(
         mustChangePassword = mustChangePassword,
         storageUsedBytes = storageUsedBytes,
         storageQuotaBytes = storageQuotaBytes,
+        recoveryCodeCreatedAt = recoveryCodeCreatedAt,
     )
 
     private fun CachedUser.toDomain() = User(
@@ -247,6 +281,7 @@ internal class AuthRepositoryImpl(
         mustChangePassword = mustChangePassword,
         storageUsedBytes = storageUsedBytes,
         storageQuotaBytes = storageQuotaBytes,
+        recoveryCodeCreatedAt = parseInstantOrNull(recoveryCodeCreatedAt),
     )
 
     private fun SessionDto.toDomain() = DeviceSession(
@@ -267,6 +302,8 @@ internal class AuthRepositoryImpl(
         val mustChangePassword: Boolean,
         val storageUsedBytes: Long,
         val storageQuotaBytes: Long?,
+        /** With a default: an account stored by an earlier version of the app has no such field. */
+        val recoveryCodeCreatedAt: String? = null,
     )
 
     private companion object {

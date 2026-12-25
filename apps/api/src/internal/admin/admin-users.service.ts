@@ -208,6 +208,9 @@ export class AdminUsersService {
       data: {
         passwordHash: await this.passwords.hash(temporaryPassword),
         mustChangePassword: true,
+        // An administrator resets an account to take it back, so an older code must not open it.
+        recoveryCodeHash: null,
+        recoveryCodeCreatedAt: null,
       },
     });
     await this.sessions.revokeAll(user.id);

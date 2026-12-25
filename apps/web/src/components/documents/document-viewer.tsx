@@ -16,10 +16,14 @@ import {
 import { useToast } from '@/components/ui/toast';
 import { cn } from '@/lib/cn';
 import { pageFileName, safeFileName } from '@/lib/filename';
+import { searchFromHash } from '@/lib/library';
 import { openPdf, renderPageToJpeg, saveBlob } from '@/lib/pdf';
 import { PATHS } from '@/lib/surface';
+import { FindBar } from './find-bar';
+import { FoundWords } from './found-words';
 import { PageCanvas } from './page-canvas';
 import { useElementWidth, useNearViewport } from './use-element-width';
+import { useFind } from './use-find';
 
 type LoadState =
   | { readonly status: 'loading' }
@@ -38,11 +42,14 @@ export function DocumentViewer({
   documentId,
   title,
   pages,
+  hasSearchablePdf,
 }: {
   documentId: string;
   title: string;
   /** The server's page list (originals and recipes), when the phone backed it up. */
   pages: readonly DocumentPage[] | null;
+  /** The server has a copy of the PDF with its recognised text: what "Find" searches. */
+  hasSearchablePdf: boolean;
 }): ReactNode {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -111,7 +118,15 @@ export function DocumentViewer({
       </div>
     );
   }
-  return <ReadyViewer pdf={state.pdf} documentId={documentId} title={title} pages={pages} />;
+  return (
+    <ReadyViewer
+      pdf={state.pdf}
+      documentId={documentId}
+      title={title}
+      pages={pages}
+      hasSearchablePdf={hasSearchablePdf}
+    />
+  );
 }
 
 function ReadyViewer({
@@ -119,11 +134,13 @@ function ReadyViewer({
   documentId,
   title,
   pages,
+  hasSearchablePdf,
 }: {
   pdf: PDFDocumentProxy;
   documentId: string;
   title: string;
   pages: readonly DocumentPage[] | null;
+  hasSearchablePdf: boolean;
 }): ReactNode {
   const { notify } = useToast();
   const count = pdf.numPages;
@@ -138,6 +155,18 @@ function ReadyViewer({
   const go = (page: number): void => {
     setCurrent(Math.min(count, Math.max(1, page)));
   };
+
+  // This part is only ever drawn in the browser, once the PDF is there.
+  const [openedWith] = useState(() => searchFromHash(window.location.hash));
+  const find = useFind({
+    documentId,
+    pdf,
+    hasSearchablePdf,
+    initialQuery: openedWith,
+    page: current,
+    onShowPage: go,
+  });
+  const found = find.state.status === 'done' ? find.state : null;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'ArrowRight' || event.key === 'PageDown') {
@@ -209,6 +238,7 @@ function ReadyViewer({
         aria-label={`Page ${current} of ${count}`}
         className="flex min-w-0 flex-1 flex-col gap-4"
       >
+        <FindBar find={find} viewerRef={stageRef} />
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1">
             <Button
@@ -308,12 +338,17 @@ function ReadyViewer({
           className="overflow-auto rounded-lg border border-border bg-surface-low p-0"
         >
           <div className={cn('flex min-w-full', zoom <= 1 ? 'justify-center' : 'justify-start')}>
-            <PageCanvas
-              pdf={pdf}
-              pageNumber={current}
-              cssWidth={pageWidth}
-              label={`Page ${current} of ${count}`}
-            />
+            <div className="relative">
+              <PageCanvas
+                pdf={pdf}
+                pageNumber={current}
+                cssWidth={pageWidth}
+                label={`Page ${current} of ${count}`}
+              />
+              {found !== null ? (
+                <FoundWords matches={found.matches} position={found.position} page={current} />
+              ) : null}
+            </div>
           </div>
         </div>
         <p className="text-xs text-muted-foreground">

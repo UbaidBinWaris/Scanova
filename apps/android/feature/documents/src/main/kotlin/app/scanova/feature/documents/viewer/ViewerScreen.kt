@@ -25,11 +25,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
@@ -43,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,6 +89,7 @@ import app.scanova.feature.documents.R
 import app.scanova.feature.documents.common.FolderBadge
 import app.scanova.feature.documents.common.FolderDialog
 import app.scanova.feature.documents.common.ReadableWidth
+import app.scanova.feature.documents.common.SearchTopBar
 import app.scanova.feature.documents.common.SyncBadge
 import app.scanova.feature.documents.common.SyncBadgeKind
 import app.scanova.feature.documents.common.formatDate
@@ -129,13 +133,37 @@ internal fun ViewerRoute(
     BackHandler(enabled = pageOnly) { pageOnlyWanted = false }
     if (pageOnly) HideSystemBars()
 
+    val find = state.find
+    BackHandler(enabled = find != null && !pageOnly, onBack = viewModel::onCloseFind)
+    // Turning the phone starts this again, but only a move to another place turns the page.
+    val move = find?.moves ?: 0
+    var shownMove by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(move) {
+        if (move != shownMove) {
+            shownMove = move
+            find?.current?.let { pagerState.animateScrollToPage(it.page) }
+        }
+    }
+
     Scaffold(
         topBar = {
-            if (!pageOnly) {
+            if (find != null && !pageOnly) {
+                SearchTopBar(
+                    query = find.query,
+                    onQueryChange = { viewModel.onFindQueryChange(it, pagerState.currentPage) },
+                    onClose = viewModel::onCloseFind,
+                    label = stringResource(R.string.feature_documents_find),
+                )
+            } else if (!pageOnly) {
                 ScanovaTopBar(
                     title = document?.title.orEmpty(),
                     onBack = onBack,
                     actions = {
+                        if (pages != null) {
+                            IconButton(onClick = viewModel::onOpenFind) {
+                                Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.feature_documents_find))
+                            }
+                        }
                         if (document != null) {
                             FavoriteToggle(document.favorite, enabled = !state.isWorking, onToggle = viewModel::onToggleFavorite)
                         }
@@ -144,7 +172,9 @@ internal fun ViewerRoute(
             }
         },
         bottomBar = {
-            if (document != null && !pageOnly) {
+            if (find != null && !pageOnly) {
+                FindBar(find = find, pageCount = pages?.aspectRatios?.size ?: 0, onStep = viewModel::onFindStep)
+            } else if (document != null && !pageOnly) {
                 ViewerActionBar(
                     enabled = !state.isWorking,
                     canRetryUpload = document.syncState == SyncState.FAILED,
@@ -174,7 +204,7 @@ internal fun ViewerRoute(
                 .padding(padding),
         ) {
             if (!pageOnly) WorkingIndicator(state.isWorking)
-            if (document != null && !pageOnly) {
+            if (document != null && !pageOnly && find == null) {
                 DocumentInfo(
                     document = document,
                     signedIn = state.signedIn,
@@ -208,12 +238,13 @@ internal fun ViewerRoute(
                             pagerState = pagerState,
                             loadPage = viewModel::pageBitmap,
                             loadPageDetail = viewModel::pageDetail,
+                            find = find,
                             pageOnly = pageOnly,
                             onTogglePageOnly = { pageOnlyWanted = !pageOnlyWanted },
                         )
                     }
                 }
-                if (pages != null && pages.aspectRatios.size > 1 && !pageOnly) {
+                if (pages != null && pages.aspectRatios.size > 1 && !pageOnly && find == null) {
                     ThumbnailStrip(pages = pages, pagerState = pagerState, loadPage = viewModel::pageBitmap)
                 }
             }

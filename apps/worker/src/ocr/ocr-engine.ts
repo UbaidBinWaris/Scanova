@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { runTool, ToolError } from '../platform/run-tool.js';
 
 export interface OcrRequest {
   /** Plaintext PDF to read. Lives on the tmpfs scratch directory. */
@@ -40,18 +40,8 @@ const MAX_OCR_PAGES = 100;
 const PAGE_TIMEOUT_SECONDS = 120;
 /** Larger images are refused as decompression bombs. An A4 page at 600 dpi is about 35 MP. */
 const MAX_IMAGE_MEGAPIXELS = 100;
-// A fixed search path: the engine must not depend on (or inherit) the worker's environment.
-const ENGINE_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
-/**
- * OCRmyPDF with Tesseract, as a child process.
- *
- * - Arguments are passed as an array; no shell is involved.
- * - The child gets a minimal environment. Its temporary files, home and cache
- *   all point at the job's scratch directory, which is on tmpfs: plaintext never
- *   touches a persistent disk, and the worker's root filesystem can be read-only.
- * - Nothing of its output is logged.
- */
+/** OCRmyPDF with Tesseract, as a child process that sees nothing but its scratch directory. */
 export class OcrmypdfEngine implements OcrEngine {
   /** @param command The OCRmyPDF executable. Tests point it at a stand-in. */
   public constructor(private readonly command: string = 'ocrmypdf') {}
@@ -81,33 +71,13 @@ export class OcrmypdfEngine implements OcrEngine {
       request.inputPath,
       request.outputPath,
     ];
-    return new Promise<void>((resolve, reject) => {
-      const child = spawn(this.command, args, {
-        cwd: request.workDir,
-        env: {
-          PATH: ENGINE_PATH,
-          HOME: request.workDir,
-          TMPDIR: request.workDir,
-          XDG_CACHE_HOME: request.workDir,
-          LANG: 'C.UTF-8',
-          OMP_THREAD_LIMIT: '1',
-        },
-        stdio: 'ignore',
-        signal: request.signal,
-        timeout: TIMEOUT_MS,
-        killSignal: 'SIGKILL',
-      });
-      child.on('error', (error) => {
-        const code = (error as { code?: unknown }).code;
-        reject(new OcrError(typeof code === 'string' ? code : 'SPAWN_FAILED'));
-      });
-      child.on('close', (exitCode, signal) => {
-        if (exitCode === 0) {
-          resolve();
-        } else {
-          reject(new OcrError(signal === null ? `EXIT_${exitCode}` : `SIGNAL_${signal}`));
-        }
-      });
+    return runTool(this.command, {
+      args,
+      workDir: request.workDir,
+      timeoutMs: TIMEOUT_MS,
+      signal: request.signal,
+    }).catch((error: unknown) => {
+      throw new OcrError(error instanceof ToolError ? error.code : 'ERROR');
     });
   }
 }

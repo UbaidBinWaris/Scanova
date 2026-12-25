@@ -59,6 +59,7 @@ describe('main database: migrations and grants', () => {
     expect(report.grantedTables).toEqual([
       'audit_events',
       'document_pages',
+      'document_previews',
       'document_texts',
       'documents',
       'file_objects',
@@ -77,6 +78,8 @@ describe('main database: migrations and grants', () => {
       { migration_name: '20261116000000_document_pages' },
       { migration_name: '20261116120000_owner' },
       { migration_name: '20261225180000_document_organisation' },
+      { migration_name: '20261226020000_recovery_code' },
+      { migration_name: '20261226030000_document_previews' },
     ]);
   });
 

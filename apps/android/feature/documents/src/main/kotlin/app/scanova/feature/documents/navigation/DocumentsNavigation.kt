@@ -17,10 +17,11 @@ data object HomeDestination
 @Serializable
 data object FilesDestination
 
+/** One document. [find]: words to show in it, when it was opened from a search. */
 @Serializable
-data class ViewerDestination(val documentId: String)
+data class ViewerDestination(val documentId: String, val find: String = "")
 
-fun NavController.navigateToDocument(documentId: String) = navigate(ViewerDestination(documentId))
+fun NavController.navigateToDocument(documentId: String, find: String = "") = navigate(ViewerDestination(documentId, find))
 
 /** Switches to the Files tab the way the bottom bar does, so each tab keeps its own back stack. */
 private fun NavController.showFilesTab() = navigate(FilesDestination) {

@@ -36,6 +36,8 @@ data class UserDto(
     val mustChangePassword: Boolean = false,
     val storageUsedBytes: Long = 0,
     val storageQuotaBytes: Long? = null,
+    /** When the recovery code was made; null while there is none, and on servers without recovery codes. */
+    val recoveryCodeCreatedAt: String? = null,
     val createdAt: String,
 )
 
@@ -132,6 +134,8 @@ data class ServerFeaturesDto(
     val ai: Boolean = false,
     /** The server accepts new accounts from the app (`POST auth/register`). */
     val signup: Boolean = false,
+    /** Recovery codes: `POST me/recovery-code` and `POST auth/recover`. */
+    val recovery: Boolean = false,
 )
 
 @Serializable
@@ -161,6 +165,35 @@ data class RegisterRequest(
     val device: DeviceDto,
 ) {
     override fun toString(): String = "RegisterRequest(redacted)"
+}
+
+/** `POST auth/recover`: a new password for an account whose password was forgotten. */
+@Serializable
+data class RecoverRequest(
+    val email: String,
+    val recoveryCode: String,
+    val newPassword: String,
+    val client: String = "mobile",
+    val device: DeviceDto,
+) {
+    override fun toString(): String = "RecoverRequest(redacted)"
+}
+
+/** Signed in again. The code that was used is spent; [recoveryCode] is the next one, sent only here. */
+@Serializable
+data class RecoveredDto(val tokens: TokensDto, val recoveryCode: String) {
+    override fun toString(): String = "RecoveredDto(redacted)"
+}
+
+@Serializable
+data class CreateRecoveryCodeRequest(val currentPassword: String) {
+    override fun toString(): String = "CreateRecoveryCodeRequest(redacted)"
+}
+
+/** `POST me/recovery-code`: a new code, sent only here. */
+@Serializable
+data class RecoveryCodeDto(val code: String, val createdAt: String) {
+    override fun toString(): String = "RecoveryCodeDto(redacted)"
 }
 
 @Serializable

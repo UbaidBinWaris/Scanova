@@ -97,6 +97,10 @@ model User {
   /// Argon2id PHC string.
   passwordHash       String     @map("password_hash")
   mustChangePassword Boolean    @default(false) @map("must_change_password")
+  /// SHA-256 over the user's id and the recovery code (§5.5). Null: no code, or a used-up one.
+  recoveryCodeHash      Bytes?    @map("recovery_code_hash")
+  /// Shown to the user, so they can tell which piece of paper is the current one.
+  recoveryCodeCreatedAt DateTime? @map("recovery_code_created_at")
   /// Runs the server: may switch the AI runtime on and off from the app (§11.8). Members only;
   /// granted with the operator CLI (`owner:grant`), never from a client.
   isOwner            Boolean    @default(false) @map("is_owner")
@@ -190,6 +194,7 @@ model Document {
   user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   text         DocumentText?
   files        FileObject[]
+  preview      DocumentPreview?
   pages        DocumentPage[]
   searchTokens SearchToken[]
 
@@ -232,6 +237,26 @@ model FileObject {
 
   @@unique([documentId, variant])
   @@map("file_objects")
+}
+
+/// A small JPEG of the first page, drawn by the worker for lists. Not counted in the
+/// owner's storage. Without an object the file has no page that can be drawn.
+model DocumentPreview {
+  id             Int      @id @default(autoincrement())
+  documentId     Int      @unique @map("document_id")
+  /// The original PDF (`file_objects.public_id`) this was made from. Never served for another one.
+  sourceObjectId String   @map("source_object_id") @db.Uuid
+  /// Names the stream key and is bound into every SCNV1 chunk, like any stored object.
+  /// This and the next three columns are set together, or none.
+  objectId       String?  @unique @map("object_id") @db.Uuid
+  objectKey      String?  @unique @map("object_key")
+  sizeBytes      Int?     @map("size_bytes")
+  sha256         Bytes?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@map("document_previews")
 }
 
 /// One page of a document as the phone keeps it: the untouched original photo

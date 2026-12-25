@@ -13,6 +13,14 @@ export const ChangePasswordRequestSchema = z.object({
 });
 export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequestSchema>;
 
+/** `POST /me/recovery-code`: the password again, so a borrowed phone cannot make a code. */
+export const CreateRecoveryCodeRequestSchema = z.object({ currentPassword: PasswordInputSchema });
+export type CreateRecoveryCodeRequest = z.infer<typeof CreateRecoveryCodeRequestSchema>;
+
+/** Shown once: the server keeps only a hash. Making a new code ends the one before. */
+export const RecoveryCodeSchema = z.object({ code: z.string(), createdAt: IsoDateTimeSchema });
+export type RecoveryCode = z.infer<typeof RecoveryCodeSchema>;
+
 export const SessionSchema = z.object({
   id: UuidSchema,
   deviceName: z.string(),

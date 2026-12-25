@@ -57,6 +57,14 @@ export const JOB_DEFINITIONS: Definitions = {
     dedupeKey: (payload) => payload.documentId,
     cron: null,
   },
+  [JOB_NAMES.documentPreview]: {
+    name: JOB_NAMES.documentPreview,
+    retryLimit: 1,
+    retryDelaySeconds: 60,
+    expireInSeconds: 10 * 60,
+    dedupeKey: (payload) => payload.documentId,
+    cron: null,
+  },
   [JOB_NAMES.trashPurge]: {
     name: JOB_NAMES.trashPurge,
     retryLimit: 1,

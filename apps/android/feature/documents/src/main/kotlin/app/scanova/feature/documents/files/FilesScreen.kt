@@ -109,7 +109,7 @@ private enum class FilesBar { TITLE, SEARCH, SELECTION }
 internal fun FilesRoute(
     onScan: () -> Unit,
     onImport: () -> Unit,
-    onOpenDocument: (String) -> Unit,
+    onOpenDocument: (documentId: String, find: String) -> Unit,
     onShareDocuments: (List<String>) -> Unit,
     onSaveDocuments: (List<String>) -> Unit = {},
     viewModel: FilesViewModel = hiltViewModel(),
@@ -278,7 +278,7 @@ internal fun FilesRoute(
                     gridState = gridState,
                     onScan = onScan,
                     onImport = onImport,
-                    onOpenDocument = onOpenDocument,
+                    onOpenDocument = { id -> onOpenDocument(id, state.query.trim()) },
                     onClearSearch = { viewModel.onQueryChange("") },
                     onShowAll = { openView(LibraryView.All) },
                 )

@@ -37,7 +37,8 @@ services:
 
   openbao:
     image: openbao/openbao:2.7.2
-    command: ['server', '-dev', '-dev-root-token-id=scanova-test-root', '-dev-listen-address=0.0.0.0:8200']
+    command:
+      ['server', '-dev', '-dev-root-token-id=scanova-test-root', '-dev-listen-address=0.0.0.0:8200']
     environment:
       SKIP_SETCAP: 'true'
       BAO_ADDR: http://127.0.0.1:8200

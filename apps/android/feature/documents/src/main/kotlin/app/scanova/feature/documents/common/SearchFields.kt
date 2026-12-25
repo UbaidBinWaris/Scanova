@@ -33,23 +33,39 @@ import androidx.compose.ui.text.input.ImeAction
 import app.scanova.core.designsystem.component.raisedCardColor
 import app.scanova.feature.documents.R
 
-/** A top bar that is a search field: it takes the title's place and opens with the keyboard. */
+/**
+ * A top bar that is a search field: it takes the title's place and opens with the keyboard,
+ * unless it opens with a [query] already there.
+ *
+ * @param onSearch the keyboard's search key, which also puts the keyboard away.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SearchTopBar(query: String, onQueryChange: (String) -> Unit, onClose: () -> Unit) {
+internal fun SearchTopBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClose: () -> Unit,
+    label: String = stringResource(R.string.feature_documents_search_label),
+    onSearch: () -> Unit = {},
+) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    LaunchedEffect(Unit) { if (query.isEmpty()) focusRequester.requestFocus() }
     TopAppBar(
         title = {
             TextField(
                 value = query,
                 onValueChange = onQueryChange,
-                placeholder = { Text(stringResource(R.string.feature_documents_search_label)) },
+                placeholder = { Text(label) },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        keyboard?.hide()
+                        onSearch()
+                    },
+                ),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
@@ -71,7 +87,12 @@ internal fun SearchTopBar(query: String, onQueryChange: (String) -> Unit, onClos
         },
         actions = {
             if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
+                IconButton(
+                    onClick = {
+                        onQueryChange("")
+                        focusRequester.requestFocus()
+                    },
+                ) {
                     Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.feature_documents_search_clear))
                 }
             }

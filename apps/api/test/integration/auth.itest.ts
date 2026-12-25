@@ -1,5 +1,5 @@
-import type { Tokens, User } from '@scanova/contracts/auth';
-import type { Session } from '@scanova/contracts/me';
+import type { Recovered, Tokens, User } from '@scanova/contracts/auth';
+import type { RecoveryCode, Session } from '@scanova/contracts/me';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   DEVICE,
@@ -7,11 +7,13 @@ import {
   closeAllApps,
   closeInspectors,
   createAccount,
+  createAdmin,
   createMember,
   mainDb,
   startApp,
   uniqueEmail,
   type TestApp,
+  type TestUser,
 } from './harness.js';
 
 let api: TestApp;
@@ -517,5 +519,180 @@ describe('open sign-up', () => {
     const third = await register(limited, uniqueEmail('signup-c'));
     expect(third.status).toBe(429);
     expect(third.body?.error?.code).toBe('RATE_LIMITED');
+  });
+});
+
+describe('recovery codes', () => {
+  const NEW_PASSWORD = 'a-brand-new-password';
+
+  async function makeCode(member: TestUser): Promise<string> {
+    const response = await member.client.post<RecoveryCode>('/api/v1/me/recovery-code', {
+      currentPassword: member.password,
+    });
+    expect(response.status).toBe(201);
+    return response.body!.data.code;
+  }
+
+  function recover(
+    email: string,
+    recoveryCode: string,
+    newPassword: string = NEW_PASSWORD,
+    app: TestApp = api,
+  ): ReturnType<TestApp['client']['post']> {
+    return app.client.post('/api/v1/auth/recover', {
+      email,
+      recoveryCode,
+      newPassword,
+      client: 'mobile',
+      device: DEVICE,
+    });
+  }
+
+  it('is made with the password, shown once and kept only as a hash', async () => {
+    const member = await createMember(api);
+    expect((await member.client.get<User>('/api/v1/me')).body!.data.recoveryCodeCreatedAt).toBe(
+      null,
+    );
+    const wrong = await member.client.post('/api/v1/me/recovery-code', {
+      currentPassword: 'not-the-password',
+    });
+    expect([wrong.status, wrong.body?.error?.code]).toEqual([401, 'INVALID_CREDENTIALS']);
+
+    const created = await member.client.post<RecoveryCode>('/api/v1/me/recovery-code', {
+      currentPassword: member.password,
+    });
+    expect(created.status).toBe(201);
+    const { code, createdAt } = created.body!.data;
+    expect(code).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){4}$/u);
+    expect((await member.client.get<User>('/api/v1/me')).body!.data.recoveryCodeCreatedAt).toBe(
+      createdAt,
+    );
+    const row = await mainDb().user.findUniqueOrThrow({ where: { publicId: member.id } });
+    expect(row.recoveryCodeHash).toHaveLength(32);
+    const events = await mainDb().auditEvent.findMany({
+      where: { actorId: row.id, action: 'RECOVERY_CODE_CREATED' },
+    });
+    expect(events).toHaveLength(1);
+  });
+
+  it('sets a new password, signs every device out and hands out the next code', async () => {
+    const member = await createMember(api);
+    const code = await makeCode(member);
+    // Typed by hand: small letters, spaces instead of dashes.
+    const response = await recover(member.email, ` ${code.toLowerCase().replaceAll('-', ' ')} `);
+    expect(response.status).toBe(200);
+    const { tokens, recoveryCode } = response.body!.data as Recovered;
+    expect(tokens.user).toMatchObject({ id: member.id, mustChangePassword: false });
+    expect((await api.client.as(tokens).get('/api/v1/documents')).status).toBe(200);
+
+    expect((await member.client.get('/api/v1/me')).body?.error?.code).toBe('SESSION_REVOKED');
+    expect((await login(api, member.email, member.password)).status).toBe(401);
+    expect((await login(api, member.email, NEW_PASSWORD)).status).toBe(200);
+
+    // The code is spent; the one that came with the answer works.
+    expect((await recover(member.email, code)).status).toBe(401);
+    expect(recoveryCode).not.toBe(code);
+    expect((await recover(member.email, recoveryCode, 'yet-another-password')).status).toBe(200);
+  });
+
+  it('ends the code before when a new one is made, and survives a password change', async () => {
+    const member = await createMember(api);
+    const first = await makeCode(member);
+    const second = await makeCode(member);
+    const changed = await member.client.post<Tokens>('/api/v1/me/password', {
+      currentPassword: member.password,
+      newPassword: 'changed-in-the-app',
+    });
+    expect(changed.status).toBe(200);
+    expect((await recover(member.email, first)).status).toBe(401);
+    expect((await recover(member.email, second)).status).toBe(200);
+  });
+
+  it('answers every refusal the same, whether the account, the code or both are wrong', async () => {
+    const member = await createMember(api);
+    const other = await createMember(api);
+    const withoutCode = await createMember(api);
+    const code = await makeCode(member);
+    const answers = [
+      await recover(uniqueEmail('nobody'), code),
+      await recover(other.email, code),
+      await recover(withoutCode.email, code),
+      await recover(member.email, '0000-0000-0000-0000-0000'),
+      await recover(member.email, 'not a code'),
+    ];
+    for (const answer of answers) {
+      expect(answer.status).toBe(401);
+      expect(answer.body).toEqual(answers[0]!.body);
+    }
+    expect(answers[0]!.body?.error?.code).toBe('INVALID_CREDENTIALS');
+    const weak = await recover(member.email, code, 'short');
+    expect(weak.body?.error?.code).toBe('VALIDATION_FAILED');
+    // None of that used the code up.
+    expect((await recover(member.email, code)).status).toBe(200);
+  });
+
+  it('lets exactly one of two simultaneous uses win', async () => {
+    const member = await createMember(api);
+    const code = await makeCode(member);
+    const answers = await Promise.all([
+      recover(member.email, code, 'password-of-the-first'),
+      recover(member.email, code, 'password-of-the-second'),
+    ]);
+    expect(answers.map((answer) => answer.status).sort()).toEqual([200, 401]);
+  });
+
+  it('does not open a disabled account, and the code is not spent on it', async () => {
+    const member = await createMember(api);
+    const code = await makeCode(member);
+    const setStatus = (status: 'ACTIVE' | 'DISABLED'): Promise<unknown> =>
+      mainDb().user.update({ where: { publicId: member.id }, data: { status } });
+    await setStatus('DISABLED');
+    expect((await recover(member.email, code)).body?.error?.code).toBe('ACCOUNT_DISABLED');
+    await setStatus('ACTIVE');
+    expect((await recover(member.email, code)).status).toBe(200);
+  });
+
+  it('ends with an administrator’s password reset', async () => {
+    const admin = await createAdmin(api);
+    const member = await createMember(api);
+    const code = await makeCode(member);
+    const reset = await admin.client.post(`/internal/admin/v1/users/${member.id}/reset-password`);
+    expect(reset.status).toBe(200);
+    expect((await recover(member.email, code)).status).toBe(401);
+  });
+
+  it('does not exist for administrators', async () => {
+    const admin = await createAdmin(api);
+    const refused = await admin.client.post('/api/v1/me/recovery-code', {
+      currentPassword: admin.password,
+    });
+    expect(refused.body?.error?.code).toBe('FORBIDDEN');
+  });
+
+  it('works from the web app with the service token, and issues a web session', async () => {
+    const member = await createMember(api);
+    const code = await makeCode(member);
+    const response = await api.client
+      .withHeaders(SERVICE_HEADER)
+      .post<Recovered>('/internal/web/v1/auth/recover', {
+        email: member.email,
+        recoveryCode: code,
+        newPassword: NEW_PASSWORD,
+        device: { name: 'Firefox on Linux' },
+      });
+    expect(response.status).toBe(200);
+    expect(claims(response.body!.data.tokens.accessToken)['cli']).toBe('web');
+  });
+
+  it('shares the sign-in rate limit, so codes cannot be tried in bulk', async () => {
+    const limited = await startApp({
+      auth: { ...api.config.auth, loginMaxAttemptsPerMinute: 3 },
+    });
+    const email = uniqueEmail('recover-limit');
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      expect((await recover(email, 'wrong', NEW_PASSWORD, limited)).status).toBe(401);
+    }
+    const blocked = await recover(email, 'wrong', NEW_PASSWORD, limited);
+    expect([blocked.status, blocked.body?.error?.code]).toEqual([429, 'RATE_LIMITED']);
   });
 });

@@ -7,7 +7,12 @@ import { JOB_DEFINITIONS, JOB_NAME_LIST, JOB_SCHEMA, parseJobPayload } from './d
 export interface EnqueueOptions {
   /** Do not start before this many seconds have passed. */
   readonly startAfterSeconds?: number;
+  /** Catching up on old work: anything else in the same queue goes first, however late it came. */
+  readonly background?: boolean;
 }
+
+/** Below the queue's default of 0. */
+const BACKGROUND_PRIORITY = -1;
 
 /** What code that only produces jobs depends on (the API). */
 export interface JobProducer {
@@ -104,6 +109,7 @@ export class JobQueue implements JobProducer {
     return this.boss.send(name, data, {
       ...(dedupeKey === null ? {} : { singletonKey: dedupeKey }),
       ...(options.startAfterSeconds === undefined ? {} : { startAfter: options.startAfterSeconds }),
+      ...(options.background === true ? { priority: BACKGROUND_PRIORITY } : {}),
     });
   }
 

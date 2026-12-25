@@ -13,14 +13,19 @@ import app.scanova.core.common.log.ScanovaLog
 import app.scanova.core.common.result.AppError
 import app.scanova.core.common.result.AppResult
 import app.scanova.core.data.backup.BackupRepository
+import app.scanova.core.data.documents.DocumentEditor
 import app.scanova.core.data.documents.DocumentRepository
 import app.scanova.core.data.model.Document
 import app.scanova.core.data.model.DocumentPage
+import app.scanova.core.ml.text.PageReader
+import app.scanova.core.ml.text.PlacedWord
 import app.scanova.feature.documents.navigation.ViewerDestination
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,9 +70,45 @@ internal data class ViewerUiState(
     val closed: Boolean = false,
     /** An account is signed in, so the document has a backup state worth showing. */
     val signedIn: Boolean = false,
+    /** "Find in this document"; null while it is closed. */
+    val find: FindState? = null,
 ) {
     /** The page editor works on page images stored on this phone. */
     val canEdit: Boolean get() = (content as? ViewerContent.Pages)?.onDevice == true
+}
+
+internal data class FindState(
+    val query: String = "",
+    val places: List<FoundPlace> = emptyList(),
+    /** The place that is shown. Kept as itself: its number changes as earlier pages are read. */
+    val current: FoundPlace? = null,
+    /** Pages looked at so far, or null while nothing is being searched. */
+    val pagesRead: Int? = null,
+    /** False once every page was read and none has any text. */
+    val anyText: Boolean = true,
+    /** Counts the moves to a place, so that going to the same one again shows it again. */
+    val moves: Int = 0,
+) {
+    val isBlank: Boolean get() = query.isBlank()
+
+    /** Zero-based number of the shown place. */
+    val position: Int get() = places.indexOf(current)
+
+    fun movedTo(place: FoundPlace?): FindState = if (place == null) this else copy(current = place, moves = moves + 1)
+
+    /** The next place ([by] = 1) or the one before (-1), round and round. */
+    fun stepped(by: Int): FindState =
+        if (places.isEmpty()) this else movedTo(places[(position + by).mod(places.size)])
+
+    /** The search as [progress] has it; the first place found is shown at once. */
+    fun updated(progress: FindProgress): FindState {
+        val state = copy(
+            places = progress.places,
+            pagesRead = progress.pagesRead.takeIf { !progress.done },
+            anyText = progress.anyText || !progress.done,
+        )
+        return if (current == null) state.movedTo(progress.places.firstOrNull()) else state
+    }
 }
 
 /** What decides the pages on screen; when it changes, they are loaded again. */
@@ -78,16 +119,25 @@ private data class ContentKey(val pages: List<DocumentPage>, val sizeBytes: Long
 internal class ViewerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val documentRepository: DocumentRepository,
+    private val documentEditor: DocumentEditor,
+    private val pageReader: PageReader,
     backupRepository: BackupRepository,
     private val dispatchers: AppDispatchers,
 ) : ViewModel() {
 
-    private val documentId: String = savedStateHandle.toRoute<ViewerDestination>().documentId
+    private val destination = savedStateHandle.toRoute<ViewerDestination>()
+    private val documentId: String = destination.documentId
 
     private var localPages: List<DocumentPage> = emptyList()
     private var pdf: InMemoryPdf? = null
     private var version = 0
     private val attempt = MutableStateFlow(0)
+
+    private var finder: PageFinder? = null
+    private var findJob: Job? = null
+
+    /** The words the document was opened with, until they have been looked for. */
+    private var openedWith: String = destination.find
 
     /** Rendered pages and thumbnails, keyed by version, page and width. */
     private val pageCache = object : LruCache<String, Bitmap>(PAGE_CACHE_BYTES) {
@@ -136,6 +186,8 @@ internal class ViewerViewModel @Inject constructor(
 
     private suspend fun loadContent(key: ContentKey) {
         version += 1
+        findJob?.cancel()
+        finder = null
         pageCache.evictAll()
         closePdf()
         // Pages already on screen stay there while their new version loads.
@@ -166,6 +218,11 @@ internal class ViewerViewModel @Inject constructor(
             ViewerContent.Failed(AppError.LocalStorage)
         }
         mutableState.update { it.copy(content = content) }
+        if (content is ViewerContent.Pages) {
+            // The pages have changed under a search that is open: look again.
+            val query = mutableState.value.find?.query ?: openedWith
+            if (query.isNotBlank()) search(query, from = 0)
+        }
     }
 
     private suspend fun openPdf(): ViewerContent {
@@ -237,6 +294,73 @@ internal class ViewerViewModel @Inject constructor(
         return BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
+    // ── Find ────────────────────────────────────────────────────────────
+
+    fun onOpenFind() {
+        if (mutableState.value.find != null) return
+        openedWith = ""
+        findJob?.cancel()
+        mutableState.update { it.copy(find = FindState()) }
+    }
+
+    fun onCloseFind() {
+        openedWith = ""
+        findJob?.cancel()
+        mutableState.update { it.copy(find = null) }
+    }
+
+    /** Searches as the user types, starting at the page on screen. */
+    fun onFindQueryChange(query: String, page: Int) {
+        openedWith = ""
+        search(query, from = page, pause = TYPING_PAUSE_MS)
+    }
+
+    fun onFindStep(by: Int) {
+        mutableState.update { it.copy(find = it.find?.stepped(by)) }
+    }
+
+    private fun search(query: String, from: Int, pause: Long = 0) {
+        findJob?.cancel()
+        // Opened from a search: only shown once something is found. The title or a tag may have matched instead.
+        val quiet = openedWith.isNotEmpty()
+        if (!quiet) {
+            mutableState.update {
+                it.copy(find = FindState(query, pagesRead = if (query.isBlank()) null else 0, moves = it.find?.moves ?: 0))
+            }
+        }
+        val pages = mutableState.value.content as? ViewerContent.Pages ?: return
+        findJob = viewModelScope.launch {
+            delay(pause)
+            val current = finder ?: PageFinder(pages.aspectRatios.size, storedTexts(), ::wordsOn).also { finder = it }
+            current.find(query, from).collect { progress ->
+                mutableState.update { state ->
+                    val find = state.find ?: FindState(query).takeIf { progress.places.isNotEmpty() }
+                    state.copy(find = find?.updated(progress))
+                }
+            }
+            openedWith = ""
+        }
+    }
+
+    /** The text already recognised on each page, to skip pages that cannot match. Only a shortcut: may be empty. */
+    private suspend fun storedTexts(): List<String> =
+        if (localPages.isEmpty()) {
+            emptyList()
+        } else {
+            (documentEditor.pages(documentId) as? AppResult.Success)?.value.orEmpty().map { it.ocrText }
+        }
+
+    /** The words on a page; none when it cannot be shown either. */
+    private suspend fun wordsOn(page: Int): List<PlacedWord> {
+        val bitmap = render(page, pdfWidth = PDF_READING_WIDTH) { width, height -> width.toLong() * height > MAX_READING_PIXELS }
+            ?: return emptyList()
+        return try {
+            pageReader.words(bitmap)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     // ── Dialogs and edits ───────────────────────────────────────────────
 
     fun onShowDialog(dialog: ViewerDialog) {
@@ -292,6 +416,11 @@ internal class ViewerViewModel @Inject constructor(
         /** About 48 MB as a bitmap; a 300 dpi A4 page has 8.7 million pixels. */
         const val MAX_DETAIL_PIXELS = 12_000_000L
         const val PDF_DETAIL_WIDTH = 2400
+
+        /** Sizes at which small print can still be read: an A4 page at about 200 dpi, and up to 300 dpi. */
+        const val PDF_READING_WIDTH = 1700
+        const val MAX_READING_PIXELS = 9_000_000L
+        const val TYPING_PAUSE_MS = 300L
         val PAGE_CACHE_BYTES = max(24, (Runtime.getRuntime().maxMemory() / 8 / 1024 / 1024).toInt()) * 1024 * 1024
     }
 }

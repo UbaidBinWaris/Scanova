@@ -1,4 +1,4 @@
-package app.scanova.feature.tools.common
+package app.scanova.core.common.util
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -10,7 +10,7 @@ import android.os.PersistableBundle
  * the copy preview or keyboard suggestions. Returns false when it could not be
  * copied (e.g. far too long for the clipboard).
  */
-internal fun copyToClipboard(context: Context, label: String, text: String): Boolean {
+fun copyToClipboard(context: Context, label: String, text: String): Boolean {
     if (text.isEmpty()) return false
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
     val clip = ClipData.newPlainText(label, text).apply {

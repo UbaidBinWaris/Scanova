@@ -2,6 +2,7 @@ package app.scanova.feature.settings.me
 
 import app.scanova.core.data.backup.BackupStatus
 import app.scanova.core.data.model.AuthState
+import app.scanova.core.data.model.PairedServer
 import app.scanova.core.data.settings.AppSettings
 import app.scanova.core.data.settings.ThemeMode
 import app.scanova.feature.settings.STORAGE_WARNING_FRACTION
@@ -48,6 +49,8 @@ internal data class MeUiState(
     /** True until the account and settings are first known. */
     val isLoading: Boolean = true,
     val account: MeAccount = MeAccount.SignedOut(localOnlyCount = 0),
+    /** The account has no recovery code, and the server has them: suggest making one. */
+    val suggestRecoveryCode: Boolean = false,
     val backup: MeBackup = MeBackup.Off,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val autoCaptureEnabled: Boolean = false,
@@ -76,7 +79,12 @@ internal data class MeUiState(
  * Folds the account, the backup status and the settings into what the Me tab
  * shows. A temporary password still counts as signed in: the account exists.
  */
-internal fun meUiState(auth: AuthState, backup: BackupStatus, settings: AppSettings): MeUiState {
+internal fun meUiState(
+    auth: AuthState,
+    backup: BackupStatus,
+    settings: AppSettings,
+    server: PairedServer? = null,
+): MeUiState {
     val user = when (auth) {
         is AuthState.SignedIn -> auth.user
         is AuthState.PasswordChangeRequired -> auth.user
@@ -101,6 +109,10 @@ internal fun meUiState(auth: AuthState, backup: BackupStatus, settings: AppSetti
     return MeUiState(
         isLoading = false,
         account = account,
+        // Not during a temporary password: that has to be replaced first.
+        suggestRecoveryCode = auth is AuthState.SignedIn &&
+            auth.user.recoveryCodeCreatedAt == null &&
+            server?.recovery == true,
         backup = backupCard,
         themeMode = settings.themeMode,
         autoCaptureEnabled = settings.autoCaptureEnabled,

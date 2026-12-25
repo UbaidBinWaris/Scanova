@@ -50,6 +50,10 @@ internal data class PageTransform(val scale: Float = 1f, val offset: Offset = Of
 
     fun movedTo(target: Offset, page: Size, viewport: Size): PageTransform = copy(offset = target).within(page, viewport)
 
+    /** Brings a spot of the page, given as fractions of its size, as near to the middle as the edges allow. */
+    fun centeredOn(x: Float, y: Float, page: Size, viewport: Size): PageTransform =
+        movedTo(Offset((0.5f - x) * page.width, (0.5f - y) * page.height) * scale, page, viewport)
+
     /** Whether the page can still move sideways when the finger moves by [dx]; if not, the swipe turns the page. */
     fun canMoveSideways(dx: Float, page: Size, viewport: Size): Boolean {
         val limit = limit(page.width, viewport.width)
@@ -105,6 +109,11 @@ internal class PageZoom {
             PageTransform().transformedBy(PageTransform.DOUBLE_TAP_ZOOM, focus, Offset.Zero, page, viewport)
         }
         animateTo(target, scope)
+    }
+
+    /** While zoomed in: moves to a spot of the page, given as fractions of its size. */
+    fun show(x: Float, y: Float, scope: CoroutineScope) {
+        if (isZoomed) animateTo(transform.centeredOn(x, y, page, viewport), scope)
     }
 
     fun reset() {

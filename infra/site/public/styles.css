@@ -110,7 +110,37 @@ a:focus-visible,
 
 .hero {
   padding-top: 64px;
-  padding-bottom: 48px;
+  padding-bottom: 16px;
+}
+
+.hero-split {
+  display: grid;
+  gap: 48px;
+  align-items: center;
+}
+
+/* A phone: only its upper part on small screens, so the features are not far away. */
+.phone {
+  display: block;
+  width: 100%;
+  max-width: 296px;
+  height: auto;
+  aspect-ratio: 592 / 720;
+  object-fit: cover;
+  object-position: top;
+  margin: 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 28px;
+}
+
+@media (min-width: 768px) {
+  .hero-split {
+    grid-template-columns: 1fr 296px;
+  }
+
+  .phone {
+    aspect-ratio: 592 / 1200;
+  }
 }
 
 .eyebrow {
@@ -186,7 +216,8 @@ h3 {
   font-size: 14px;
 }
 
-section + section {
+/* As specific as this because .wrap sets the padding too. */
+.wrap + .wrap {
   padding-top: 48px;
 }
 
@@ -196,7 +227,13 @@ section + section {
   gap: 16px;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 640px) {
+  .grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 960px) {
   .grid {
     grid-template-columns: repeat(3, 1fr);
   }
@@ -214,6 +251,24 @@ section + section {
   margin: 0;
   color: var(--muted);
   font-size: 15px;
+}
+
+.text {
+  margin: 0;
+  max-width: 70ch;
+}
+
+.text a,
+.note a {
+  color: var(--primary);
+}
+
+.note {
+  max-width: 70ch;
+}
+
+.note + .note {
+  margin-top: 16px;
 }
 
 .steps {

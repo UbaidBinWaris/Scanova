@@ -1,10 +1,10 @@
-import { PATHS, type Surface } from './surface';
+import { PATHS, RECOVER_PATH, type Surface } from './surface';
 
 /** What the proxy does with a request before the app sees it. */
 export type RouteDecision =
   | { readonly kind: 'not-found' }
   | { readonly kind: 'redirect'; readonly location: string }
-  /** Sign-in: open to everyone. */
+  /** Sign-in and "Forgot your password?": open to everyone. */
   | { readonly kind: 'public-page' }
   /** Pages behind a session: without one, the browser is sent to sign-in. */
   | { readonly kind: 'protected-page' }
@@ -15,7 +15,8 @@ export type RouteDecision =
   /** Container health check. */
   | { readonly kind: 'health' };
 
-const DOCUMENT_FILE = /^\/app\/documents\/[^/]+\/file$/u;
+/** The PDF, and the small picture of its first page. */
+const DOCUMENT_FILE = /^\/app\/documents\/[^/]+\/(?:file|preview)$/u;
 const PAGE_ORIGINAL = /^\/app\/documents\/[^/]+\/pages\/[^/]+\/original$/u;
 
 function within(pathname: string, prefix: string): boolean {
@@ -38,7 +39,7 @@ export function classifyRequest(surface: Surface, pathname: string): RouteDecisi
   if (!within(pathname, paths.root) || within(pathname, other.root)) {
     return { kind: 'not-found' };
   }
-  if (within(pathname, paths.signIn)) {
+  if (within(pathname, paths.signIn) || (surface === 'site' && within(pathname, RECOVER_PATH))) {
     return { kind: 'public-page' };
   }
   if (pathname === paths.expired) {

@@ -17,6 +17,7 @@ import {
   libraryViewParams,
   listFolders,
   parseLibraryView,
+  previewRefreshInterval,
   type Folder,
   type LibraryView,
 } from '@/lib/library';
@@ -107,6 +108,14 @@ export function DocumentsBrowser(): ReactNode {
       fetchEnvelope(listUrl(q, inTrash, pageParam), DocumentListSchema, 'site', signal),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
+    refetchInterval: ({ state }) => {
+      const pages = state.data?.pages ?? [];
+      return previewRefreshInterval(
+        pages.flatMap((page) => page.data),
+        pages.length,
+        Date.now(),
+      );
+    },
   });
   const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = query;
 
@@ -317,6 +326,7 @@ export function DocumentsBrowser(): ReactNode {
                 key={document.id}
                 document={document}
                 showFolder={view.kind !== 'folder'}
+                search={q}
               />
             ))}
           </ul>
@@ -387,7 +397,7 @@ function ListSkeleton(): ReactNode {
   return (
     <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading documents">
       {Array.from({ length: 6 }, (_, index) => (
-        <Skeleton key={index} className="h-16 w-full" />
+        <Skeleton key={index} className="h-20 w-full" />
       ))}
     </div>
   );

@@ -16,6 +16,7 @@ const DOCUMENT = {
   status: 'READY',
   ocrStatus: 'DONE',
   hasSearchablePdf: true,
+  hasPreview: true,
   capturedAt: '2026-11-16T12:00:00.000Z',
   createdAt: '2026-11-16T12:00:00.000Z',
   updatedAt: '2026-11-16T12:00:00.000Z',

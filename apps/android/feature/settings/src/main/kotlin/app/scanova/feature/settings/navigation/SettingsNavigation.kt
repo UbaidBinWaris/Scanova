@@ -21,12 +21,13 @@ internal data object SessionsDestination
 fun NavController.navigateToSettings() = navigate(SettingsDestination)
 
 /**
- * @param onChangePassword, onSignIn, onCreateAccount, onChooseServer open screens
+ * @param onChangePassword, onRecoveryCode, onSignIn, onCreateAccount, onChooseServer open screens
  * that belong to other features.
  */
 fun NavGraphBuilder.settingsScreens(
     navController: NavController,
     onChangePassword: () -> Unit,
+    onRecoveryCode: () -> Unit,
     onSignIn: () -> Unit,
     onCreateAccount: () -> Unit,
     onChooseServer: () -> Unit,
@@ -36,12 +37,14 @@ fun NavGraphBuilder.settingsScreens(
             onOpenSettings = navController::navigateToSettings,
             onSignIn = onSignIn,
             onCreateAccount = onCreateAccount,
+            onCreateRecoveryCode = onRecoveryCode,
         )
     }
     composable<SettingsDestination> {
         SettingsRoute(
             onBack = { navController.popBackStack() },
             onChangePassword = onChangePassword,
+            onRecoveryCode = onRecoveryCode,
             onShowSessions = { navController.navigate(SessionsDestination) },
             onChooseServer = onChooseServer,
         )

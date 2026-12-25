@@ -17,6 +17,7 @@ import { EncryptedObjectStore } from '@scanova/storage/encrypted';
 import type { ObjectStore } from '@scanova/storage/object-store';
 import { S3ObjectStore } from '@scanova/storage/s3';
 import { OcrmypdfEngine, type OcrEngine } from '../ocr/ocr-engine.js';
+import { GhostscriptPreviewEngine, type PreviewEngine } from '../previews/preview-engine.js';
 import {
   CLOCK,
   DATABASE,
@@ -26,6 +27,7 @@ import {
   KMS,
   OBJECT_STORE,
   OCR_ENGINE,
+  PREVIEW_ENGINE,
   WORKER_CONFIG,
   type Clock,
 } from './tokens.js';
@@ -37,6 +39,7 @@ export interface PlatformOverrides {
   readonly clock?: Clock;
   readonly logger?: AppLogger;
   readonly ocrEngine?: OcrEngine;
+  readonly previewEngine?: PreviewEngine;
   /** Extra keyring settings (tests shorten the waiting periods). */
   readonly keyring?: Partial<KeyringDependencies['settings']>;
 }
@@ -113,6 +116,11 @@ export class PlatformModule {
           useFactory: (): OcrEngine => overrides.ocrEngine ?? new OcrmypdfEngine(),
         },
         {
+          provide: PREVIEW_ENGINE,
+          useFactory: (): PreviewEngine =>
+            overrides.previewEngine ?? new GhostscriptPreviewEngine(),
+        },
+        {
           provide: JOBS,
           useFactory: async (): Promise<JobQueue> => {
             const queue = new JobQueue(config.database, {
@@ -138,6 +146,7 @@ export class PlatformModule {
         ENCRYPTED_STORE,
         JOBS,
         OCR_ENGINE,
+        PREVIEW_ENGINE,
       ],
     };
   }

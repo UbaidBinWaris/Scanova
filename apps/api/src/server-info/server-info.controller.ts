@@ -21,6 +21,7 @@ export class ServerInfoController {
         serverOcr: this.config.features.serverOcr,
         ai: this.config.features.ai,
         signup: this.config.features.signup,
+        recovery: true,
       },
     };
   }

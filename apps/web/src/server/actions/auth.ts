@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import type { ActionResult } from '@/lib/action-result';
 import { PATHS, safeReturnPath, userTypeFits } from '@/lib/surface';
 import { describeBrowser } from '@/lib/user-agent';
-import { ChangePasswordSchema, SignInSchema } from '@/lib/validation';
+import { ChangePasswordSchema, RecoverSchema, SignInSchema } from '@/lib/validation';
 import { getWebConfig } from '../config';
 import { getApi } from '../api/instance';
 import { requestInfo } from '../request';
@@ -68,6 +68,49 @@ export async function signIn(input: unknown): Promise<ActionResult<never>> {
       ? paths.password
       : (safeReturnPath(parsed.data.next, info.surface) ?? paths.home),
   );
+}
+
+/**
+ * "Forgot your password?" (members): a recovery code sets a new password and signs in here;
+ * the API signs out every other device. Answers with the next code, which exists nowhere
+ * else, so this does not redirect: the page shows the code first.
+ */
+export async function recover(input: unknown): Promise<ActionResult<{ recoveryCode: string }>> {
+  const parsed = RecoverSchema.safeParse(input);
+  if (!parsed.success) {
+    return invalid(parsed.error);
+  }
+  const info = await requestInfo();
+  if (info.surface !== 'site') {
+    return { ok: false, code: 'NOT_FOUND', message: 'Not found.' };
+  }
+  const api = getApi();
+  const result = await api.auth.webRecover(
+    { clientIp: info.clientIp },
+    {
+      email: parsed.data.email,
+      recoveryCode: parsed.data.recoveryCode,
+      newPassword: parsed.data.newPassword,
+      device: { name: describeBrowser(info.userAgent).slice(0, 100) },
+    },
+  );
+  if (!result.ok) {
+    if (result.code === 'INVALID_CREDENTIALS') {
+      return {
+        ok: false,
+        code: result.code,
+        message:
+          'This e-mail address and recovery code do not belong together. Check both and try again.',
+      };
+    }
+    return fromApiFailure(result, info.surface, 'recover');
+  }
+  const previous = await readSession(info);
+  if (previous !== null) {
+    await api.auth.logout({ clientIp: info.clientIp }, previous.refreshToken);
+  }
+  await writeSession(payloadFromTokens(result.data.tokens, info.surface, Date.now()), info);
+  return { ok: true, data: { recoveryCode: result.data.recoveryCode } };
 }
 
 /** Ends the session at the API (revokes it) and removes the cookie. */

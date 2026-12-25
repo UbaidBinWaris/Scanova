@@ -158,6 +158,10 @@ export class UploadService {
       this.commitPdf(auth, document.id, stored),
     );
     await this.deleteStale(replaced, documentId);
+    await this.jobs.enqueue(JOB_NAMES.documentPreview, { documentId }).catch((error: unknown) => {
+      // The worker looks for documents without a preview when it starts and once a day.
+      this.logger.failure('upload.preview_not_queued', error, { documentId });
+    });
     if (this.config.features.serverOcr) {
       await this.jobs.enqueue(JOB_NAMES.documentOcr, { documentId }).catch((error: unknown) => {
         // The document stays PENDING; the worker re-queues stale pending documents.
@@ -288,8 +292,10 @@ export class UploadService {
       // (Page originals live in document_pages and are not touched by a new PDF.)
       const previousBytes = files.reduce((sum, entry) => sum + entry.sizeBytes, 0n);
       await chargeStorage(tx, auth, BigInt(file.sizeBytes) - previousBytes);
-      // A new PDF invalidates the searchable PDF derived from the old one.
+      // A new PDF invalidates the searchable PDF and the preview derived from the old one.
+      const preview = await tx.documentPreview.findUnique({ where: { documentId: documentDbId } });
       await tx.fileObject.deleteMany({ where: { documentId: documentDbId } });
+      await tx.documentPreview.deleteMany({ where: { documentId: documentDbId } });
       await tx.fileObject.create({
         data: {
           publicId: file.objectId,
@@ -304,7 +310,11 @@ export class UploadService {
         where: { id: documentDbId },
         data: { status: 'READY', ocrStatus: this.config.features.serverOcr ? 'PENDING' : 'NONE' },
       });
-      return files.map((entry) => entry.objectKey);
+      const previewKey = preview?.objectKey ?? null;
+      return [
+        ...files.map((entry) => entry.objectKey),
+        ...(previewKey === null ? [] : [previewKey]),
+      ];
     });
   }
 

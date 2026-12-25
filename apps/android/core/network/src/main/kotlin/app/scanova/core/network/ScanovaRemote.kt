@@ -8,6 +8,7 @@ import app.scanova.core.network.api.ApiCallExecutor
 import app.scanova.core.network.api.ApiJson
 import app.scanova.core.network.api.ChangePasswordRequest
 import app.scanova.core.network.api.CreateDocumentRequest
+import app.scanova.core.network.api.CreateRecoveryCodeRequest
 import app.scanova.core.network.api.DeviceDto
 import app.scanova.core.network.api.DocumentDto
 import app.scanova.core.network.api.DocumentPageDto
@@ -16,6 +17,9 @@ import app.scanova.core.network.api.DocumentTextDto
 import app.scanova.core.network.api.LoginRequest
 import app.scanova.core.network.api.Page
 import app.scanova.core.network.api.PageInputDto
+import app.scanova.core.network.api.RecoverRequest
+import app.scanova.core.network.api.RecoveredDto
+import app.scanova.core.network.api.RecoveryCodeDto
 import app.scanova.core.network.api.RefreshTokenRequest
 import app.scanova.core.network.api.RegisterRequest
 import app.scanova.core.network.api.ReplacePagesRequest
@@ -69,6 +73,20 @@ class ScanovaRemote internal constructor(
             executor.data { api.register(RegisterRequest(email = email, name = name, password = password, device = device)) }
         }
 
+    /** Sets a new password with a recovery code and signs the account in on this phone. */
+    suspend fun recover(
+        email: String,
+        recoveryCode: String,
+        newPassword: String,
+        device: DeviceDto,
+    ): AppResult<RecoveredDto> = withApi { api ->
+        executor.data {
+            api.recover(
+                RecoverRequest(email = email, recoveryCode = recoveryCode, newPassword = newPassword, device = device),
+            )
+        }
+    }
+
     suspend fun logout(refreshToken: String): AppResult<SuccessDto> =
         withApi { api -> executor.data { api.logout(RefreshTokenRequest(refreshToken)) } }
 
@@ -79,6 +97,10 @@ class ScanovaRemote internal constructor(
 
     suspend fun changePassword(currentPassword: String, newPassword: String): AppResult<TokensDto> =
         withApi { api -> executor.data { api.changePassword(ChangePasswordRequest(currentPassword, newPassword)) } }
+
+    /** Makes a new recovery code; the one before stops working. */
+    suspend fun createRecoveryCode(currentPassword: String): AppResult<RecoveryCodeDto> =
+        withApi { api -> executor.data { api.createRecoveryCode(CreateRecoveryCodeRequest(currentPassword)) } }
 
     suspend fun sessions(): AppResult<List<SessionDto>> = withApi { api -> executor.data { api.sessions() } }
 

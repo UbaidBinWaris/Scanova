@@ -65,11 +65,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -111,6 +114,7 @@ internal fun PagePager(
     pagerState: PagerState,
     loadPage: PageLoader,
     loadPageDetail: suspend (index: Int) -> Bitmap?,
+    find: FindState?,
     pageOnly: Boolean,
     onTogglePageOnly: () -> Unit,
 ) {
@@ -151,6 +155,7 @@ internal fun PagePager(
                     loadPage = loadPage,
                     loadPageDetail = loadPageDetail,
                     zoom = zoom,
+                    find = find,
                     pageOnly = pageOnly,
                     onTogglePageOnly = onTogglePageOnly,
                     modifier = Modifier
@@ -187,6 +192,7 @@ private fun PageSheet(
     loadPage: PageLoader,
     loadPageDetail: suspend (index: Int) -> Bitmap?,
     zoom: PageZoom,
+    find: FindState?,
     pageOnly: Boolean,
     onTogglePageOnly: () -> Unit,
     modifier: Modifier = Modifier,
@@ -203,6 +209,11 @@ private fun PageSheet(
     // Small print needs more pixels than the screen has: loaded while zoomed in, let go afterwards.
     val detail by produceState<Bitmap?>(initialValue = null, index, version, zoom) {
         snapshotFlow { zoom.isZoomed }.collectLatest { zoomed -> value = if (zoomed) loadPageDetail(index) else null }
+    }
+    val places = find?.places.orEmpty().filter { it.page == index }
+    val shown = find?.current?.takeIf { it.page == index }
+    LaunchedEffect(find?.moves, shown != null, zoom) {
+        shown?.boxes?.firstOrNull()?.let { zoom.show(it.centerX, it.centerY, this) }
     }
     val shape = MaterialTheme.shapes.extraSmall
     Crossfade(
@@ -234,7 +245,9 @@ private fun PageSheet(
                     bitmap = (detail ?: bitmap).asImageBitmap(),
                     contentDescription = description,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .markPlaces(places, shown, imageRatio = bitmap.width.toFloat() / bitmap.height),
                 )
                 // Still loading: the empty sheet is enough.
                 result == null -> Unit
@@ -249,6 +262,31 @@ private fun PageSheet(
         }
     }
 }
+
+/**
+ * Marks found words over the page like a highlighter; the one [shown] also gets an outline.
+ * The colours are the same in both schemes, because the page is.
+ */
+private fun Modifier.markPlaces(places: List<FoundPlace>, shown: FoundPlace?, imageRatio: Float): Modifier =
+    if (places.isEmpty()) {
+        this
+    } else {
+        drawWithContent {
+            drawContent()
+            // Where ContentScale.Fit puts the image.
+            val image = Size(minOf(size.width, size.height * imageRatio), minOf(size.height, size.width / imageRatio))
+            val origin = (size.center - image.center)
+            for (place in places) {
+                val color = if (place == shown) ShownPlaceColor else FoundPlaceColor
+                for (box in place.boxes) {
+                    val corner = origin + Offset(box.left * image.width, box.top * image.height)
+                    val area = Size(box.width * image.width, box.height * image.height)
+                    drawRect(color.copy(alpha = MARK_ALPHA), corner, area)
+                    if (place == shown) drawRect(color, corner, area, style = Stroke(MarkOutline.toPx()))
+                }
+            }
+        }
+    }
 
 /** "2 / 5". The page itself tells screen readers where they are, so this is decorative. */
 @Composable
@@ -529,6 +567,11 @@ private const val MIN_RATIO = 0.2f
 private const val MAX_RATIO = 5f
 private const val UNSELECTED_THUMB_SCALE = 0.92f
 private const val DISABLED_ALPHA = 0.38f
+private const val MARK_ALPHA = 0.4f
+
+private val FoundPlaceColor = Color(0xFFFFD60A)
+private val ShownPlaceColor = Color(0xFFFF7A00)
+private val MarkOutline = 1.5.dp
 
 private val PaperElevation = 2.dp
 

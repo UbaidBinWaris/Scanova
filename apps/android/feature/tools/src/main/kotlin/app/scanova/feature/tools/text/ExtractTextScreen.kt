@@ -52,6 +52,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.scanova.core.common.result.AppError
+import app.scanova.core.common.util.copyToClipboard
 import app.scanova.core.data.export.TextSection
 import app.scanova.core.designsystem.component.BannerTone
 import app.scanova.core.designsystem.component.EmptyState
@@ -69,7 +70,6 @@ import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.feature.tools.R
 import app.scanova.feature.tools.common.BottomActions
 import app.scanova.feature.tools.common.ShareIntents
-import app.scanova.feature.tools.common.copyToClipboard
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch

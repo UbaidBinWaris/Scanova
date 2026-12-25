@@ -24,9 +24,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -102,6 +104,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.scanova.core.data.settings.FlashMode
@@ -157,8 +160,8 @@ internal fun CameraUiState.guidance(): Guidance {
 
 /**
  * Close on the left; the camera's settings on the right, where the thumb is.
- * Every setting is an icon whose name and state are announced; a change is
- * also confirmed in words ([NoticePill]).
+ * Every setting is an icon with its name under it. Its full name and state are
+ * announced; a change is also confirmed in words ([NoticePill]).
  */
 @Composable
 internal fun CameraTopBar(
@@ -176,7 +179,7 @@ internal fun CameraTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(TOP_BAR_HEIGHT)
+            .heightIn(min = TOP_BAR_HEIGHT)
             .padding(horizontal = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -188,15 +191,8 @@ internal fun CameraTopBar(
                 ),
             )
         }
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            if (state.isRetake) {
-                Text(
-                    text = stringResource(R.string.feature_scan_camera_retaking),
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                )
-            }
-        }
+        // The settings share the rest of the row, but do not drift apart on a wide screen.
+        Spacer(Modifier.weight(SPARE_WIDTH_SHARE))
         if (state.flashAvailable) {
             CameraSetting(
                 icon = when (state.flash) {
@@ -205,6 +201,7 @@ internal fun CameraTopBar(
                     FlashMode.ON -> Icons.Rounded.FlashOn
                     FlashMode.TORCH -> Icons.Rounded.FlashlightOn
                 },
+                name = stringResource(R.string.feature_scan_camera_flash),
                 label = stringResource(R.string.feature_scan_camera_flash),
                 state = stringResource(state.flash.labelRes()),
                 active = state.flash != FlashMode.OFF,
@@ -213,6 +210,7 @@ internal fun CameraTopBar(
         }
         CameraSetting(
             icon = if (state.grid) Icons.Rounded.GridOn else Icons.Rounded.GridOff,
+            name = stringResource(R.string.feature_scan_camera_grid),
             label = stringResource(R.string.feature_scan_camera_grid),
             state = if (state.grid) on else off,
             active = state.grid,
@@ -220,7 +218,8 @@ internal fun CameraTopBar(
         )
         CameraSetting(
             icon = if (state.hd) Icons.Rounded.Hd else Icons.Rounded.Sd,
-            label = stringResource(R.string.feature_scan_camera_hd),
+            name = stringResource(R.string.feature_scan_camera_hd),
+            label = stringResource(R.string.feature_scan_camera_hd_short),
             state = if (state.hd) on else off,
             active = state.hd,
             enabled = !state.isCapturing,
@@ -228,14 +227,16 @@ internal fun CameraTopBar(
         )
         CameraSetting(
             icon = if (state.autoCapture) Icons.Rounded.MotionPhotosAuto else Icons.Rounded.MotionPhotosOff,
-            label = stringResource(R.string.feature_scan_camera_auto_capture),
+            name = stringResource(R.string.feature_scan_camera_auto_capture),
+            label = stringResource(R.string.feature_scan_camera_auto_capture_short),
             state = if (state.autoCapture) on else off,
             active = state.autoCapture,
             onClick = onAutoCapture,
         )
         CameraSetting(
             icon = if (state.autoEnhance) Icons.Rounded.AutoFixHigh else Icons.Rounded.AutoFixOff,
-            label = stringResource(R.string.feature_scan_camera_auto_enhance),
+            name = stringResource(R.string.feature_scan_camera_auto_enhance),
+            label = stringResource(R.string.feature_scan_camera_auto_enhance_short),
             state = if (state.autoEnhance) on else off,
             active = state.autoEnhance,
             onClick = onAutoEnhance,
@@ -243,10 +244,15 @@ internal fun CameraTopBar(
     }
 }
 
-/** One setting in the camera's top bar: active settings are tinted and sit on a soft disc. */
+/**
+ * One setting in the camera's top bar: active settings are tinted and sit on a soft disc.
+ *
+ * @param name what screen readers say; [label] is its short form under the icon.
+ */
 @Composable
-private fun CameraSetting(
+private fun RowScope.CameraSetting(
     icon: ImageVector,
+    name: String,
     label: String,
     state: String,
     active: Boolean,
@@ -261,12 +267,14 @@ private fun CameraSetting(
     val disc by animateFloatAsState(if (active) ACTIVE_DISC_ALPHA else 0f, Motion.quick(), label = "settingDisc")
     val primary = MaterialTheme.colorScheme.primary
     val interaction = remember { MutableInteractionSource() }
-    Box(
-        contentAlignment = Alignment.Center,
+    val color = if (enabled) tint else tint.copy(alpha = DISABLED_ALPHA)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .size(MinTouchTarget)
+            .weight(1f)
+            .heightIn(min = MinTouchTarget)
             .pressScale(interaction)
-            .clip(CircleShape)
+            .clip(MaterialTheme.shapes.medium)
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(),
@@ -275,22 +283,35 @@ private fun CameraSetting(
                 onClick = onClick,
             )
             .semantics {
-                contentDescription = label
+                contentDescription = name
                 stateDescription = state
-            },
+            }
+            .padding(vertical = Spacing.xs),
     ) {
-        Box(
-            modifier = Modifier
-                .size(SETTING_DISC_SIZE)
-                .graphicsLayer { alpha = disc }
-                .background(primary, CircleShape),
-        )
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (enabled) tint else tint.copy(alpha = DISABLED_ALPHA),
-        )
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(SETTING_DISC_SIZE)
+                    .graphicsLayer { alpha = disc }
+                    .background(primary, CircleShape),
+            )
+            Icon(imageVector = icon, contentDescription = null, tint = color)
+        }
+        ControlLabel(label, color)
     }
+}
+
+/** The word under one of the camera's icons. The control itself carries the full name. */
+@Composable
+internal fun ControlLabel(text: String, color: Color = LocalContentColor.current) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.clearAndSetSemantics { },
+    )
 }
 
 @StringRes
@@ -337,18 +358,27 @@ internal fun NoticePill(notice: CameraNotice?, noticeKey: Int, onShown: (Int) ->
         // Keeps showing the last notice while fading out.
         var shown by remember { mutableStateOf(notice) }
         if (notice != null) shown = notice
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.scrim.copy(alpha = SCRIM_ALPHA),
-            contentColor = MaterialTheme.colorScheme.onSurface,
+        PreviewPill(
+            text = shown?.let { stringResource(it.textRes()) }.orEmpty(),
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        ) {
-            Text(
-                text = shown?.let { stringResource(it.textRes()) }.orEmpty(),
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-            )
-        }
+        )
+    }
+}
+
+/** A few words over the picture, readable on whatever the camera sees. */
+@Composable
+internal fun PreviewPill(text: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.scrim.copy(alpha = SCRIM_ALPHA),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = modifier,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        )
     }
 }
 
@@ -821,7 +851,7 @@ private val STACK_PAGE_HEIGHT = 52.dp
 private val STACK_BORDER = 2.dp
 private val BADGE_SIZE = 20.dp
 private val HINT_ICON_SIZE = 18.dp
-private val SETTING_DISC_SIZE = 36.dp
+private val SETTING_DISC_SIZE = 32.dp
 private val MODE_DOT_SIZE = 4.dp
 private val GUIDE_RADIUS = 12.dp
 private val ID_THUMB_WIDTH = 40.dp
@@ -843,9 +873,12 @@ private const val HINT_FADE_MILLIS = 150
 private const val NOTICE_VISIBLE_MILLIS = 1_600L
 private const val SHUTTER_PRESSED_SCALE = 0.9f
 private const val PROGRESS_MILLIS = 120
-private const val DISABLED_ALPHA = 0.38f
+internal const val DISABLED_ALPHA = 0.38f
 private const val STACK_BACK_ALPHA = 0.35f
 private const val ACTIVE_DISC_ALPHA = 0.18f
+
+/** Less than one setting's width on a phone. */
+private const val SPARE_WIDTH_SHARE = 0.15f
 private const val GRID_ALPHA = 0.35f
 private const val GUIDE_DIM_ALPHA = 0.5f
 private const val GUIDE_EDGE_ALPHA = 0.5f

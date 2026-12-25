@@ -23,6 +23,7 @@ import {
   type DatabaseClient,
   type DatabaseTransaction,
   type Document,
+  type DocumentPreview,
   type FileObject,
 } from '@scanova/database/client';
 import type { Keyring } from '@scanova/keyring/keyring';
@@ -35,7 +36,13 @@ import { Page } from '../common/page.js';
 import { AppLogger } from '@scanova/config/logger';
 import { DATABASE, ENCRYPTED_STORE, KEYRING } from '../platform/tokens.js';
 
-export type DocumentWithFiles = Document & { readonly files: FileObject[] };
+export type DocumentWithFiles = Document & {
+  readonly files: FileObject[];
+  readonly preview: DocumentPreview | null;
+};
+
+/** What every answer about a document needs besides its row. */
+const WITH_FILES = { files: true, preview: true } as const;
 
 export interface OpenedFile {
   readonly stream: Readable;
@@ -107,7 +114,7 @@ export class DocumentsService {
               ? {}
               : { text: { create: { textEnc: sealed.textEnc, source: 'CLIENT' } } }),
           },
-          include: { files: true },
+          include: WITH_FILES,
         });
         await this.replaceSearchTokens(tx, created.id, tokens);
         return created;
@@ -172,7 +179,7 @@ export class DocumentsService {
       where: { AND: conditions },
       orderBy: [{ updatedAt: direction }, { publicId: direction }],
       take: query.limit + 1,
-      include: { files: true },
+      include: WITH_FILES,
     });
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
@@ -228,7 +235,7 @@ export class DocumentsService {
             : // Trashing twice keeps the first date, so a retry never extends the retention.
               { trashedAt: request.trashed ? (document.trashedAt ?? new Date()) : null }),
         },
-        include: { files: true },
+        include: WITH_FILES,
       });
     });
     return this.toDto(auth, updated);
@@ -285,6 +292,15 @@ export class DocumentsService {
     });
   }
 
+  /** The small picture of the first page (a JPEG). `NOT_FOUND` until the worker has drawn it. */
+  public async openPreview(auth: AuthContext, documentId: string): Promise<OpenedFile> {
+    const preview = currentPreview(await this.owned(auth, documentId));
+    if (preview === null) {
+      throw new AppError('NOT_FOUND');
+    }
+    return this.openObject(auth, documentId, preview);
+  }
+
   /**
    * Opens one stored object of a document (a PDF variant or a page original) as
    * a verified plaintext stream. The caller has already checked ownership.
@@ -338,7 +354,7 @@ export class DocumentsService {
         userId: auth.userId,
         ...(options.includeDeleted === true ? {} : { deletedAt: null }),
       },
-      include: { files: true },
+      include: WITH_FILES,
     });
     if (document === null) {
       throw new AppError('NOT_FOUND');
@@ -389,6 +405,7 @@ export class DocumentsService {
             status: document.status,
             ocrStatus: document.ocrStatus,
             hasSearchablePdf: document.files.some((file) => file.variant === 'SEARCHABLE'),
+            hasPreview: currentPreview(document) !== null,
             capturedAt: document.capturedAt.toISOString(),
             createdAt: document.createdAt.toISOString(),
             updatedAt: document.updatedAt.toISOString(),
@@ -437,7 +454,7 @@ export class DocumentsService {
   private findAnyOwner(documentId: string): Promise<DocumentWithFiles | null> {
     return this.database.document.findUnique({
       where: { publicId: documentId },
-      include: { files: true },
+      include: WITH_FILES,
     });
   }
 
@@ -447,4 +464,28 @@ export class DocumentsService {
     }
     return document;
   }
+}
+
+/** The preview, if there is a picture and it was made from the file the document has now. */
+function currentPreview(
+  document: DocumentWithFiles,
+): { objectId: string; objectKey: string; sizeBytes: bigint; sha256: Uint8Array } | null {
+  const { preview } = document;
+  const original = document.files.find((file) => file.variant === 'ORIGINAL');
+  if (
+    preview === null ||
+    preview.sourceObjectId !== original?.publicId ||
+    preview.objectId === null ||
+    preview.objectKey === null ||
+    preview.sizeBytes === null ||
+    preview.sha256 === null
+  ) {
+    return null;
+  }
+  return {
+    objectId: preview.objectId,
+    objectKey: preview.objectKey,
+    sizeBytes: BigInt(preview.sizeBytes),
+    sha256: preview.sha256,
+  };
 }

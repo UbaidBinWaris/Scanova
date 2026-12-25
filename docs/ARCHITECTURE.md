@@ -173,11 +173,12 @@ the config schema, and (if a container needs it) in `infra/compose.yaml`.
 
 | Data | At rest | In transit |
 |---|---|---|
-| Scanned files (PDF, searchable PDF, page originals) | AES-256-GCM, unique key per object, in Garage | TLS phone↔edge |
+| Scanned files (PDF, searchable PDF, page originals, preview pictures) | AES-256-GCM, unique key per object, in Garage | TLS phone↔edge |
 | Titles, tags, folder names, OCR text, page edit recipes, e-mail, names, device names, audit payloads | AES-256-GCM per field, in PostgreSQL | TLS api↔postgres |
 | Search index | keyed HMAC tokens (blind index), per user | — |
 | Passwords | Argon2id hashes | TLS |
 | Refresh tokens | SHA-256 hashes | TLS |
+| Recovery codes | SHA-256 hash bound to the user id; the code has 100 random bits (§5.5) | TLS |
 | User keys and data keys | wrapped, and stored in a separate key database with its own roles (§5.2) | TLS |
 | Master keys, token-signing key | inside OpenBao, non-exportable | never leave |
 | Phone: database, files, tokens | SQLCipher + Tink, keys in Android Keystore | — |
@@ -189,7 +190,7 @@ favourite and when it went to the trash. Run the server's data disk on LUKS to c
 such as WAL, indexes and Garage metadata.
 
 Plaintext exists only in process memory, and on a tmpfs mount for the duration of
-an OCR job. It is never written to a persistent disk and never logged.
+an OCR or preview job. It is never written to a persistent disk and never logged.
 
 ### 5.2 Key hierarchy
 
@@ -329,12 +330,26 @@ policy can change without touching the engine.
   Login still succeeds and returns `Tokens` with `user.mustChangePassword = true`;
   every authenticated endpoint then answers 403 `PASSWORD_CHANGE_REQUIRED` except
   `GET /me`, `POST /me/password`, `POST /auth/logout` and `POST /auth/refresh`.
+- **Recovery code.** Scanova sends no e-mail, so a member who forgets the password uses a
+  code kept on paper: 20 characters of Crockford's base32 (100 random bits), written
+  `XXXX-XXXX-XXXX-XXXX-XXXX`; case, spaces and dashes do not matter when it is typed back.
+  - Made with the current password (`POST /me/recovery-code`) and shown once; the apps do it
+    right after sign-up. A member has one code: making a new one ends the one before.
+  - `POST /auth/recover` sets a new password with it, signs every device out and this one in,
+    and returns the next code. Of two uses at the same time, one wins.
+  - An unknown e-mail, an account without a code, an administrator and a wrong code get the
+    same answer, `INVALID_CREDENTIALS`, after the same work. A disabled account is told so
+    only once the code is right, and the code is not spent.
+  - Changing the password keeps the code. A reset by an administrator ends it, because that
+    is what an administrator does for an account that may be in the wrong hands.
+  - Administrators have none: the operator CLI on the server resets their password.
 - Password policy: 12–256 characters, enforced by the server (the app checks the same).
 - Replaying any spent refresh token, not only the latest one, revokes the session
   (`spent_refresh_tokens`).
 - Rate limits (sliding 60 s windows, in memory): sign-in per IP + e-mail
   (`LOGIN_MAX_ATTEMPTS_PER_MINUTE`), sign-in per IP across all e-mails (6× that),
-  and `POST /me/password` per user (5). At most 2 Argon2 hashes run at once with
+  and `POST /me/password` together with `POST /me/recovery-code` per user (5). `POST /auth/recover`
+  counts as a sign-in. At most 2 Argon2 hashes run at once with
   16 waiting; beyond that the API answers 429. The edge publishes IPv4 only, so
   every client keeps its real source address (§8).
 - Sign-out with a refresh token that a racing refresh already exchanged still
@@ -358,12 +373,13 @@ There are two databases. They share nothing but public UUIDs.
 
 | Table | Purpose | Notable columns |
 |---|---|---|
-| `users` | accounts | `email_index` (unique), `email_enc`, `name_enc`, `user_type`, `status`, `password_hash`, `must_change_password`, quota |
+| `users` | accounts | `email_index` (unique), `email_enc`, `name_enc`, `user_type`, `status`, `password_hash`, `must_change_password`, `recovery_code_hash` and `recovery_code_created_at` (null = no code), quota |
 | `sessions` | one per signed-in device | `client`, `refresh_token_hash`, device name and model (encrypted), `platform` and `app_version` (plain), `revoked_at`, `last_used_at` |
 | `spent_refresh_tokens` | hashes of every rotated-out refresh token | `session_id`, `token_hash`; a replay revokes the session |
 | `documents` | one per scan | `title_enc`, `tags_enc`, `folder_enc`, `favorite`, `page_count`, `status`, `ocr_status`, `pages_updated_at`, `trashed_at`, `deleted_at` |
 | `document_texts` | OCR text | `text_enc`, `source` (`CLIENT` \| `SERVER`) |
 | `file_objects` | one per stored PDF | `document_id`, `variant` (`ORIGINAL` \| `SEARCHABLE`), `object_key`, `size_bytes`, `sha256` |
+| `document_previews` | a small picture of the first page, for lists | `document_id` (unique), `source_object_id` (the PDF it was drawn from), `object_id`, `object_key`, `size_bytes`, `sha256` (all four null: that PDF has no page that can be drawn) |
 | `document_pages` | one per page: its original photo and edit recipe | `public_id` (phone-generated, unique within the document), `document_id`, `position`, `width`, `height`, `edit_enc` (nullable), `original_object_id`, `original_object_key`, `original_size_bytes`, `original_sha256` (all four set together or none), `updated_at` |
 | `search_tokens` | blind index | `document_id`, `token` |
 | `audit_events` | security log | `actor_id`, `action`, `payload_enc`, `created_at` |
@@ -402,8 +418,18 @@ any device (the phone after a restore, the web app later):
   or to an original (equal to the changed pages' `updated_at`); devices compare it
   with the value they last applied.
 - Deleting a document hides its pages; the purge destroys the key,
-  then deletes PDFs and page originals, then the rows (pages cascade), and gives
+  then deletes PDFs, the preview and page originals, then the rows (pages cascade), and gives
   all their bytes back. A user purge removes everything under the user prefix.
+
+**Previews.** The worker (`document.preview`) draws the first page of each PDF with
+Ghostscript, which OCRmyPDF brings along: a JPEG with its longer side at 400 pixels, one
+more encrypted object under the document's prefix and key. It is queued by every upload;
+documents without one (those from before this existed, or a lost job) are looked for when
+the worker starts and once a day, at most 5 000 at a time, one every two seconds and always
+after new uploads (`background` jobs). A preview names the PDF it was
+drawn from and is served only for that one, so a replaced PDF never shows the old picture.
+Previews do not count towards the owner's storage, and drawing one does not move
+`updatedAt`: no phone syncs because of it.
 
 **Key database `scanova_keys`** (`@scanova/keystore`) — wrapped keys only:
 
@@ -456,13 +482,16 @@ role names in `.env`, so they are versioned with the schema.
 ```ts
 User     { id, email, name, userType: "ADMIN"|"MEMBER", status: "ACTIVE"|"DISABLED",
            mustChangePassword: boolean, storageUsedBytes: number,
-           storageQuotaBytes: number|null, isOwner: boolean, createdAt }
+           storageQuotaBytes: number|null, isOwner: boolean,
+           recoveryCodeCreatedAt: string|null,   // null: no recovery code
+           createdAt }
 Tokens   { accessToken, accessTokenExpiresAt, refreshToken, refreshTokenExpiresAt, user: User }
+Recovered { tokens: Tokens, recoveryCode: string }   // the next code, shown once
 Session  { id, deviceName, platform, model, createdAt, lastUsedAt, current: boolean }
 Document { id, title, tags: string[], folder: string|null, favorite: boolean, pageCount: number, sizeBytes: number|null,
            contentSha256: string|null, status: "PENDING_UPLOAD"|"READY",
            ocrStatus: "NONE"|"PENDING"|"DONE"|"FAILED", hasSearchablePdf: boolean,
-           capturedAt, createdAt, updatedAt,
+           hasPreview: boolean, capturedAt, createdAt, updatedAt,
            trashedAt: string|null,   // in the trash, can be restored
            deletedAt: string|null,   // deleted for good
            pagesUpdatedAt: string|null }
@@ -482,14 +511,16 @@ DocumentPages { pagesUpdatedAt: string|null, pages: DocumentPage[] }   // pages 
 |---|---|---|---|
 | `GET /health` | – | | `{ status: "ok" }` |
 | `GET /health/ready` | – | | `{ status, checks: { database, storage, kms } }` |
-| `GET /server-info` | – | | `{ name, apiVersion: "1", serverVersion, features: { serverOcr, ai, signup } }` |
+| `GET /server-info` | – | | `{ name, apiVersion: "1", serverVersion, features: { serverOcr, ai, signup, recovery } }` |
 | `POST /auth/login` | – | `{ email, password, client: "mobile", device: { name, platform: "android", model, appVersion } }` | `Tokens` |
 | `POST /auth/register` | – | `{ email, name, password, client: "mobile", device }` | `Tokens` (201). Open sign-up: only when `SIGNUP_ENABLED`; a Member with `SIGNUP_QUOTA_BYTES`; 3 per IP and 20 in total per hour; an e-mail already registered answers `ID_CONFLICT`, closed sign-up `FORBIDDEN` |
+| `POST /auth/recover` | – | `{ email, recoveryCode, newPassword, client: "mobile", device }` | `Recovered` (§5.5); every refusal is `INVALID_CREDENTIALS` |
 | `POST /auth/refresh` | – | `{ refreshToken }` | `Tokens` (rotated) |
 | `POST /auth/logout` | – | `{ refreshToken }` | `{ success: true }` |
 | `GET /me` | ✓ | | `User` |
 | `PATCH /me` | ✓ | `{ name }` | `User` |
 | `POST /me/password` | ✓ | `{ currentPassword, newPassword }` | `Tokens` (other sessions revoked) |
+| `POST /me/recovery-code` | ✓ | `{ currentPassword }` | `{ code, createdAt }` (201), shown once; ends the code before. Members only |
 | `GET /me/sessions` | ✓ | | `Session[]` |
 | `DELETE /me/sessions/:id` | ✓ | | `{ success: true }` |
 | `GET /ai/runtime` | owner | `?group=text\|image` (default `text`) | `AiRuntimeStatus` of that switch (§11.8) |
@@ -503,6 +534,7 @@ DocumentPages { pagesUpdatedAt: string|null, pages: DocumentPage[] }   // pages 
 | `DELETE /documents/:id` | ✓ | | `{ success: true }` (for good, on every device; the trash is `PATCH { trashed: true }`) |
 | `PUT /documents/:id/file` | ✓ | raw `application/pdf` body; headers `Content-Length`, `X-Content-SHA256` (hex) | `Document` |
 | `GET /documents/:id/file` | ✓ | `?variant=original\|searchable` | PDF bytes (not enveloped) |
+| `GET /documents/:id/preview` | ✓ | | JPEG bytes of the first page, longer side 400 px (not enveloped, `Cache-Control: private, no-store`); `NOT_FOUND` while `hasPreview` is false |
 | `GET /documents/:id/text` | ✓ | | `{ text, source: "CLIENT"\|"SERVER" }` |
 | `GET /documents/:id/pages` | ✓ | | `DocumentPages` |
 | `PUT /documents/:id/pages` | ✓ | `{ pages: [{ id, position, width, height, edit?: PageEdit\|null }] }` (1–10 000 pages, body ≤ 8 MiB) | `DocumentPages` |
@@ -518,6 +550,8 @@ Behaviour:
 - `folder: null` or `""` means no folder. Fields left out of a `PATCH` stay as they are.
   Clients of before folders ignore the new fields, and a phone takes a missing `favorite`
   as "this server does not know folders yet" and keeps its own values.
+- A server from before recovery codes has no `features.recovery` and answers its routes with
+  404; the apps then point to the person who runs the server instead of offering a code.
 - `POST /me/password` with a wrong `currentPassword` answers 401 `INVALID_CREDENTIALS`. `q` is a
   keyword search: every word must match (blind index over title, tags and OCR text).
 - `PUT …/file` streams: body → SHA-256 check → encrypt → storage. It is never
@@ -529,7 +563,7 @@ Behaviour:
 - Server OCR works on the first 100 pages, with a 120 s limit per page and a
   100-megapixel limit per image; one retry at most.
 - `GET /health/ready` is for the container network only; the edge answers 404. The first bytes must be `%PDF-`. Repeating it with the same
-  hash is a no-op. Success sets `status = READY` and queues OCR.
+  hash is a no-op. Success sets `status = READY` and queues OCR and the preview.
 - `clientOcrText` (≤ 1 MiB) is the phone's on-device OCR, so search works
   immediately. Server OCR replaces it when it finishes.
 - **Pages** (the PDF stays the current version; see §6):
@@ -561,10 +595,11 @@ Never routed by the edge. Every request carries `X-Scanova-Service-Token`.
 | Method & path | Extra auth | Purpose |
 |---|---|---|
 | `POST /internal/web/v1/auth/login` | – | Web sign-in for members and admins → `Tokens` with `cli: "web"` |
+| `POST /internal/web/v1/auth/recover` | – | The same as `POST /auth/recover`, from the web app: `{ email, recoveryCode, newPassword, device? }` → `Recovered` |
 | `GET /internal/admin/v1/users` | admin | List users |
 | `POST /internal/admin/v1/users` | admin | Create `{ email, name, userType }` → `{ user, temporaryPassword }` (shown once) |
 | `PATCH /internal/admin/v1/users/:id` | admin | `{ name?, status?, userType?, storageQuotaBytes?: number\|null, isOwner? }` (null = no limit; usage above a lowered quota is kept, new uploads are refused; `isOwner`: §11.8) |
-| `POST /internal/admin/v1/users/:id/reset-password` | admin | → `{ temporaryPassword }`; revokes sessions, rotates the user key |
+| `POST /internal/admin/v1/users/:id/reset-password` | admin | → `{ temporaryPassword }`; revokes sessions, ends the recovery code, rotates the user key |
 | `POST /internal/admin/v1/users/:id/revoke-sessions` | admin | |
 | `DELETE /internal/admin/v1/users/:id` | admin | Crypto-shred and purge |
 | `GET /internal/admin/v1/keys` | admin | Versions, ages, rows pending re-wrap |
@@ -580,7 +615,7 @@ Never routed by the edge. Every request carries `X-Scanova-Service-Token`.
 |---|---|---|
 | 400 | `VALIDATION_FAILED` | Body/query failed schema validation (`error.details` lists fields) |
 | 401 | `UNAUTHENTICATED` | Missing, malformed or expired access token |
-| 401 | `INVALID_CREDENTIALS` | Wrong e-mail or password |
+| 401 | `INVALID_CREDENTIALS` | Wrong e-mail or password, or wrong recovery code |
 | 401 | `INVALID_REFRESH_TOKEN` | Unknown or expired refresh token |
 | 401 | `SESSION_REVOKED` | Session revoked, or a spent refresh token was reused |
 | 403 | `ACCOUNT_DISABLED` | Account disabled by an admin |
@@ -609,7 +644,7 @@ Never routed by the edge. Every request carries `X-Scanova-Service-Token`.
 |---|---|---|---|
 | `edge` | Caddy | TLS, routing (§2); published on IPv4 only | 256 MB |
 | `api` | built from `apps/api/Dockerfile` | HTTP API, port 3000 | 1 GB |
-| `worker` | built from `apps/worker/Dockerfile` | jobs; includes OCRmyPDF + Tesseract | 3 GB |
+| `worker` | built from `apps/worker/Dockerfile` | jobs; includes OCRmyPDF + Tesseract + Ghostscript | 3 GB |
 | `web` | built from `apps/web/Dockerfile` | Next.js member portal + admin console, port 3000 (§12) | 512 MB |
 | `postgres` | PostgreSQL 18 | two databases (`scanova`, `scanova_keys`), TLS required, scram-sha-256 | 2 GB |
 | `garage` | Garage v2 | S3 API on 3900, single node | 1 GB |
@@ -693,9 +728,9 @@ apps/android/
 │   └── data/               # repositories, page editing, PDF writer, export, sync engine (WorkManager)
 └── feature/
     ├── pairing/            # connect to another server (QR or manual)
-    ├── auth/               # welcome, sign in, sign up, password change
+    ├── auth/               # welcome, sign in, sign up, password change, recovery code
     ├── scan/               # camera, ID card, edge detection, filters, review, page editor
-    ├── documents/          # Home, Files, search, viewer
+    ├── documents/          # Home, Files, search, viewer, find in a document
     ├── tools/              # Tools tab, share sheet, print, extract text, read aloud, code reader, import, merge, split
     └── settings/           # Me tab, settings, sessions, server, app lock
 ```
@@ -723,11 +758,22 @@ another only through callbacks the app module wires (and the shared `AppTool` li
 - **Viewer.** Pinch or double-tap to zoom, full screen on tap. A zoomed page takes a drag
   only while it can still move that way; otherwise the pager turns the page. The sharp
   picture for a zoomed page is at most 12 megapixels and exists only while zoomed.
+- **Find in a document.** The search icon in the viewer marks every place where the words
+  occur and steps through them, starting at the page on screen; a zoomed page moves to the
+  place. Capitals and accents do not matter. The words are looked for as a phrase first; when
+  the phrase is nowhere in the document, each word is looked for on its own. The phone stores the text of a page but not where
+  on the page each word is, so `PageFinder` skips the pages whose stored text cannot match
+  and reads the others once more with ML Kit (`PageReader.words`), showing results page by
+  page as they come; nothing is stored. A document opened from the library search opens with
+  the search's words marked, and quietly without when only the title matched.
 - **Account = backup.** Signing in or creating a free account (open sign-up) turns on
   automatic backup and sync: documents already on the phone are uploaded, then WorkManager
   syncs after every change, every 6 hours, and when the app opens. The Me tab shows the
   backup status, storage used against the quota, and "Back up now". Signing out removes the
   account's documents from the phone (they stay in the account), after a confirmation.
+- **Forgotten password.** Sign-up ends with the recovery code (§5.5), to copy or write down;
+  "Forgot your password?" on the sign-in screen takes it back, and Settings → Recovery code
+  makes a new one after asking for the password. The app never stores the code.
 - **Pairing.** The user scans the QR from bootstrap (or types the URL and
   fingerprint). A pairing code, whether scanned or from a `scanova://pair` link,
   never connects on its own: the app shows the exact host and port and whether
@@ -738,8 +784,8 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   traffic is disabled. With `SCANOVA_TLS_MODE=acme` there is no fingerprint and
   the system trust store is used.
 - **Scan pipeline.** CameraX preview with a live document-edge overlay (OpenCV) →
-  batch capture (the camera stays open; flash, grid, HD and auto-enhance toggles;
-  undo) → review: page pager with live filter previews, strength, brightness and
+  batch capture (the camera stays open; flash, grid, HD, auto-capture and auto-enhance
+  toggles, each with its name under the icon; undo) → review: page pager with live filter previews, strength, brightness and
   contrast, four-corner crop, rotate, reorder, delete, retake → PDF. Pages render
   in the background, so capturing never waits for filtering. The default "Auto"
   look measures each photo's noise and removes it (colour noise always, grain
@@ -910,7 +956,7 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   a screen offers "Try again" and, behind a confirmation, "Erase and start over".
 - **No third-party telemetry.** ML Kit's Google data-transport backend is removed
   from the manifest; the app talks only to the paired server.
-- **Updates.** The app is sideloaded (no Play Store). When the signed-in app
+- **Updates.** The app is sideloaded (no Play Store). When the app
   opens, at most every 6 hours (or on "Check for updates" in Settings), it reads
   `/downloads/android/latest.json` from the paired server over the pinned
   connection. A newer build is downloaded into the cache, checked for size,
@@ -1260,6 +1306,9 @@ stay on the site host, served by the edge as before.
   cookie. When the API answers `UNAUTHENTICATED`/`SESSION_REVOKED`/`ACCOUNT_DISABLED`,
   pages go to `/…/session/expired`, which removes the cookie only after the API
   confirms the session is gone (a cross-site link cannot sign anybody out).
+- "Forgot your password?" (`/app/forgot-password`, member portal only) takes the recovery code
+  (§5.5) to `POST /internal/web/v1/auth/recover`, opens the session like a sign-in and shows
+  the next code once. The address has no e-mail in it.
 - A temporary password sends the user to `/…/password` until it is changed; the
   API's answer to `POST /me/password` (new tokens) replaces the cookie.
 
@@ -1299,7 +1348,10 @@ stay on the site host, served by the edge as before.
   (`?view=`, `?folder=`), keyword search (`q`, the blind index: whole words) and sorting.
   Titles and folder names are encrypted at rest, so the browser loads the whole list — up
   to 5 000, in cursor pages of 200 — and groups and sorts it. Uploads still in progress
-  (`PENDING_UPLOAD`) are hidden, like in the app.
+  (`PENDING_UPLOAD`) are hidden, like in the app. Each row shows the server's preview
+  (`/app/documents/:id/preview`, streamed like the files; `?v=` is the start of the PDF's
+  SHA-256, so a new version is a new address). After an upload the list asks again until
+  the picture is there.
 - **Uploading:** the "Upload files" button, or files dropped anywhere on the page; into the
   open folder. The browser does the preparation: it counts the PDF's pages with pdf.js
   (locked or damaged files are refused with the reason), turns a picture into a one-page
@@ -1322,12 +1374,16 @@ stay on the site host, served by the edge as before.
   page: the app embeds each finished page as one JPEG, so rendering the PDF gives
   exactly what the user sees; originals are the unedited input and are offered as
   such, not as the page.
+- **Find** (Ctrl+F or the search button) marks the words on the page, like the phone. The
+  positions come from the PDF's own text (pdf.js), of the searchable copy when the server
+  made one, because a scan has none. A document opened from a search carries the words in the
+  address's fragment (`#find=…`), which browsers never send to a server.
 - Files stream from the API through the web server (`/app/documents/:id/file`,
   `…/pages/:pageId/original`) with `Cache-Control: private, no-store` and a
   `Content-Disposition` carrying the title (RFC 8187); nothing is buffered or
   written to disk.
 - **Account** (`/app/account`): name, storage used against the quota, password
-  change (signs out the other sessions), signed-in devices with sign-out per
+  change (signs out the other sessions), recovery code, signed-in devices with sign-out per
   device.
 
 ### 12.4 Admin console
@@ -1375,7 +1431,5 @@ admin's `cli = web` token; nothing returns a member's document content.
 - MFA for admins (needs TOTP or WebAuthn support in the API first).
 - Editing pages in the browser (the API supports page recipes and originals; the web
   app only reads them).
-- Previews in the documents list: they need a small picture made by the server, as the
-  browser would otherwise have to download every PDF.
 
 What is planned beyond this is in [ROADMAP.md](ROADMAP.md).

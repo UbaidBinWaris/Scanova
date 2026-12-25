@@ -15,7 +15,15 @@ import {
   type KeyStatus,
   type RotationRun,
 } from '@scanova/contracts/admin';
-import { TokensSchema, UserSchema, type Tokens, type User } from '@scanova/contracts/auth';
+import {
+  RecoveredSchema,
+  TokensSchema,
+  UserSchema,
+  type Recovered,
+  type Tokens,
+  type User,
+  type WebRecoverRequest,
+} from '@scanova/contracts/auth';
 import { SuccessSchema, type Success } from '@scanova/contracts/common';
 import {
   DocumentListSchema,
@@ -28,7 +36,12 @@ import {
   type DocumentText,
   type UpdateDocumentRequest,
 } from '@scanova/contracts/documents';
-import { SessionListSchema, type Session } from '@scanova/contracts/me';
+import {
+  RecoveryCodeSchema,
+  SessionListSchema,
+  type RecoveryCode,
+  type Session,
+} from '@scanova/contracts/me';
 import type { ApiClient, ApiFailure, ApiResult, CallContext, FileUpload } from './client';
 
 const CLIENT = '/api/v1';
@@ -61,6 +74,15 @@ export function scanovaApi(client: ApiClient) {
           path: `${WEB}/auth/login`,
           body,
           schema: TokensSchema,
+        });
+      },
+      /** Sets a new password with a recovery code; only the web app can call this route. */
+      webRecover(context: CallContext, body: WebRecoverRequest): Promise<ApiResult<Recovered>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${WEB}/auth/recover`,
+          body,
+          schema: RecoveredSchema,
         });
       },
       refresh(context: CallContext, refreshToken: string): Promise<ApiResult<Tokens>> {
@@ -102,6 +124,18 @@ export function scanovaApi(client: ApiClient) {
           path: `${CLIENT}/me/password`,
           body,
           schema: TokensSchema,
+        });
+      },
+      /** A new recovery code, sent only here; the one before stops working. */
+      createRecoveryCode(
+        context: CallContext,
+        currentPassword: string,
+      ): Promise<ApiResult<RecoveryCode>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${CLIENT}/me/recovery-code`,
+          body: { currentPassword },
+          schema: RecoveryCodeSchema,
         });
       },
       sessions(context: CallContext): Promise<ApiResult<Session[]>> {
@@ -192,6 +226,16 @@ export function scanovaApi(client: ApiClient) {
       ): Promise<Response | ApiFailure> {
         return client.stream(context, `${CLIENT}/documents/${id}/file`, {
           query: { variant },
+          ...(signal === undefined ? {} : { signal }),
+        });
+      },
+      /** The small picture of the first page; NOT_FOUND while there is none. */
+      preview(
+        context: CallContext,
+        id: string,
+        signal?: AbortSignal,
+      ): Promise<Response | ApiFailure> {
+        return client.stream(context, `${CLIENT}/documents/${id}/preview`, {
           ...(signal === undefined ? {} : { signal }),
         });
       },

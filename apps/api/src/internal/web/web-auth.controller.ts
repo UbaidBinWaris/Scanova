@@ -1,7 +1,16 @@
 import { Body, Controller, HttpCode, Post, Req } from '@nestjs/common';
-import { WebLoginRequestSchema, type Tokens, type WebLoginRequest } from '@scanova/contracts/auth';
+import {
+  WebLoginRequestSchema,
+  WebRecoverRequestSchema,
+  type Recovered,
+  type Tokens,
+  type WebLoginRequest,
+  type WebRecoverRequest,
+} from '@scanova/contracts/auth';
 import type { FastifyRequest } from 'fastify';
 import { AuthService } from '../../auth/auth.service.js';
+import { RecoveryService } from '../../auth/recovery.service.js';
+import type { DeviceInfo } from '../../auth/session.service.js';
 import { Internal, Public } from '../../common/decorators.js';
 import { body } from '../../common/zod.pipe.js';
 
@@ -14,7 +23,10 @@ import { body } from '../../common/zod.pipe.js';
 @Internal()
 @Public()
 export class WebAuthController {
-  public constructor(private readonly auth: AuthService) {}
+  public constructor(
+    private readonly auth: AuthService,
+    private readonly recovery: RecoveryService,
+  ) {}
 
   @Post('login')
   @HttpCode(200)
@@ -26,14 +38,30 @@ export class WebAuthController {
       email: request.email,
       password: request.password,
       client: 'web',
-      device: {
-        name: request.device?.name ?? 'Web browser',
-        model: 'Browser',
-        platform: 'web',
-        appVersion: null,
-      },
+      device: browser(request.device?.name),
       // The web app forwards the browser's address; behind it, this is the browser's IP.
       ip: http.ip,
     });
   }
+
+  /** A member who forgot the password sets a new one with their recovery code (§5.5). */
+  @Post('recover')
+  @HttpCode(200)
+  public recover(
+    @Body(body(WebRecoverRequestSchema)) request: WebRecoverRequest,
+    @Req() http: FastifyRequest,
+  ): Promise<Recovered> {
+    return this.recovery.recover({
+      email: request.email,
+      recoveryCode: request.recoveryCode,
+      newPassword: request.newPassword,
+      client: 'web',
+      device: browser(request.device?.name),
+      ip: http.ip,
+    });
+  }
+}
+
+function browser(name: string | undefined): DeviceInfo {
+  return { name: name ?? 'Web browser', model: 'Browser', platform: 'web', appVersion: null };
 }

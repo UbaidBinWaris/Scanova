@@ -94,6 +94,11 @@ describe('/internal/* requires the web service token', () => {
   it('rejects a missing or wrong token on every internal route, before anything else', async () => {
     const routes: [string, string, unknown?][] = [
       ['POST', '/internal/web/v1/auth/login', { email: admin.email, password: admin.password }],
+      [
+        'POST',
+        '/internal/web/v1/auth/recover',
+        { email: admin.email, recoveryCode: 'X', newPassword: 'a-new-long-password' },
+      ],
       ['GET', `${ADMIN}/users`],
       ['POST', `${ADMIN}/users`, { email: uniqueEmail(), name: 'X', userType: 'MEMBER' }],
       ['PATCH', `${ADMIN}/users/${admin.id}`, { name: 'X' }],

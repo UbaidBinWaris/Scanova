@@ -3,12 +3,16 @@ import type { Tokens, User } from '@scanova/contracts/auth';
 import { IdParamSchema, type IdParam, type Success } from '@scanova/contracts/common';
 import {
   ChangePasswordRequestSchema,
+  CreateRecoveryCodeRequestSchema,
   UpdateMeRequestSchema,
   type ChangePasswordRequest,
+  type CreateRecoveryCodeRequest,
+  type RecoveryCode,
   type Session,
   type UpdateMeRequest,
 } from '@scanova/contracts/me';
 import type { FastifyRequest } from 'fastify';
+import { RecoveryService } from '../auth/recovery.service.js';
 import type { AuthContext } from '../common/auth-context.js';
 import { AllowsPendingPasswordChange, CurrentAuth } from '../common/decorators.js';
 import { body, params } from '../common/zod.pipe.js';
@@ -16,7 +20,10 @@ import { MeService } from './me.service.js';
 
 @Controller('api/v1/me')
 export class MeController {
-  public constructor(private readonly me: MeService) {}
+  public constructor(
+    private readonly me: MeService,
+    private readonly recovery: RecoveryService,
+  ) {}
 
   /** Also allowed with a temporary password, so the app can show whose password must be changed. */
   @Get()
@@ -43,6 +50,17 @@ export class MeController {
     @Req() http: FastifyRequest,
   ): Promise<Tokens> {
     return this.me.changePassword(auth, request, http.ip);
+  }
+
+  /** Makes a recovery code and ends the one before. The answer is the only time it is shown. */
+  @Post('recovery-code')
+  @HttpCode(201)
+  public createRecoveryCode(
+    @CurrentAuth() auth: AuthContext,
+    @Body(body(CreateRecoveryCodeRequestSchema)) request: CreateRecoveryCodeRequest,
+    @Req() http: FastifyRequest,
+  ): Promise<RecoveryCode> {
+    return this.recovery.createCode(auth, request.currentPassword, http.ip);
   }
 
   @Get('sessions')

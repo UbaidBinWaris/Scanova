@@ -132,6 +132,18 @@ export class DocumentsController {
     return new StreamableFile(file.stream, { type: 'application/pdf', length: file.sizeBytes });
   }
 
+  /** A small JPEG of the first page, for lists. Not enveloped. */
+  @Get(':id/preview')
+  public async preview(
+    @CurrentAuth() auth: AuthContext,
+    @Param(params(IdParamSchema)) path: IdParam,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<StreamableFile> {
+    const file = await this.documents.openPreview(auth, path.id);
+    void reply.header('cache-control', 'private, no-store');
+    return new StreamableFile(file.stream, { type: 'image/jpeg', length: file.sizeBytes });
+  }
+
   @Get(':id/text')
   public text(
     @CurrentAuth() auth: AuthContext,

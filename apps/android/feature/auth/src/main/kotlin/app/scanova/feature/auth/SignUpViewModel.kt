@@ -44,7 +44,9 @@ data class SignUpUiState(
     val passwordTooShort: Boolean = false,
     val isCreating: Boolean = false,
     val error: AppError? = null,
-    /** Account created and signed in: the route closes itself. */
+    /** Account created and signed in; the recovery code that came with it, still to be saved. */
+    val recoveryCode: String? = null,
+    /** All done: the route closes itself. */
     val signedUp: Boolean = false,
 )
 
@@ -126,14 +128,23 @@ class SignUpViewModel @Inject constructor(
         mutableState.update { it.copy(isCreating = true, error = null) }
         viewModelScope.launch {
             val result = authRepository.signUp(current.name, current.email, current.password)
+            // Best effort: the account exists either way, and the Me tab offers a code later on.
+            val code = if (result is AppResult.Success) {
+                (authRepository.createRecoveryCode(current.password) as? AppResult.Success)?.value
+            } else {
+                null
+            }
             mutableState.update {
                 when (result) {
-                    is AppResult.Success -> it.copy(isCreating = false, password = "", signedUp = true)
+                    is AppResult.Success ->
+                        it.copy(isCreating = false, password = "", recoveryCode = code, signedUp = code == null)
                     is AppResult.Failure -> it.withSignUpFailure(result.error)
                 }
             }
         }
     }
+
+    fun onRecoveryCodeSaved() = mutableState.update { it.copy(signedUp = true) }
 
     companion object {
         /** Same minimum as the server (12 to 256 characters). */

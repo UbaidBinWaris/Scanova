@@ -1,4 +1,9 @@
-import { EmailSchema, NewPasswordSchema, PasswordInputSchema } from '@scanova/contracts/auth';
+import {
+  EmailSchema,
+  NewPasswordSchema,
+  PasswordInputSchema,
+  RecoveryCodeInputSchema,
+} from '@scanova/contracts/auth';
 import { UuidSchema } from '@scanova/contracts/common';
 import {
   CreateDocumentRequestSchema,
@@ -10,6 +15,24 @@ import {
 import { UserStatusSchema, UserTypeSchema } from '@scanova/contracts/enums';
 import { DisplayNameSchema } from '@scanova/contracts/me';
 import { z } from 'zod';
+
+/** What the shared rules say when they are not met, in words for the person filling in the form. */
+z.config({
+  customError: (issue) => {
+    if (issue.code === 'too_small' && issue.origin === 'string') {
+      return Number(issue.minimum) <= 1
+        ? 'Fill this in.'
+        : `Use at least ${String(issue.minimum)} characters.`;
+    }
+    if (issue.code === 'too_big' && issue.origin === 'string') {
+      return `Use at most ${String(issue.maximum)} characters.`;
+    }
+    if (issue.code === 'invalid_format' && issue.format === 'email') {
+      return 'Enter an e-mail address, like name@example.com.';
+    }
+    return undefined;
+  },
+});
 
 /**
  * Form schemas. The browser validates with them for instant feedback, and the
@@ -39,6 +62,28 @@ export const ChangePasswordSchema = z
     message: 'Choose a password different from the current one.',
   });
 export type ChangePasswordValues = z.input<typeof ChangePasswordSchema>;
+
+/** 20 letters and digits; spaces, dashes and case do not matter (the server reads it the same way). */
+const RecoveryCodeFieldSchema = RecoveryCodeInputSchema.refine(
+  (value) => /^[0-9A-Za-z]{20}$/u.test(value.replace(/[\s\-–—_.]/gu, '')),
+  { message: 'A recovery code has 20 letters and digits. Check what you typed.' },
+);
+
+export const RecoverSchema = z
+  .object({
+    email: EmailSchema,
+    recoveryCode: RecoveryCodeFieldSchema,
+    newPassword: NewPasswordSchema,
+    confirmPassword: z.string(),
+  })
+  .refine((value) => value.newPassword === value.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'The passwords do not match.',
+  });
+export type RecoverValues = z.input<typeof RecoverSchema>;
+
+export const CreateRecoveryCodeSchema = z.object({ currentPassword: PasswordInputSchema });
+export type CreateRecoveryCodeValues = z.input<typeof CreateRecoveryCodeSchema>;
 
 export const UpdateNameSchema = z.object({ name: DisplayNameSchema });
 export type UpdateNameValues = z.input<typeof UpdateNameSchema>;

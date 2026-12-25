@@ -9,6 +9,7 @@ import { getApi } from '@/server/api/instance';
 import { unwrap } from '@/server/guard';
 import { requireSession } from '@/server/session/server';
 import { ProfileForm } from './profile-form';
+import { RecoveryCodeForm } from './recovery-code-form';
 import { SessionsList } from './sessions-list';
 
 /** Account settings for members and admins: profile, storage, password, sessions. */
@@ -58,6 +59,14 @@ export async function AccountScreen({ surface }: { surface: Surface }): Promise<
           <ChangePasswordForm temporary={false} redirectTo={null} />
         </div>
       </Section>
+      {surface === 'site' ? (
+        <Section
+          title="Recovery code"
+          description="If you forget your password, this code lets you set a new one. Scanova sends no mail, so without a code only the person who runs the server can help."
+        >
+          <RecoveryCodeForm createdAt={me.recoveryCodeCreatedAt} />
+        </Section>
+      ) : null}
       <Section title="Signed-in devices" description="Sign out anything you do not recognise.">
         <SessionsList sessions={sessions} />
       </Section>

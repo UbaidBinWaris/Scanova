@@ -105,7 +105,12 @@ export function DocumentDetails({
       </div>
 
       <div id="panel-pages" role="tabpanel" aria-labelledby="tab-pages" hidden={tab !== 'pages'}>
-        <DocumentViewer documentId={document.id} title={document.title} pages={pages} />
+        <DocumentViewer
+          documentId={document.id}
+          title={document.title}
+          pages={pages}
+          hasSearchablePdf={document.hasSearchablePdf}
+        />
       </div>
       <div id="panel-text" role="tabpanel" aria-labelledby="tab-text" hidden={tab !== 'text'}>
         {tab === 'text' ? <DocumentTextPanel documentId={document.id} /> : null}

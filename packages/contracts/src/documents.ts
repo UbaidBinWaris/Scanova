@@ -38,6 +38,8 @@ export const DocumentSchema = z.object({
   status: DocumentStatusSchema,
   ocrStatus: OcrStatusSchema,
   hasSearchablePdf: z.boolean(),
+  /** A small picture of the first page is there (`GET /documents/:id/preview`). */
+  hasPreview: z.boolean(),
   capturedAt: IsoDateTimeSchema,
   createdAt: IsoDateTimeSchema,
   updatedAt: IsoDateTimeSchema,

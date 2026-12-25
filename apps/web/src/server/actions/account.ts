@@ -2,8 +2,9 @@
 
 import { UuidSchema } from '@scanova/contracts/common';
 import type { User } from '@scanova/contracts/auth';
+import type { RecoveryCode } from '@scanova/contracts/me';
 import type { ActionResult } from '@/lib/action-result';
-import { UpdateNameSchema } from '@/lib/validation';
+import { CreateRecoveryCodeSchema, UpdateNameSchema } from '@/lib/validation';
 import { getApi } from '../api/instance';
 import { requestInfo } from '../request';
 import { requireSession } from '../session/server';
@@ -19,6 +20,28 @@ export async function updateName(input: unknown): Promise<ActionResult<User>> {
   const { context } = await requireSession(surface);
   const result = await getApi().me.updateName(context, parsed.data.name);
   return result.ok ? ok(result.data) : fromApiFailure(result, surface, 'update-name');
+}
+
+/** Makes a recovery code (members). It is shown once; the one before stops working. */
+export async function createRecoveryCode(input: unknown): Promise<ActionResult<RecoveryCode>> {
+  const parsed = CreateRecoveryCodeSchema.safeParse(input);
+  if (!parsed.success) {
+    return invalid(parsed.error);
+  }
+  const { context } = await requireSession('site');
+  const result = await getApi().me.createRecoveryCode(context, parsed.data.currentPassword);
+  if (result.ok) {
+    return ok(result.data);
+  }
+  if (result.code === 'INVALID_CREDENTIALS') {
+    return {
+      ok: false,
+      code: result.code,
+      message: 'The password is incorrect.',
+      fieldErrors: { currentPassword: 'The password is incorrect.' },
+    };
+  }
+  return fromApiFailure(result, 'site', 'create-recovery-code');
 }
 
 /** Signs out one of this account's sessions; the current one means signing out here. */

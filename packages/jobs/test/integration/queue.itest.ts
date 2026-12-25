@@ -115,6 +115,29 @@ describe('job queue on PostgreSQL', () => {
     expect(other).toEqual(expect.any(String));
   });
 
+  it('lets new work go before background work that was queued earlier', async () => {
+    const backlog = [randomUUID(), randomUUID(), randomUUID()];
+    for (const documentId of backlog) {
+      await producer.enqueue(JOB_NAMES.documentPreview, { documentId }, { background: true });
+    }
+    const upload = randomUUID();
+    await producer.enqueue(JOB_NAMES.documentPreview, { documentId: upload });
+    const seen: string[] = [];
+    await worker.work(
+      JOB_NAMES.documentPreview,
+      (payload) => {
+        seen.push(payload.documentId);
+        return Promise.resolve();
+      },
+      { pollingIntervalSeconds: 0.5 },
+    );
+    await waitFor(() => backlog.every((id) => seen.includes(id)));
+    expect(seen.filter((id) => id === upload || backlog.includes(id))).toEqual([
+      upload,
+      ...backlog,
+    ]);
+  });
+
   it('retries a failing job and tells the handler which attempt is the last', async () => {
     const runId = randomUUID();
     const attempts: { attempt: number; final: boolean }[] = [];

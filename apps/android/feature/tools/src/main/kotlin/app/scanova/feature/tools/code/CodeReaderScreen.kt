@@ -54,6 +54,7 @@ import app.scanova.core.codes.CodeScanner
 import app.scanova.core.codes.ScannedCode
 import app.scanova.core.codes.WifiSecurity
 import app.scanova.core.common.log.ScanovaLog
+import app.scanova.core.common.util.copyToClipboard
 import app.scanova.core.designsystem.component.PrimaryButton
 import app.scanova.core.designsystem.component.QuietButton
 import app.scanova.core.designsystem.component.ScanovaCard
@@ -62,7 +63,6 @@ import app.scanova.core.designsystem.component.SecondaryButton
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.feature.tools.R
 import app.scanova.feature.tools.common.ShareIntents
-import app.scanova.feature.tools.common.copyToClipboard
 import kotlinx.coroutines.launch
 
 /**

@@ -2,10 +2,13 @@ import { Body, Controller, HttpCode, Post, Req } from '@nestjs/common';
 import {
   LoginRequestSchema,
   LogoutRequestSchema,
+  RecoverRequestSchema,
   RefreshRequestSchema,
   RegisterRequestSchema,
   type LoginRequest,
   type LogoutRequest,
+  type RecoverRequest,
+  type Recovered,
   type RefreshRequest,
   type RegisterRequest,
   type Tokens,
@@ -15,12 +18,16 @@ import type { FastifyRequest } from 'fastify';
 import { Public } from '../common/decorators.js';
 import { body } from '../common/zod.pipe.js';
 import { AuthService } from './auth.service.js';
+import { RecoveryService } from './recovery.service.js';
 
 /** Client sign-in. Only `client: "mobile"` exists here; web tokens come from the internal login. */
 @Controller('api/v1/auth')
 @Public()
 export class AuthController {
-  public constructor(private readonly auth: AuthService) {}
+  public constructor(
+    private readonly auth: AuthService,
+    private readonly recovery: RecoveryService,
+  ) {}
 
   @Post('login')
   @HttpCode(200)
@@ -53,6 +60,28 @@ export class AuthController {
       email: request.email,
       name: request.name,
       password: request.password,
+      device: {
+        name: request.device.name,
+        model: request.device.model,
+        platform: request.device.platform,
+        appVersion: request.device.appVersion,
+      },
+      ip: http.ip,
+    });
+  }
+
+  /** A forgotten password: the recovery code sets a new one and signs this phone in. */
+  @Post('recover')
+  @HttpCode(200)
+  public recover(
+    @Body(body(RecoverRequestSchema)) request: RecoverRequest,
+    @Req() http: FastifyRequest,
+  ): Promise<Recovered> {
+    return this.recovery.recover({
+      email: request.email,
+      recoveryCode: request.recoveryCode,
+      newPassword: request.newPassword,
+      client: 'mobile',
       device: {
         name: request.device.name,
         model: request.device.model,

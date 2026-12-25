@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Screenshot
@@ -99,6 +100,7 @@ internal fun MeRoute(
     onOpenSettings: () -> Unit,
     onSignIn: () -> Unit,
     onCreateAccount: () -> Unit,
+    onCreateRecoveryCode: () -> Unit,
     viewModel: MeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -146,6 +148,7 @@ internal fun MeRoute(
                     )
                     is MeAccount.SignedIn -> AccountCard(account)
                 }
+                if (state.suggestRecoveryCode) RecoveryHintCard(onCreateRecoveryCode)
                 if (state.backup != MeBackup.Off) {
                     BackupCard(backup = state.backup, onBackUpNow = viewModel::onBackUpNow)
                 }
@@ -283,6 +286,37 @@ private fun AccountCard(account: MeAccount.SignedIn) {
             }
         }
         StorageMeter(storage = account.storage, modifier = Modifier.padding(top = Spacing.lg))
+    }
+}
+
+/** Signed in without a recovery code: a forgotten password would lock the person out. */
+@Composable
+private fun RecoveryHintCard(onCreateRecoveryCode: () -> Unit) {
+    ScanovaCard(modifier = Modifier.fillMaxWidth(), containerColor = raisedCardColor()) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            modifier = Modifier.semantics(mergeDescendants = true) {},
+        ) {
+            AccentTile(icon = Icons.Rounded.Key, accent = Accent.AMBER)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(
+                    text = stringResource(R.string.feature_settings_recovery_hint_title),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = stringResource(R.string.feature_settings_recovery_hint_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        SecondaryButton(
+            text = stringResource(R.string.feature_settings_recovery_hint_action),
+            onClick = onCreateRecoveryCode,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = Spacing.lg),
+        )
     }
 }
 

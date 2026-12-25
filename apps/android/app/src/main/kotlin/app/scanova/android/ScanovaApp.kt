@@ -17,6 +17,8 @@ import app.scanova.android.update.UpdateHost
 import app.scanova.core.data.model.AppTool
 import app.scanova.core.designsystem.component.LoadingState
 import app.scanova.feature.auth.ChangePasswordRoute
+import app.scanova.feature.auth.RecoverRoute
+import app.scanova.feature.auth.RecoveryCodeRoute
 import app.scanova.feature.auth.SignInRoute
 import app.scanova.feature.auth.SignUpRoute
 import app.scanova.feature.auth.WelcomeRoute
@@ -50,6 +52,14 @@ private data object SignInDestination
 /** Create a free account (open sign-up). */
 @Serializable
 private data object SignUpDestination
+
+/** "Forgot your password?", with the address typed on the sign-in screen. */
+@Serializable
+private data class RecoverDestination(val email: String)
+
+/** Make a recovery code for the signed-in account. */
+@Serializable
+private data object RecoveryCodeDestination
 
 /** Use a different server than the built-in one; [pairingCode] from a scanova://pair link. */
 @Serializable
@@ -159,6 +169,7 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
         settingsScreens(
             navController = navController,
             onChangePassword = { navController.navigate(ChangePasswordDestination) },
+            onRecoveryCode = { navController.navigate(RecoveryCodeDestination) },
             onSignIn = { navController.navigate(SignInDestination) },
             onCreateAccount = { navController.navigate(SignUpDestination) },
             onChooseServer = { navController.navigate(ServerDestination()) },
@@ -170,6 +181,7 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
             SignInRoute(
                 onBack = { navController.popBackStack() },
                 onCreateAccount = { navController.replace(SignUpDestination) },
+                onForgotPassword = { email -> navController.navigate(RecoverDestination(email)) },
                 onSignedIn = { navController.popBackStack() },
             )
         }
@@ -179,6 +191,17 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
                 onSignIn = { navController.replace(SignInDestination) },
                 onSignedUp = { navController.popBackStack() },
             )
+        }
+        composable<RecoverDestination> { entry ->
+            RecoverRoute(
+                email = entry.toRoute<RecoverDestination>().email,
+                onBack = { navController.popBackStack() },
+                // Signed in: back to where signing in was asked for.
+                onRecovered = { navController.popBackStack<SignInDestination>(inclusive = true) },
+            )
+        }
+        composable<RecoveryCodeDestination> {
+            RecoveryCodeRoute(onDone = { navController.popBackStack() })
         }
         composable<ServerDestination> { entry ->
             PairingRoute(

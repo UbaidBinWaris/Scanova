@@ -2,6 +2,7 @@ package app.scanova.feature.settings.me
 
 import app.scanova.core.data.backup.BackupStatus
 import app.scanova.core.data.model.AuthState
+import app.scanova.core.data.model.PairedServer
 import app.scanova.core.data.model.User
 import app.scanova.core.data.settings.AppSettings
 import app.scanova.core.data.settings.ThemeMode
@@ -34,6 +35,31 @@ class MeStateTest {
         // No backup card without an account: the account card explains it.
         assertEquals(MeBackup.Off, state.backup)
     }
+
+    @Test
+    fun `a recovery code is suggested only to an account without one, on a server that has them`() {
+        val backup = BackupStatus(enabled = true, pendingCount = 0, lastBackupAt = last)
+        val withCode = user.copy(recoveryCodeCreatedAt = last)
+        fun suggested(auth: AuthState, server: PairedServer?) = meUiState(auth, backup, settings, server).suggestRecoveryCode
+
+        assertTrue(suggested(AuthState.SignedIn(user), server(recovery = true)))
+        assertFalse(suggested(AuthState.SignedIn(withCode), server(recovery = true)))
+        assertFalse(suggested(AuthState.SignedIn(user), server(recovery = false)))
+        assertFalse(suggested(AuthState.SignedIn(user), null))
+        assertFalse(suggested(AuthState.PasswordChangeRequired(user), server(recovery = true)))
+        assertFalse(suggested(AuthState.SignedOut, server(recovery = true)))
+    }
+
+    private fun server(recovery: Boolean) = PairedServer(
+        url = "https://api.example.com",
+        isDefault = true,
+        recovery = recovery,
+        caFingerprint = null,
+        name = null,
+        serverVersion = null,
+        serverOcr = true,
+        ai = false,
+    )
 
     @Test
     fun `signed in shows the name, its initial and the storage against the quota`() {

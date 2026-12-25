@@ -98,6 +98,16 @@
     <string name="feature_documents_sync_failed">Backup failed</string>
 
     <!-- Viewer -->
+    <!-- "Find in this document": the search field over an open document, and its result at the bottom. -->
+    <string name="feature_documents_find">Find in this document</string>
+    <string name="feature_documents_find_hint">Type a word that is on the pages.</string>
+    <string name="feature_documents_find_reading">Reading page %1$d of %2$d…</string>
+    <string name="feature_documents_find_position">%1$d of %2$d</string>
+    <string name="feature_documents_find_position_so_far">%1$d of %2$d so far…</string>
+    <string name="feature_documents_find_nothing">Not found on these pages.</string>
+    <string name="feature_documents_find_no_text">There is no text on these pages.</string>
+    <string name="feature_documents_find_previous">Previous match</string>
+    <string name="feature_documents_find_next">Next match</string>
     <string name="feature_documents_viewer_loading">Opening document…</string>
     <string name="feature_documents_viewer_page_description">Page %1$d of %2$d</string>
     <!-- Under the page on screen: %1$d is the page number, %2$d how many pages there are. -->

@@ -33,6 +33,9 @@ import { createWorker } from '../../src/bootstrap.js';
 import { JobRunner } from '../../src/job-runner.js';
 import { OcrError, type OcrEngine, type OcrRequest } from '../../src/ocr/ocr-engine.js';
 import { OcrService } from '../../src/ocr/ocr.service.js';
+import { ToolError } from '../../src/platform/run-tool.js';
+import type { PreviewEngine, PreviewRequest } from '../../src/previews/preview-engine.js';
+import { PreviewService } from '../../src/previews/preview.service.js';
 import { PurgeService } from '../../src/purge/purge.service.js';
 import { RotationService } from '../../src/rotation/rotation.service.js';
 
@@ -97,7 +100,33 @@ class FakeOcrEngine implements OcrEngine {
   }
 }
 
+/** Stands in for Ghostscript: the "picture" is the start of the file it was given. */
+class FakePreviewEngine implements PreviewEngine {
+  public inputs: Buffer[] = [];
+  public outcome: 'draws' | 'nothing' | 'crashes' = 'draws';
+  public beforeFinish: (() => Promise<void>) | null = null;
+
+  public async run(request: PreviewRequest): Promise<boolean> {
+    const input = await readFile(request.inputPath);
+    this.inputs.push(input);
+    await writeFile(join(request.workDir, 'probe.jpg'), input);
+    if (this.outcome === 'crashes') {
+      throw new ToolError('SIGNAL_SIGKILL');
+    }
+    if (this.outcome === 'nothing') {
+      return false;
+    }
+    await writeFile(request.outputPath, pictureOf(input));
+    await this.beforeFinish?.();
+    return true;
+  }
+}
+
+const pictureOf = (file: Buffer): Buffer =>
+  Buffer.concat([Buffer.from([0xff, 0xd8]), file.subarray(0, 20_000)]);
+
 const engine = new FakeOcrEngine();
+const previewEngine = new FakePreviewEngine();
 const logs: string[] = [];
 let worker: INestApplicationContext;
 let database: DatabaseClient;
@@ -130,6 +159,7 @@ beforeAll(async () => {
   await producer.start();
   worker = await createWorker(config, {
     ocrEngine: engine,
+    previewEngine,
     logger: new AppLogger('debug', 'worker', (line) => logs.push(line)),
     keyring: { masterKeySettleSeconds: 0 },
   });
@@ -449,6 +479,129 @@ describe('OCR job', () => {
   });
 });
 
+describe('preview job', () => {
+  const attempt = { isFinalAttempt: false, signal: new AbortController().signal };
+  const previewOf = (
+    document: SeededDocument,
+  ): ReturnType<typeof database.documentPreview.findUnique> =>
+    database.documentPreview.findUnique({ where: { documentId: document.dbId } });
+
+  it('draws the first page, stores it encrypted and leaves the rest of the document alone', async () => {
+    const user = await seedUser();
+    const document = await seedDocument(user);
+    const before = await database.document.findUniqueOrThrow({ where: { id: document.dbId } });
+    const usedBefore = (await database.user.findUniqueOrThrow({ where: { id: user.dbId } }))
+      .storageUsedBytes;
+
+    expect(await worker.get(PreviewService).process(document.id, attempt)).toBe('STORED');
+    expect(previewEngine.inputs.at(-1)!.equals(document.file)).toBe(true);
+
+    const row = (await previewOf(document))!;
+    const picture = pictureOf(document.file);
+    expect(row).toMatchObject({ sourceObjectId: document.objectId, sizeBytes: picture.length });
+    expect(Buffer.from(row.sha256!)).toEqual(createHash('sha256').update(picture).digest());
+    expect(
+      (await readEncrypted(user, document.id, row.objectKey!, row.objectId!)).equals(picture),
+    ).toBe(true);
+    const stored: Buffer[] = [];
+    for await (const chunk of await bucket.get(row.objectKey!)) {
+      stored.push(chunk as Buffer);
+    }
+    expect(Buffer.concat(stored).includes(picture.subarray(100, 200))).toBe(false);
+
+    // No phone syncs because of a preview, and nobody pays for it with their storage.
+    const after = await database.document.findUniqueOrThrow({ where: { id: document.dbId } });
+    expect(after.updatedAt).toEqual(before.updatedAt);
+    expect(
+      (await database.user.findUniqueOrThrow({ where: { id: user.dbId } })).storageUsedBytes,
+    ).toBe(usedBefore);
+    expect(scratchEntries()).toEqual([]);
+
+    // The same job again has nothing to do.
+    const runs = previewEngine.inputs.length;
+    expect(await worker.get(PreviewService).process(document.id, attempt)).toBe('SKIPPED');
+    expect(previewEngine.inputs).toHaveLength(runs);
+  });
+
+  it('remembers a file without a page to draw, so it is not tried every night', async () => {
+    const user = await seedUser();
+    const [locked, crashing] = [await seedDocument(user), await seedDocument(user)];
+    try {
+      previewEngine.outcome = 'nothing';
+      expect(await worker.get(PreviewService).process(locked.id, attempt)).toBe('NONE');
+      previewEngine.outcome = 'crashes';
+      await expect(worker.get(PreviewService).process(crashing.id, attempt)).rejects.toThrow(
+        ToolError,
+      );
+      expect(await previewOf(crashing)).toBeNull();
+      const last = { ...attempt, isFinalAttempt: true };
+      expect(await worker.get(PreviewService).process(crashing.id, last)).toBe('NONE');
+    } finally {
+      previewEngine.outcome = 'draws';
+    }
+    for (const document of [locked, crashing]) {
+      expect(await previewOf(document)).toMatchObject({
+        sourceObjectId: document.objectId,
+        objectKey: null,
+      });
+      expect(await worker.get(PreviewService).process(document.id, attempt)).toBe('SKIPPED');
+    }
+    expect(scratchEntries()).toEqual([]);
+  });
+
+  it('throws its picture away when the file was replaced while it was drawing', async () => {
+    const user = await seedUser();
+    const document = await seedDocument(user);
+    previewEngine.beforeFinish = async (): Promise<void> => {
+      await database.fileObject.updateMany({
+        where: { documentId: document.dbId },
+        data: { publicId: randomUUID() },
+      });
+    };
+    try {
+      expect(await worker.get(PreviewService).process(document.id, attempt)).toBe('SUPERSEDED');
+    } finally {
+      previewEngine.beforeFinish = null;
+    }
+    expect(await previewOf(document)).toBeNull();
+    const left: string[] = [];
+    for await (const key of bucket.list(`u/${user.id}/`)) {
+      left.push(key);
+    }
+    expect(left).toEqual([document.objectKey]);
+  });
+
+  it('queues exactly the documents that have none for their current file', async () => {
+    const user = await seedUser();
+    const [without, current, outdated, deleted] = [
+      await seedDocument(user),
+      await seedDocument(user),
+      await seedDocument(user),
+      await seedDocument(user, { deletedAt: new Date() }),
+    ];
+    await worker.get(PreviewService).process(current.id, attempt);
+    // What an older release leaves behind when it replaces a file: it does not know previews.
+    await worker.get(PreviewService).process(outdated.id, attempt);
+    await database.documentPreview.update({
+      where: { documentId: outdated.dbId },
+      data: { sourceObjectId: randomUUID() },
+    });
+    expect(await worker.get(PreviewService).queueMissing()).toBeGreaterThanOrEqual(2);
+    const queued = await database.$queryRaw<
+      { id: string }[]
+    >`SELECT data->>'documentId' AS id FROM pgboss.job WHERE name = 'document.preview' AND state = 'created'`;
+    const ids = queued.map((job) => job.id);
+    expect(ids).toEqual(expect.arrayContaining([without.id, outdated.id]));
+    expect(ids).not.toContain(current.id);
+    expect(ids).not.toContain(deleted.id);
+
+    // The outdated picture is replaced, and its object does not stay behind.
+    const old = (await previewOf(outdated))!.objectKey!;
+    expect(await worker.get(PreviewService).process(outdated.id, attempt)).toBe('STORED');
+    expect(await bucket.exists(old)).toBe(false);
+  });
+});
+
 describe('permanent deletion', () => {
   it('turns an expired trash entry into a deletion that other devices can sync', async () => {
     const user = await seedUser();
@@ -479,6 +632,18 @@ describe('permanent deletion', () => {
     const user = await seedUser();
     const expired = await seedDocument(user, { deletedAt: new Date(Date.now() - 31 * DAY_MS) });
     const expiredOriginal = await seedPageOriginal(user, expired);
+    const previewKey = `${expired.objectKey.slice(0, expired.objectKey.lastIndexOf('/'))}/${randomUUID()}`;
+    await bucket.put(previewKey, Readable.from([Buffer.from('encrypted preview')]));
+    await database.documentPreview.create({
+      data: {
+        documentId: expired.dbId,
+        sourceObjectId: expired.objectId,
+        objectId: randomUUID(),
+        objectKey: previewKey,
+        sizeBytes: 17,
+        sha256: randomBytes(32),
+      },
+    });
     const recent = await seedDocument(user, { deletedAt: new Date(Date.now() - 29 * DAY_MS) });
     const recentOriginal = await seedPageOriginal(user, recent);
     const live = await seedDocument(user);
@@ -495,6 +660,8 @@ describe('permanent deletion', () => {
     // Page originals go with their document, and their space is given back too.
     expect(await bucket.exists(expiredOriginal.objectKey)).toBe(false);
     expect(await bucket.exists(recentOriginal.objectKey)).toBe(true);
+    // The preview goes too, without giving back space it never took.
+    expect(await bucket.exists(previewKey)).toBe(false);
     expect(await keystore.dataKey.count({ where: { scope: 'DOCUMENT', refId: expired.id } })).toBe(
       0,
     );
@@ -598,14 +765,17 @@ describe('permanent deletion', () => {
 
 describe('jobs through the queue', () => {
   it('runs OCR, a requested key rotation and a user purge when their jobs arrive', async () => {
+    // First the start, which queues a preview for every document the other tests left behind:
+    // the upload that comes after it must not wait for those.
+    await worker.get(JobRunner).start();
     const user = await seedUser();
     const document = await seedDocument(user);
     const doomed = await seedUser();
     await seedDocument(doomed);
-    await worker.get(JobRunner).start();
 
     // What the API does after an upload, a rotation request and a user deletion.
     await producer.enqueue(JOB_NAMES.documentOcr, { documentId: document.id });
+    await producer.enqueue(JOB_NAMES.documentPreview, { documentId: document.id });
     const run = await apiKeyring.rotation.request({
       scope: 'USER_KEY',
       userId: user.id,
@@ -624,6 +794,11 @@ describe('jobs through the queue', () => {
     await waitFor(async () => (await apiKeyring.rotation.get(run.id)).state === 'COMPLETED');
     await waitFor(
       async () => (await database.user.findUnique({ where: { publicId: doomed.id } })) === null,
+    );
+
+    await waitFor(
+      async () =>
+        (await database.documentPreview.count({ where: { documentId: document.dbId } })) === 1,
     );
 
     // After the rotation the document is still readable and the old user-key version is gone.

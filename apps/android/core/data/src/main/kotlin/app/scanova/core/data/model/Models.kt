@@ -57,6 +57,8 @@ data class User(
     val mustChangePassword: Boolean,
     val storageUsedBytes: Long,
     val storageQuotaBytes: Long?,
+    /** When the recovery code was made; null while there is none. */
+    val recoveryCodeCreatedAt: Instant? = null,
 )
 
 /** A device signed in to the account. */
@@ -76,6 +78,8 @@ data class PairedServer(
     val isDefault: Boolean = false,
     /** The server lets people create an account from the app. */
     val signup: Boolean = false,
+    /** The server has recovery codes for forgotten passwords. */
+    val recovery: Boolean = false,
     /** SHA-256 of the pinned CA certificate; null when the system trust store is used. */
     val caFingerprint: String?,
     val name: String?,

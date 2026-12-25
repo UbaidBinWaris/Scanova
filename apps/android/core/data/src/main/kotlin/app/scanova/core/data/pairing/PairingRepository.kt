@@ -139,6 +139,7 @@ internal class PairingRepositoryImpl(
             stored[KEY_OCR] = info.features.serverOcr.toString()
             stored[KEY_AI] = info.features.ai.toString()
             stored[KEY_SIGNUP] = info.features.signup.toString()
+            stored[KEY_RECOVERY] = info.features.recovery.toString()
         }
     }
 
@@ -149,6 +150,7 @@ internal class PairingRepositoryImpl(
         url = address.baseUrl,
         isDefault = isDefault,
         signup = stored[KEY_SIGNUP].toBoolean(),
+        recovery = stored[KEY_RECOVERY].toBoolean(),
         caFingerprint = caFingerprint,
         name = stored[KEY_NAME],
         serverVersion = stored[KEY_VERSION],
@@ -163,6 +165,7 @@ internal class PairingRepositoryImpl(
         const val KEY_OCR = "server.feature.ocr"
         const val KEY_AI = "server.feature.ai"
         const val KEY_SIGNUP = "server.feature.signup"
-        val SERVER_INFO_KEYS = listOf(KEY_NAME, KEY_VERSION, KEY_OCR, KEY_AI, KEY_SIGNUP)
+        const val KEY_RECOVERY = "server.feature.recovery"
+        val SERVER_INFO_KEYS = listOf(KEY_NAME, KEY_VERSION, KEY_OCR, KEY_AI, KEY_SIGNUP, KEY_RECOVERY)
     }
 }

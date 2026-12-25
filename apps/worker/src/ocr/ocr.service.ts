@@ -1,9 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, mkdtemp, open, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Transform } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppLogger } from '@scanova/config/logger';
 import type { WorkerConfig } from '@scanova/config/sections';
@@ -12,21 +8,12 @@ import {
   openDocumentMetadata,
   sealDocumentText,
 } from '@scanova/crypto/document';
-import { deriveObjectKey } from '@scanova/crypto/hierarchy';
-import { zeroize } from '@scanova/crypto/zeroize';
 import type { DatabaseClient } from '@scanova/database/client';
 import type { JobContext } from '@scanova/jobs/queue';
 import { KeyringError } from '@scanova/keyring/errors';
 import type { Keyring } from '@scanova/keyring/keyring';
-import type { EncryptedObjectStore } from '@scanova/storage/encrypted';
-import { objectKeyFor } from '@scanova/storage/object-keys';
-import {
-  DATABASE,
-  ENCRYPTED_STORE,
-  KEYRING,
-  OCR_ENGINE,
-  WORKER_CONFIG,
-} from '../platform/tokens.js';
+import { DocumentObjects, type StoredFile } from '../files/document-objects.service.js';
+import { DATABASE, KEYRING, OCR_ENGINE, WORKER_CONFIG } from '../platform/tokens.js';
 import { OcrError, type OcrEngine } from './ocr-engine.js';
 
 /** Recognised text beyond this is cut: it only feeds search and the text endpoint. */
@@ -45,9 +32,9 @@ export class OcrService {
   public constructor(
     @Inject(DATABASE) private readonly database: DatabaseClient,
     @Inject(KEYRING) private readonly keyring: Keyring,
-    @Inject(ENCRYPTED_STORE) private readonly objects: EncryptedObjectStore,
     @Inject(OCR_ENGINE) private readonly engine: OcrEngine,
     @Inject(WORKER_CONFIG) private readonly config: WorkerConfig,
+    private readonly files: DocumentObjects,
     private readonly logger: AppLogger,
   ) {}
 
@@ -82,22 +69,10 @@ export class OcrService {
     const inputPath = join(workDir, 'input.pdf');
     const outputPath = join(workDir, 'output.pdf');
     const sidecarPath = join(workDir, 'text.txt');
-    let storedObjectKey: string | null = null;
+    let stored: StoredFile | null = null;
     try {
       // 1. Decrypt the original onto the tmpfs. The only place plaintext leaves process memory.
-      const inputKey = await this.keyring.useDocumentKey(userId, documentId, (key) =>
-        deriveObjectKey(key, original.publicId),
-      );
-      try {
-        const plaintext = await this.objects.get({
-          objectKey: original.objectKey,
-          objectId: original.publicId,
-          streamKey: inputKey,
-        });
-        await pipeline(plaintext, createWriteStream(inputPath, { mode: 0o600 }));
-      } finally {
-        zeroize(inputKey);
-      }
+      await this.files.decryptTo({ userId, documentId }, original, inputPath);
 
       // 2. OCR.
       await this.engine.run({
@@ -110,28 +85,8 @@ export class OcrService {
       });
 
       // 3. Encrypt the searchable PDF under its own stream key and store it.
-      const objectId = randomUUID();
-      const objectKey = objectKeyFor({ userId, documentId, objectId });
-      const hash = createHash('sha256');
-      const hashing = new Transform({
-        transform(chunk: Buffer, _encoding, done): void {
-          hash.update(chunk);
-          done(null, chunk);
-        },
-      });
-      const outputKey = await this.keyring.useDocumentKey(userId, documentId, (key) =>
-        deriveObjectKey(key, objectId),
-      );
-      try {
-        const source = createReadStream(outputPath);
-        source.on('error', (error) => hashing.destroy(error));
-        source.pipe(hashing);
-        await this.objects.put({ objectKey, objectId, streamKey: outputKey }, hashing);
-        storedObjectKey = objectKey;
-      } finally {
-        zeroize(outputKey);
-      }
-      const sizeBytes = (await stat(outputPath)).size;
+      stored = await this.files.encryptFrom({ userId, documentId }, outputPath);
+      const { objectKey, sizeBytes } = stored;
       const text = await readText(sidecarPath);
 
       // 4. Encrypt the text and rebuild the blind index over title, tags and the new text.
@@ -147,6 +102,7 @@ export class OcrService {
             );
 
       // 5. Commit, unless the user replaced or deleted the file while we were working.
+      const searchable = stored;
       const replaced = await this.database.$transaction(async (tx) => {
         // Same row lock as the upload commit, so the file list and sizes are current.
         await tx.$queryRaw`SELECT id FROM documents WHERE id = ${document.id} FOR UPDATE`;
@@ -170,12 +126,12 @@ export class OcrService {
         });
         await tx.fileObject.create({
           data: {
-            publicId: objectId,
+            publicId: searchable.objectId,
             documentId: document.id,
             variant: 'SEARCHABLE',
-            objectKey,
-            sizeBytes: BigInt(sizeBytes),
-            sha256: hash.digest(),
+            objectKey: searchable.objectKey,
+            sizeBytes: BigInt(searchable.sizeBytes),
+            sha256: searchable.sha256,
           },
         });
         if (sealed.textEnc !== null && tokens !== null) {
@@ -198,19 +154,19 @@ export class OcrService {
         return previous.map((file) => file.objectKey);
       });
       if (replaced === null) {
-        await this.objects.delete(objectKey).catch(() => undefined);
+        await this.files.delete(objectKey).catch(() => undefined);
         return 'SUPERSEDED';
       }
       for (const staleKey of replaced) {
-        await this.objects.delete(staleKey).catch((error: unknown) => {
+        await this.files.delete(staleKey).catch((error: unknown) => {
           this.logger.failure('ocr.stale_object_not_deleted', error, { documentId });
         });
       }
       this.logger.info('ocr.done', { documentId, sizeBytes, textBytes: Buffer.byteLength(text) });
       return 'DONE';
     } catch (error) {
-      if (storedObjectKey !== null) {
-        await this.objects.delete(storedObjectKey).catch(() => undefined);
+      if (stored !== null) {
+        await this.files.delete(stored.objectKey).catch(() => undefined);
       }
       if (
         error instanceof KeyringError &&

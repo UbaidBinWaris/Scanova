@@ -29,6 +29,7 @@
     <string name="feature_auth_sign_in_title">Sign in</string>
     <string name="feature_auth_sign_in_intro">Sign in to back up your documents and keep them in sync on all your devices.</string>
     <string name="feature_auth_sign_in">Sign in</string>
+    <string name="feature_auth_forgot_password">Forgot your password?</string>
     <string name="feature_auth_sign_in_no_account">New to Scanova?</string>
     <string name="feature_auth_sign_in_create_account">Create a free account</string>
 
@@ -48,6 +49,40 @@
     <string name="feature_auth_signup_email_taken">An account with this e-mail address already exists. Sign in instead.</string>
     <string name="feature_auth_signup_create">Create free account</string>
     <string name="feature_auth_signup_have_account">Already have an account?</string>
+
+    <!-- Forgot your password? -->
+    <string name="feature_auth_recover_title">Set a new password</string>
+    <string name="feature_auth_recover_intro">Use the recovery code you saved for your account. Every device that is signed in now is signed out.</string>
+    <string name="feature_auth_recover_code_hint">20 letters and digits. Spaces, dashes and capital letters do not matter.</string>
+    <string name="feature_auth_recover_code_incomplete">A recovery code has 20 letters and digits. Check what you typed.</string>
+    <string name="feature_auth_recover_refused">This e-mail address and recovery code do not belong together. Check both and try again.</string>
+    <string name="feature_auth_recover_unsupported">This server does not have recovery codes yet. Ask the person who runs it for a temporary password.</string>
+    <string name="feature_auth_recover_submit">Set new password</string>
+    <string name="feature_auth_recover_no_code">No recovery code? The person who runs your Scanova server can give you a temporary password. Your documents stay as they are.</string>
+
+    <!-- Recovery code: making one, and showing a new one -->
+    <string name="feature_auth_code_label">Recovery code</string>
+    <string name="feature_auth_code_save_title">Save your recovery code</string>
+    <string name="feature_auth_code_save_intro">If you forget your password, this code lets you set a new one. Write it down, or keep it in a password manager. It is shown only now.</string>
+    <string name="feature_auth_code_copy">Copy code</string>
+    <string name="feature_auth_code_copied">Recovery code copied</string>
+    <string name="feature_auth_code_copy_failed">The code could not be copied. Write it down instead.</string>
+    <string name="feature_auth_code_once_title">It works once</string>
+    <string name="feature_auth_code_once_body">When you use it, you get a new one.</string>
+    <string name="feature_auth_code_secret_title">Keep it like a key</string>
+    <string name="feature_auth_code_secret_body">Anyone who has it and knows your e-mail address can get into your account.</string>
+    <string name="feature_auth_code_saved">I have saved it</string>
+    <string name="feature_auth_code_leave_title">Leave without saving the code?</string>
+    <string name="feature_auth_code_leave_body">It cannot be shown again. You can make a new one in Settings, with your password.</string>
+    <string name="feature_auth_code_leave_confirm">Leave</string>
+    <string name="feature_auth_code_leave_stay">Stay here</string>
+    <string name="feature_auth_code_create_intro">If you forget your password, a recovery code lets you set a new one. Scanova sends no e-mails, so without a code only the person who runs the server can help.</string>
+    <!-- %1$s is a date, for example 26 Dec 2026. -->
+    <string name="feature_auth_code_replaces">You made a code on %1$s. A new one replaces it, and the old one stops working.</string>
+    <string name="feature_auth_code_password_label">Your password</string>
+    <string name="feature_auth_code_password_wrong">The password is incorrect.</string>
+    <string name="feature_auth_code_create">Create recovery code</string>
+    <string name="feature_auth_code_create_new">Create new code</string>
 
     <!-- Password change -->
     <string name="feature_auth_change_password_title">Choose a new password</string>

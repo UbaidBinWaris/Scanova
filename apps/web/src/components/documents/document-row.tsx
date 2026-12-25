@@ -4,9 +4,11 @@ import type { Document } from '@scanova/contracts/documents';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { DocumentIcon, FolderIcon } from '@/components/ui/icons';
+import { FolderIcon } from '@/components/ui/icons';
 import { LocalTime } from '@/components/ui/local-time';
 import { formatBytes, pluralize } from '@/lib/format';
+import { documentHref } from '@/lib/library';
+import { DocumentThumbnail } from './document-thumbnail';
 import { FavoriteButton } from './favorite-button';
 import { OcrBadge } from './ocr-badge';
 import { DeleteForeverButton, RestoreButton } from './trash-actions';
@@ -15,22 +17,23 @@ import { DeleteForeverButton, RestoreButton } from './trash-actions';
 export function DocumentRow({
   document,
   showFolder,
+  search,
 }: {
   document: Document;
   /** Off inside a folder, where every row would repeat its name. */
   showFolder: boolean;
+  /** The words that were searched for: the document opens at the first of them. */
+  search: string;
 }): ReactNode {
   const extraTags = document.tags.length - 3;
   const trashed = document.trashedAt !== null;
   return (
     <li className="flex flex-wrap items-center gap-x-2 pr-2 transition-colors focus-within:bg-surface-low hover:bg-surface-low">
       <Link
-        href={`/app/documents/${document.id}`}
-        className="flex min-w-0 flex-1 basis-60 items-center gap-4 px-4 py-4"
+        href={documentHref(document.id, search)}
+        className="flex min-w-0 flex-1 basis-60 items-center gap-4 px-4 py-3"
       >
-        <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded bg-primary-container text-primary-on-container sm:flex">
-          <DocumentIcon />
-        </span>
+        <DocumentThumbnail document={document} />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="truncate text-sm font-medium" dir="auto">
             {document.title}

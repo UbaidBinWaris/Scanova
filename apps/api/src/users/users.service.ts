@@ -70,6 +70,7 @@ export class UsersService {
       storageUsedBytes: Number(user.storageUsedBytes),
       storageQuotaBytes: user.storageQuotaBytes === null ? null : Number(user.storageQuotaBytes),
       isOwner: user.isOwner,
+      recoveryCodeCreatedAt: user.recoveryCodeCreatedAt?.toISOString() ?? null,
       createdAt: user.createdAt.toISOString(),
     }));
   }

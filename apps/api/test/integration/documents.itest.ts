@@ -1,5 +1,9 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import type { Document, DocumentText } from '@scanova/contracts/documents';
+import { deriveObjectKey } from '@scanova/crypto/hierarchy';
+import { EncryptedObjectStore } from '@scanova/storage/encrypted';
+import { objectKeyFor } from '@scanova/storage/object-keys';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   bucket,
@@ -7,11 +11,13 @@ import {
   closeInspectors,
   createDocument,
   createMember,
+  jpeg,
   keysDb,
   mainDb,
   pdf,
   sha256,
   startApp,
+  workerKeyring,
   type ApiResponse,
   type TestApp,
   type TestUser,
@@ -293,6 +299,99 @@ describe('upload and download', () => {
       (await carol.client.get<{ storageUsedBytes: number }>('/api/v1/me')).body!.data
         .storageUsedBytes,
     ).toBe(50_000);
+  });
+});
+
+describe('previews', () => {
+  /** What the worker does after an upload: an encrypted picture made from the current file. */
+  async function storePreview(
+    user: TestUser,
+    documentId: string,
+    picture: Buffer,
+  ): Promise<string> {
+    const document = await mainDb().document.findUniqueOrThrow({
+      where: { publicId: documentId },
+      include: { files: true },
+    });
+    const objectId = randomUUID();
+    const objectKey = objectKeyFor({ userId: user.id, documentId, objectId });
+    await workerKeyring().useDocumentKey(user.id, documentId, async (key) => {
+      await new EncryptedObjectStore(bucket()).put(
+        { objectKey, objectId, streamKey: deriveObjectKey(key, objectId) },
+        Readable.from([picture]),
+      );
+    });
+    await mainDb().documentPreview.create({
+      data: {
+        documentId: document.id,
+        sourceObjectId: document.files[0]!.publicId,
+        objectId,
+        objectKey,
+        sizeBytes: picture.length,
+        sha256: createHash('sha256').update(picture).digest(),
+      },
+    });
+    return objectKey;
+  }
+
+  it('asks the worker for one after an upload, and serves it to its owner only', async () => {
+    const { id, document } = await createDocument(alice);
+    expect(document.hasPreview).toBe(false);
+    const jobs = await mainDb().$queryRaw<
+      unknown[]
+    >`SELECT 1 FROM pgboss.job WHERE name = 'document.preview' AND data->>'documentId' = ${id}`;
+    expect(jobs).toHaveLength(1);
+    expect((await alice.client.get(`/api/v1/documents/${id}/preview`)).status).toBe(404);
+
+    const picture = jpeg(12_000);
+    await storePreview(alice, id, picture);
+    expect((await alice.client.get<Document>(`/api/v1/documents/${id}`)).body!.data).toMatchObject({
+      hasPreview: true,
+      updatedAt: document.updatedAt,
+    });
+    const response = await alice.client.get(`/api/v1/documents/${id}/preview`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('image/jpeg');
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(response.raw.equals(picture)).toBe(true);
+
+    expect((await bob.client.get(`/api/v1/documents/${id}/preview`)).status).toBe(404);
+    expect((await api.client.get(`/api/v1/documents/${id}/preview`)).status).toBe(401);
+  });
+
+  it('never shows the picture of a file that was replaced', async () => {
+    const { id } = await createDocument(alice);
+    const objectKey = await storePreview(alice, id, jpeg(9_000));
+    const replaced = await alice.client.uploadPdf(id, pdf(6_000));
+    expect(replaced.body!.data.hasPreview).toBe(false);
+    expect((await alice.client.get(`/api/v1/documents/${id}/preview`)).status).toBe(404);
+    expect(await bucket().exists(objectKey)).toBe(false);
+
+    // Also when an older release replaced the file and left the row behind.
+    await storePreview(alice, id, jpeg(9_000));
+    await mainDb().documentPreview.updateMany({
+      where: { document: { publicId: id } },
+      data: { sourceObjectId: randomUUID() },
+    });
+    expect(
+      (await alice.client.get<Document>(`/api/v1/documents/${id}`)).body!.data.hasPreview,
+    ).toBe(false);
+    expect((await alice.client.get(`/api/v1/documents/${id}/preview`)).status).toBe(404);
+  });
+
+  it('knows a file without a page to draw', async () => {
+    const { id } = await createDocument(alice);
+    const row = await mainDb().document.findUniqueOrThrow({
+      where: { publicId: id },
+      include: { files: true },
+    });
+    await mainDb().documentPreview.create({
+      data: { documentId: row.id, sourceObjectId: row.files[0]!.publicId },
+    });
+    expect(
+      (await alice.client.get<Document>(`/api/v1/documents/${id}`)).body!.data.hasPreview,
+    ).toBe(false);
+    expect((await alice.client.get(`/api/v1/documents/${id}/preview`)).status).toBe(404);
   });
 });
 

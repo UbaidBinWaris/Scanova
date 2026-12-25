@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -62,6 +64,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -72,6 +76,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -283,6 +288,7 @@ private fun CameraContent(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                     ) {
+                        if (state.isRetake) PreviewPill(text = stringResource(R.string.feature_scan_camera_retaking))
                         if (state.mode == CameraMode.ID_CARD && !unavailable) {
                             IdCardStep(side = state.idSide, front = state.idFront)
                         }
@@ -391,14 +397,13 @@ private fun CameraBottomBar(
                 enter = fadeIn(Motion.enter()),
                 exit = fadeOut(Motion.exit()),
             ) {
-                IconButton(onClick = onUndo, enabled = !state.isCapturing) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Undo,
-                        contentDescription = stringResource(
-                            if (waitingForBack) R.string.feature_scan_camera_retake_front else R.string.feature_scan_camera_undo,
-                        ),
-                    )
-                }
+                UndoButton(
+                    name = stringResource(
+                        if (waitingForBack) R.string.feature_scan_camera_retake_front else R.string.feature_scan_camera_undo,
+                    ),
+                    enabled = !state.isCapturing,
+                    onClick = onUndo,
+                )
             }
         }
         ShutterButton(
@@ -425,6 +430,24 @@ private fun CameraBottomBar(
                 }
             }
         }
+    }
+}
+
+/** @param name what exactly is undone, for screen readers. */
+@Composable
+private fun UndoButton(name: String, enabled: Boolean, onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .sizeIn(minWidth = MinTouchTarget, minHeight = MinTouchTarget)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = name }
+            .alpha(if (enabled) 1f else DISABLED_ALPHA),
+    ) {
+        Icon(imageVector = Icons.AutoMirrored.Rounded.Undo, contentDescription = null)
+        ControlLabel(stringResource(R.string.feature_scan_camera_undo_short))
     }
 }
 

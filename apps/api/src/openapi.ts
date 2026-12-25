@@ -20,12 +20,15 @@ import {
 } from '@scanova/contracts/ai-runtime';
 import {
   LoginRequestSchema,
+  RecoverRequestSchema,
+  RecoveredSchema,
   RegisterRequestSchema,
   LogoutRequestSchema,
   RefreshRequestSchema,
   TokensSchema,
   UserSchema,
   WebLoginRequestSchema,
+  WebRecoverRequestSchema,
 } from '@scanova/contracts/auth';
 import { PageQuerySchema, SuccessSchema } from '@scanova/contracts/common';
 import {
@@ -43,6 +46,8 @@ import {
 import { ERROR_DEFINITIONS, type ErrorCode } from '@scanova/contracts/errors';
 import {
   ChangePasswordRequestSchema,
+  CreateRecoveryCodeRequestSchema,
+  RecoveryCodeSchema,
   SessionListSchema,
   UpdateMeRequestSchema,
 } from '@scanova/contracts/me';
@@ -133,6 +138,16 @@ export const OPERATIONS: readonly Operation[] = [
   },
   {
     method: 'post',
+    path: `${CLIENT}/auth/recover`,
+    tag: 'auth',
+    auth: 'none',
+    summary: 'Forgotten password: set a new one with the recovery code (single use) and sign in',
+    body: RecoverRequestSchema,
+    data: RecoveredSchema,
+    errors: ['VALIDATION_FAILED', 'INVALID_CREDENTIALS', 'ACCOUNT_DISABLED', 'RATE_LIMITED'],
+  },
+  {
+    method: 'post',
     path: `${CLIENT}/auth/refresh`,
     tag: 'auth',
     auth: 'none',
@@ -179,6 +194,17 @@ export const OPERATIONS: readonly Operation[] = [
     body: ChangePasswordRequestSchema,
     data: TokensSchema,
     errors: ['VALIDATION_FAILED', 'INVALID_CREDENTIALS'],
+  },
+  {
+    method: 'post',
+    path: `${CLIENT}/me/recovery-code`,
+    tag: 'me',
+    auth: 'user',
+    summary: 'Make a recovery code (shown once); the one before stops working. Members only',
+    body: CreateRecoveryCodeRequestSchema,
+    data: RecoveryCodeSchema,
+    status: 201,
+    errors: ['VALIDATION_FAILED', 'INVALID_CREDENTIALS', 'FORBIDDEN', 'RATE_LIMITED'],
   },
   {
     method: 'get',
@@ -328,6 +354,15 @@ export const OPERATIONS: readonly Operation[] = [
   },
   {
     method: 'get',
+    path: `${CLIENT}/documents/{id}/preview`,
+    tag: 'documents',
+    auth: 'user',
+    summary: 'A small JPEG of the first page (not enveloped); NOT_FOUND while there is none',
+    rawResponse: 'image/jpeg',
+    errors: ['VALIDATION_FAILED', 'NOT_FOUND'],
+  },
+  {
+    method: 'get',
     path: `${CLIENT}/documents/{id}/text`,
     tag: 'documents',
     auth: 'user',
@@ -390,6 +425,22 @@ export const OPERATIONS: readonly Operation[] = [
     summary: 'Web sign-in for members and admins (cli = web)',
     body: WebLoginRequestSchema,
     data: TokensSchema,
+    errors: [
+      'VALIDATION_FAILED',
+      'UNAUTHENTICATED',
+      'INVALID_CREDENTIALS',
+      'ACCOUNT_DISABLED',
+      'RATE_LIMITED',
+    ],
+  },
+  {
+    method: 'post',
+    path: '/internal/web/v1/auth/recover',
+    tag: 'internal-web',
+    auth: 'service',
+    summary: 'Forgotten password on the web: set a new one with the recovery code (cli = web)',
+    body: WebRecoverRequestSchema,
+    data: RecoveredSchema,
     errors: [
       'VALIDATION_FAILED',
       'UNAUTHENTICATED',

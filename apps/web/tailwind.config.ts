@@ -48,6 +48,7 @@ const config: Config = {
         },
         positive: token('positive'),
         caution: token('caution'),
+        found: { DEFAULT: token('found'), current: token('found-current') },
       },
       borderRadius: {
         DEFAULT: '0.5rem',

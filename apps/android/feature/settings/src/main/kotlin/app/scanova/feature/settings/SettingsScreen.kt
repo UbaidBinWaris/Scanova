@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.Public
@@ -53,6 +54,10 @@ import app.scanova.core.designsystem.component.ScanovaTopBar
 import app.scanova.core.designsystem.component.StatusBadge
 import app.scanova.core.designsystem.component.message
 import app.scanova.core.designsystem.theme.Spacing
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 private val RowSpinnerSize = 20.dp
 
@@ -65,6 +70,7 @@ private val RowSpinnerSize = 20.dp
 internal fun SettingsRoute(
     onBack: () -> Unit,
     onChangePassword: () -> Unit,
+    onRecoveryCode: () -> Unit,
     onShowSessions: () -> Unit,
     onChooseServer: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -100,6 +106,8 @@ internal fun SettingsRoute(
                         enabled = !state.isWorking,
                         onEditName = { viewModel.onShowDialog(SettingsDialog.EDIT_NAME) },
                         onChangePassword = onChangePassword,
+                        // Not on servers from before recovery codes.
+                        onRecoveryCode = onRecoveryCode.takeIf { state.server?.recovery == true },
                         onShowSessions = onShowSessions,
                     )
                 }
@@ -143,6 +151,7 @@ private fun AccountGroup(
     enabled: Boolean,
     onEditName: () -> Unit,
     onChangePassword: () -> Unit,
+    onRecoveryCode: (() -> Unit)?,
     onShowSessions: () -> Unit,
 ) {
     SettingsGroup(title = stringResource(R.string.feature_settings_section_account)) {
@@ -161,6 +170,19 @@ private fun AccountGroup(
             onClick = onChangePassword,
             trailing = { Chevron() },
         )
+        if (onRecoveryCode != null) {
+            RowDivider()
+            ListRow(
+                title = stringResource(R.string.feature_settings_recovery_code),
+                supporting = user.recoveryCodeCreatedAt?.let {
+                    stringResource(R.string.feature_settings_recovery_code_made, mediumDate(it))
+                } ?: stringResource(R.string.feature_settings_recovery_code_none),
+                leadingIcon = Icons.Rounded.Key,
+                enabled = enabled,
+                onClick = onRecoveryCode,
+                trailing = { Chevron() },
+            )
+        }
         RowDivider()
         ListRow(
             title = stringResource(R.string.feature_settings_sessions),
@@ -332,6 +354,9 @@ private fun SettingsDialogs(state: SettingsUiState, viewModel: SettingsViewModel
         )
     }
 }
+
+private fun mediumDate(at: Instant): String =
+    DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(at.atZone(ZoneId.systemDefault()))
 
 /** `host` or `host:port` of a server URL; the raw text if it cannot be parsed. */
 internal fun serverAuthority(serverUrl: String): String {

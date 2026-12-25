@@ -47,6 +47,10 @@ fun SignUpRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.signedUp) { if (state.signedUp) onSignedUp() }
+    state.recoveryCode?.let { code ->
+        SaveCodeScreen(code = code, onSaved = viewModel::onRecoveryCodeSaved)
+        return
+    }
     Scaffold(
         topBar = { ScanovaTopBar(title = stringResource(R.string.feature_auth_signup_title), onBack = onBack) },
     ) { padding ->

@@ -39,6 +39,10 @@ internal interface ScanovaApi {
     suspend fun register(@Body body: RegisterRequest): Response<Envelope<TokensDto>>
 
     @Headers(NO_AUTH)
+    @POST("auth/recover")
+    suspend fun recover(@Body body: RecoverRequest): Response<Envelope<RecoveredDto>>
+
+    @Headers(NO_AUTH)
     @POST("auth/logout")
     suspend fun logout(@Body body: RefreshTokenRequest): Response<Envelope<SuccessDto>>
 
@@ -50,6 +54,9 @@ internal interface ScanovaApi {
 
     @POST("me/password")
     suspend fun changePassword(@Body body: ChangePasswordRequest): Response<Envelope<TokensDto>>
+
+    @POST("me/recovery-code")
+    suspend fun createRecoveryCode(@Body body: CreateRecoveryCodeRequest): Response<Envelope<RecoveryCodeDto>>
 
     @GET("ai/runtime")
     suspend fun aiRuntime(@Query("group") group: String): Response<Envelope<AiRuntimeDto>>

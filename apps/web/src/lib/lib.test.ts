@@ -10,6 +10,7 @@ import {
   normaliseTags,
   quotaBytesFromForm,
   quotaGbForForm,
+  RecoverSchema,
   SignInSchema,
   UpdateUserSchema,
 } from './validation';
@@ -87,6 +88,23 @@ describe('form validation', () => {
     );
   });
 
+  it('says what is wrong in plain words', () => {
+    const issues = RecoverSchema.safeParse({
+      email: 'nobody',
+      recoveryCode: 'abc',
+      newPassword: 'short',
+      confirmPassword: 'short',
+    }).error?.issues.map((issue) => issue.message);
+    expect(issues).toEqual([
+      'Enter an e-mail address, like name@example.com.',
+      'A recovery code has 20 letters and digits. Check what you typed.',
+      'Use at least 12 characters.',
+    ]);
+    expect(
+      SignInSchema.safeParse({ email: 'a@example.org', password: '' }).error?.issues[0]?.message,
+    ).toBe('Fill this in.');
+  });
+
   it('enforces the password policy and a matching confirmation', () => {
     const base = {
       currentPassword: 'temporary-password',
@@ -108,6 +126,25 @@ describe('form validation', () => {
         confirmPassword: base.currentPassword,
       }).success,
     ).toBe(false);
+  });
+
+  it('takes a recovery code the way people type it, and catches a slip before it is sent', () => {
+    const base = {
+      email: 'ayesha@example.com',
+      recoveryCode: '7KQ2-M9XD-0R4T-HB6V-ZC3P',
+      newPassword: 'a long new password',
+      confirmPassword: 'a long new password',
+    };
+    const accepts = (change: Partial<typeof base>): boolean =>
+      RecoverSchema.safeParse({ ...base, ...change }).success;
+    expect(accepts({})).toBe(true);
+    expect(accepts({ recoveryCode: ' 7kq2 m9xd 0r4t hb6v zc3p ' })).toBe(true);
+    expect(accepts({ recoveryCode: '7KQ2–M9XD—0R4T_HB6V.ZC3P' })).toBe(true);
+    expect(accepts({ recoveryCode: '' })).toBe(false);
+    expect(accepts({ recoveryCode: '7KQ2-M9XD-0R4T-HB6V-ZC3' })).toBe(false);
+    expect(accepts({ recoveryCode: '7KQ2-M9XD-0R4T-HB6V-ZC3P-1' })).toBe(false);
+    expect(accepts({ confirmPassword: 'something else' })).toBe(false);
+    expect(accepts({ newPassword: 'short', confirmPassword: 'short' })).toBe(false);
   });
 
   it('converts the quota between gigabytes and bytes', () => {
@@ -162,6 +199,7 @@ describe('document sorting', () => {
     status: 'READY',
     ocrStatus: 'DONE',
     hasSearchablePdf: false,
+    hasPreview: false,
     capturedAt,
     createdAt: updatedAt,
     updatedAt,

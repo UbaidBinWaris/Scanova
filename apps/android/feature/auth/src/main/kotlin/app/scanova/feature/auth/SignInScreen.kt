@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.scanova.core.designsystem.component.MessageBanner
 import app.scanova.core.designsystem.component.PasswordField
 import app.scanova.core.designsystem.component.PrimaryButton
+import app.scanova.core.designsystem.component.QuietButton
 import app.scanova.core.designsystem.component.ScanovaTextField
 import app.scanova.core.designsystem.component.ScanovaTopBar
 
@@ -28,6 +29,7 @@ import app.scanova.core.designsystem.component.ScanovaTopBar
 fun SignInRoute(
     onBack: () -> Unit,
     onCreateAccount: () -> Unit,
+    onForgotPassword: (email: String) -> Unit,
     onSignedIn: () -> Unit,
     viewModel: SignInViewModel = hiltViewModel(),
 ) {
@@ -40,6 +42,7 @@ fun SignInRoute(
         onPasswordChange = viewModel::onPasswordChange,
         onSignIn = viewModel::onSignIn,
         onCreateAccount = onCreateAccount,
+        onForgotPassword = { onForgotPassword(state.email.trim()) },
     )
 }
 
@@ -51,6 +54,7 @@ private fun SignInScreen(
     onPasswordChange: (String) -> Unit,
     onSignIn: () -> Unit,
     onCreateAccount: () -> Unit,
+    onForgotPassword: () -> Unit,
 ) {
     val focus = LocalFocusManager.current
     Scaffold(
@@ -103,6 +107,12 @@ private fun SignInScreen(
                     onSignIn()
                 },
                 loading = state.isSigningIn,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            QuietButton(
+                text = stringResource(R.string.feature_auth_forgot_password),
+                onClick = onForgotPassword,
+                enabled = !state.isSigningIn,
                 modifier = Modifier.fillMaxWidth(),
             )
 

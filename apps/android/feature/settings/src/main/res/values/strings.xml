@@ -46,6 +46,13 @@
     <string name="feature_settings_edit_name">Change name</string>
     <string name="feature_settings_edit_name_title">Your name</string>
     <string name="feature_settings_change_password">Change password</string>
+    <string name="feature_settings_recovery_code">Recovery code</string>
+    <!-- %1$s is a date, for example 26 Dec 2026. -->
+    <string name="feature_settings_recovery_code_made">Made on %1$s</string>
+    <string name="feature_settings_recovery_code_none">Not set up. You need one if you forget your password.</string>
+    <string name="feature_settings_recovery_hint_title">Be ready for a forgotten password</string>
+    <string name="feature_settings_recovery_hint_body">Save a recovery code now. It is the only way to set a new password on your own.</string>
+    <string name="feature_settings_recovery_hint_action">Create recovery code</string>
     <string name="feature_settings_sessions">Signed-in devices</string>
 
     <!-- Backup -->

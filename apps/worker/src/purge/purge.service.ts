@@ -72,6 +72,7 @@ export class PurgeService {
         take: BATCH,
         include: {
           files: true,
+          preview: { select: { objectKey: true } },
           pages: { select: { originalObjectKey: true, originalSizeBytes: true } },
           user: { select: { id: true, publicId: true } },
         },
@@ -82,16 +83,18 @@ export class PurgeService {
       for (const document of documents) {
         // 1. The DOCUMENT key: from here on the document is unrecoverable.
         await this.keyring.destroyDocumentKeys(document.user.publicId, [document.publicId]);
-        // 2. Its ciphertext objects: every PDF variant and every page original.
+        // 2. Its ciphertext objects: every PDF variant, every page original and the preview.
         const originals = document.pages.flatMap((page) =>
           page.originalObjectKey === null ? [] : [page.originalObjectKey],
         );
+        const previewKey = document.preview?.objectKey ?? null;
         await this.objects.deleteMany([
           ...document.files.map((file) => file.objectKey),
           ...originals,
+          ...(previewKey === null ? [] : [previewKey]),
         ]);
         // 3. Its rows (pages go with the document), and the space it used.
-        // Every stored object was counted, so every object is given back.
+        // Every PDF and original was counted, so each is given back; previews never were.
         const storedBytes =
           document.files.reduce((sum, file) => sum + file.sizeBytes, 0n) +
           document.pages.reduce((sum, page) => sum + (page.originalSizeBytes ?? 0n), 0n);

@@ -17,6 +17,7 @@ export type {
   AuditEvent,
   Document,
   DocumentPage,
+  DocumentPreview,
   DocumentText,
   FileObject,
   SearchToken,

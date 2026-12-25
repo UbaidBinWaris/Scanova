@@ -75,6 +75,38 @@ export function listFolders(documents: readonly Document[]): Folder[] {
   return [...folders.values()].sort((a, b) => collator.compare(a.name, b.name));
 }
 
+/** The server draws a preview within seconds; after this long it is not worth asking again. */
+const PREVIEW_WAIT_MS = 60_000;
+
+/**
+ * How soon to ask for the list again because a file that has just arrived has no preview
+ * yet, or false when nothing is expected. Long lists are asked for less often.
+ */
+export function previewRefreshInterval(
+  documents: readonly Document[],
+  apiPages: number,
+  now: number,
+): number | false {
+  const expected = documents.some(
+    (document) =>
+      !document.hasPreview && Math.abs(now - Date.parse(document.updatedAt)) < PREVIEW_WAIT_MS,
+  );
+  return expected ? (apiPages > 1 ? 20_000 : 4_000) : false;
+}
+
+/**
+ * The address of a document. Opened from a search, it takes the words along after the
+ * `#`, so the viewer can show where they are; that part is never sent to the server.
+ */
+export function documentHref(id: string, search = ''): string {
+  return `/app/documents/${id}${search === '' ? '' : `#find=${encodeURIComponent(search)}`}`;
+}
+
+/** The words an address asks to find in the document: the inverse of [documentHref]. */
+export function searchFromHash(hash: string): string {
+  return new URLSearchParams(hash.replace(/^#/, '')).get('find')?.trim().slice(0, 200) ?? '';
+}
+
 /** The documents a view shows. The trash is a separate server list, so it keeps everything it is given. */
 export function filterByView(documents: readonly Document[], view: LibraryView): Document[] {
   switch (view.kind) {

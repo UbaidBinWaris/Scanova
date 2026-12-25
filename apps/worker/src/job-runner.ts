@@ -6,6 +6,7 @@ import type { JobName, JobPayload } from '@scanova/contracts/jobs';
 import type { JobContext, JobQueue } from '@scanova/jobs/queue';
 import { OcrService } from './ocr/ocr.service.js';
 import { JOBS, WORKER_CONFIG } from './platform/tokens.js';
+import { PreviewService } from './previews/preview.service.js';
 import { PurgeService } from './purge/purge.service.js';
 import { RotationService } from './rotation/rotation.service.js';
 
@@ -17,6 +18,7 @@ export class JobRunner {
     @Inject(WORKER_CONFIG) private readonly config: WorkerConfig,
     private readonly rotation: RotationService,
     private readonly ocr: OcrService,
+    private readonly previews: PreviewService,
     private readonly purge: PurgeService,
     private readonly logger: AppLogger,
   ) {}
@@ -35,10 +37,14 @@ export class JobRunner {
       },
       { concurrency: this.config.ocr.concurrency },
     );
+    await this.register(JOB_NAMES.documentPreview, async (payload, context) => {
+      await this.previews.process(payload.documentId, context);
+    });
     await this.register(JOB_NAMES.trashPurge, async () => {
       await this.purge.expireTrash();
       await this.purge.purgeDeleted();
       await this.purge.housekeeping();
+      await this.previews.queueMissing();
     });
     await this.register(JOB_NAMES.userPurge, async (payload) => {
       await this.purge.purgeUser(payload.userId);
@@ -50,6 +56,8 @@ export class JobRunner {
     // Catch up at once on what a restart may have missed, instead of waiting for the next cron slot.
     await this.jobs.enqueue(JOB_NAMES.rotationSweep, {});
     await this.purge.requeueStaleOcr();
+    // The first start after an update draws the documents that were there before previews.
+    await this.previews.queueMissing();
     this.logger.info('worker.jobs_registered', { ocrConcurrency: this.config.ocr.concurrency });
   }
 

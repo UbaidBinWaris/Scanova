@@ -207,6 +207,45 @@ class EnvelopeMappingTest {
     }
 
     @Test
+    fun `recovering sends no session token and hands over the next code`() = runTest {
+        val user = """{"id":"u1","email":"member@example.org","name":"Member","userType":"MEMBER","status":"ACTIVE",""" +
+            """"mustChangePassword":false,"storageUsedBytes":0,"storageQuotaBytes":null,"isOwner":false,""" +
+            """"recoveryCodeCreatedAt":"2026-12-26T09:00:00.000Z","createdAt":"2026-11-10T09:00:00.000Z"}"""
+        val tokens = """{"accessToken":"a","accessTokenExpiresAt":"2026-12-26T09:15:00.000Z","refreshToken":"r",""" +
+            """"refreshTokenExpiresAt":"2027-02-26T09:00:00.000Z","user":$user}"""
+        server.enqueue(json(200, """{"data":{"tokens":$tokens,"recoveryCode":"AAAA-BBBB"},"error":null,"meta":{}}"""))
+
+        val device = DeviceDto("Pixel", model = "Pixel 9", appVersion = "0.1.0")
+        val result = remote.recover("member@example.org", "7KQ2-M9XD", "a new long password", device)
+
+        val recovered = (result as AppResult.Success).value
+        assertEquals("AAAA-BBBB", recovered.recoveryCode)
+        assertEquals("2026-12-26T09:00:00.000Z", recovered.tokens.user.recoveryCodeCreatedAt)
+        // Neither may reach a log by accident.
+        assertFalse(recovered.toString().contains("AAAA"))
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/auth/recover", request.target)
+        assertNull(request.headers["Authorization"])
+        val body = request.body!!.utf8()
+        assertTrue(body.contains(""""recoveryCode":"7KQ2-M9XD""""))
+        assertTrue(body.contains(""""client":"mobile""""))
+    }
+
+    @Test
+    fun `an account from a server without recovery codes has none`() = runTest {
+        server.enqueue(
+            json(
+                200,
+                """{"data":{"id":"u1","email":"member@example.org","name":"Member","userType":"MEMBER",""" +
+                    """"status":"ACTIVE","createdAt":"2026-11-10T09:00:00.000Z"},"error":null,"meta":{}}""",
+            ),
+        )
+
+        assertNull((remote.me() as AppResult.Success).value.recoveryCodeCreatedAt)
+    }
+
+    @Test
     fun `create document omits optional fields that are not set`() = runTest {
         server.enqueue(
             json(

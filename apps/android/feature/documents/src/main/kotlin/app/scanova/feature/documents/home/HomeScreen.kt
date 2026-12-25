@@ -64,7 +64,7 @@ import app.scanova.feature.documents.files.LibraryView
 internal fun HomeRoute(
     onScan: () -> Unit,
     onTool: (AppTool) -> Unit,
-    onOpenDocument: (String) -> Unit,
+    onOpenDocument: (documentId: String, find: String) -> Unit,
     onShowFiles: () -> Unit,
     onSignIn: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
@@ -106,7 +106,7 @@ internal fun HomeRoute(
                     loadCover = viewModel::cover,
                     onScan = onScan,
                     onTool = onTool,
-                    onOpenDocument = onOpenDocument,
+                    onOpenDocument = { id -> onOpenDocument(id, "") },
                     onOpenLibrary = { view ->
                         viewModel.onOpenLibrary(view)
                         onShowFiles()
@@ -120,7 +120,7 @@ internal fun HomeRoute(
                     loadCover = viewModel::cover,
                     onOpenDocument = { id ->
                         focusManager.clearFocus()
-                        onOpenDocument(id)
+                        onOpenDocument(id, state.query.trim())
                     },
                     onClearSearch = clearSearch,
                 )

@@ -52,10 +52,8 @@ internal class PdfEncryption(password: String, private val random: SecureRandom 
         for (index in 4 until 8) block[index] = 0xFF.toByte()
         "Tadb".toByteArray(Charsets.US_ASCII).copyInto(block, destinationOffset = 8)
         randomBytes(4).copyInto(block, destinationOffset = 12)
-        // One single block of random-looking data: ECB is what the format prescribes here.
-        val cipher = Cipher.getInstance("AES/ECB/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(fileKey, "AES"))
-        return cipher.doFinal(block)
+        // The format asks for this one block on its own (ECB), which is what CBC from a zero IV gives.
+        return cbc(fileKey, iv = ByteArray(BLOCK_BYTES), data = block)
     }
 
     private fun randomBytes(count: Int) = ByteArray(count).also(random::nextBytes)

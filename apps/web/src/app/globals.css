@@ -35,6 +35,9 @@
   --on-destructive-container: 255 218 214;
   --positive: 111 216 180;
   --caution: 238 194 110;
+  /* Found words, marked on the page. Paper is white in both schemes, so these do not change. */
+  --found: 255 214 10;
+  --found-current: 255 122 0;
 }
 
 @media (prefers-color-scheme: light) {

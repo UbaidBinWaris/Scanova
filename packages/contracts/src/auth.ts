@@ -28,6 +28,8 @@ export const UserSchema = z.object({
    * operator CLI; members only.
    */
   isOwner: z.boolean(),
+  /** When the current recovery code was made; null while there is none. */
+  recoveryCodeCreatedAt: IsoDateTimeSchema.nullable(),
   createdAt: IsoDateTimeSchema,
 });
 export type User = z.infer<typeof UserSchema>;
@@ -79,6 +81,32 @@ export const WebLoginRequestSchema = z.object({
     .optional(),
 });
 export type WebLoginRequest = z.infer<typeof WebLoginRequestSchema>;
+
+/** A recovery code as it was typed. The server ignores case, spaces and dashes. */
+export const RecoveryCodeInputSchema = z.string().trim().min(1).max(64);
+
+/** `POST /api/v1/auth/recover` — a member who forgot the password sets a new one. */
+export const RecoverRequestSchema = z.object({
+  email: EmailSchema,
+  recoveryCode: RecoveryCodeInputSchema,
+  newPassword: NewPasswordSchema,
+  client: z.literal('mobile'),
+  device: MobileDeviceSchema,
+});
+export type RecoverRequest = z.infer<typeof RecoverRequestSchema>;
+
+/** `POST /internal/web/v1/auth/recover` — the same from the web app. */
+export const WebRecoverRequestSchema = z.object({
+  email: EmailSchema,
+  recoveryCode: RecoveryCodeInputSchema,
+  newPassword: NewPasswordSchema,
+  device: z.object({ name: z.string().trim().min(1).max(100) }).optional(),
+});
+export type WebRecoverRequest = z.infer<typeof WebRecoverRequestSchema>;
+
+/** Signed in again. The code that was used is spent; `recoveryCode` is the next one, shown once. */
+export const RecoveredSchema = z.object({ tokens: TokensSchema, recoveryCode: z.string() });
+export type Recovered = z.infer<typeof RecoveredSchema>;
 
 export const RefreshTokenInputSchema = z.string().min(20).max(512);
 

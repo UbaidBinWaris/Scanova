@@ -48,6 +48,7 @@ describe('surfaces', () => {
       '/admin/users',
       '/app/sign-in',
       '/app/session/expired',
+      '/app/forgot-password',
       '/application',
       '/app?x=1',
       '\\\\evil.test',
@@ -64,9 +65,11 @@ describe('request routing', () => {
     expect(classifyRequest('site', '/app')).toEqual({ kind: 'protected-page' });
     expect(classifyRequest('site', '/app/documents/x')).toEqual({ kind: 'protected-page' });
     expect(classifyRequest('site', '/app/sign-in')).toEqual({ kind: 'public-page' });
+    expect(classifyRequest('site', '/app/forgot-password')).toEqual({ kind: 'public-page' });
     expect(classifyRequest('site', '/app/session/expired')).toEqual({ kind: 'session-endpoint' });
     expect(classifyRequest('site', '/app/api/documents')).toEqual({ kind: 'protected-data' });
     expect(classifyRequest('site', '/app/documents/x/file')).toEqual({ kind: 'protected-data' });
+    expect(classifyRequest('site', '/app/documents/x/preview')).toEqual({ kind: 'protected-data' });
     expect(classifyRequest('site', '/app/documents/x/pages/y/original')).toEqual({
       kind: 'protected-data',
     });
@@ -78,6 +81,8 @@ describe('request routing', () => {
     expect(classifyRequest('admin', '/')).toEqual({ kind: 'redirect', location: '/admin' });
     expect(classifyRequest('admin', '/admin/users')).toEqual({ kind: 'protected-page' });
     expect(classifyRequest('admin', '/admin/sign-in')).toEqual({ kind: 'public-page' });
+    expect(classifyRequest('admin', '/app/forgot-password')).toEqual({ kind: 'not-found' });
+    expect(classifyRequest('admin', '/admin/forgot-password')).toEqual({ kind: 'protected-page' });
     expect(classifyRequest('admin', '/admin/api/users')).toEqual({ kind: 'protected-data' });
     expect(classifyRequest('admin', '/app')).toEqual({ kind: 'not-found' });
     expect(classifyRequest('admin', '/app/documents/x/file')).toEqual({ kind: 'not-found' });

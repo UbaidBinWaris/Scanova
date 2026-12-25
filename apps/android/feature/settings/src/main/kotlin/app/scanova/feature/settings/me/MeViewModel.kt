@@ -6,6 +6,7 @@ import app.scanova.core.common.log.ScanovaLog
 import app.scanova.core.data.auth.AuthRepository
 import app.scanova.core.data.backup.BackupRepository
 import app.scanova.core.data.backup.BackupStatus
+import app.scanova.core.data.pairing.PairingRepository
 import app.scanova.core.data.settings.SettingsRepository
 import app.scanova.core.data.settings.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -15,7 +16,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -25,17 +29,24 @@ internal class MeViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val backupRepository: BackupRepository,
     private val settingsRepository: SettingsRepository,
+    pairingRepository: PairingRepository,
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(MeUiState())
     val state: StateFlow<MeUiState> = mutableState.asStateFlow()
 
     init {
+        val backup = backupRepository.status
+            // The figures are informative; without them the tab still works.
+            .catch { emit(BackupStatus(enabled = false, pendingCount = 0, lastBackupAt = null)) }
         viewModelScope.launch {
-            val backup = backupRepository.status
-                // The figures are informative; without them the tab still works.
-                .catch { emit(BackupStatus(enabled = false, pendingCount = 0, lastBackupAt = null)) }
-            combine(authRepository.authState, backup, settingsRepository.settings, ::meUiState)
+            combine(
+                authRepository.authState,
+                backup,
+                settingsRepository.settings,
+                pairingRepository.pairedServer,
+                ::meUiState,
+            )
                 .catch { error ->
                     // The account and settings are read from this phone; show the defaults rather than spin forever.
                     ScanovaLog.error(TAG, "me_load_failed", error)
@@ -46,8 +57,12 @@ internal class MeViewModel @Inject constructor(
                     mutableState.update { content.copy(saveFailed = it.saveFailed, notice = it.notice) }
                 }
         }
-        // Fresh storage figures; the cached ones are shown meanwhile.
-        viewModelScope.launch { authRepository.refreshUser() }
+        // Fresh storage figures now and after every finished backup; the cached ones are shown meanwhile.
+        viewModelScope.launch {
+            backup.map { it.enabled to it.lastBackupAt }
+                .distinctUntilChanged()
+                .collectLatest { (signedIn, _) -> if (signedIn) authRepository.refreshUser() }
+        }
     }
 
     /** The whole app cross-fades to the new scheme. */

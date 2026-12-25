@@ -32,6 +32,8 @@ export const ServerInfoSchema = z.object({
     ai: z.boolean(),
     /** Accounts can be created from the app (`POST /api/v1/auth/register`). */
     signup: z.boolean(),
+    /** A forgotten password can be replaced with a recovery code (`POST /api/v1/auth/recover`). */
+    recovery: z.boolean(),
   }),
 });
 export type ServerInfo = z.infer<typeof ServerInfoSchema>;
