@@ -31,14 +31,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Deselect
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SelectAll
-import androidx.compose.material.icons.rounded.SaveAlt
-import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -48,12 +45,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -62,25 +59,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.scanova.core.common.result.AppError
 import app.scanova.core.data.settings.LibraryLayout
 import app.scanova.core.designsystem.R as DesignR
+import app.scanova.core.designsystem.component.EmptyState
 import app.scanova.core.designsystem.component.ErrorState
 import app.scanova.core.designsystem.component.QuietButton
 import app.scanova.core.designsystem.component.ScanovaTopBar
@@ -92,6 +87,7 @@ import app.scanova.feature.documents.R
 import app.scanova.feature.documents.common.DocumentGridItem
 import app.scanova.feature.documents.common.DocumentListItem
 import app.scanova.feature.documents.common.EmptyLibrary
+import app.scanova.feature.documents.common.FolderDialog
 import app.scanova.feature.documents.common.GridCellMinWidth
 import app.scanova.feature.documents.common.GridSkeleton
 import app.scanova.feature.documents.common.ItemSelection
@@ -103,6 +99,7 @@ import app.scanova.feature.documents.common.SearchTopBar
 import app.scanova.feature.documents.common.deletionBodyRes
 import app.scanova.feature.documents.common.rememberEntranceWindow
 import app.scanova.feature.documents.common.staggeredEntrance
+import kotlinx.coroutines.launch
 
 /** What the top of the Files tab shows. */
 private enum class FilesBar { TITLE, SEARCH, SELECTION }
@@ -125,27 +122,53 @@ internal fun FilesRoute(
         searchOpen = false
         viewModel.onQueryChange("")
     }
-    // Back first closes the selection, then the search, then leaves the tab.
+    val scope = rememberCoroutineScope()
+    // Kept here, so the scroll position survives loading, searching and selecting.
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    val openView = { view: LibraryView ->
+        viewModel.onViewChange(view)
+        // Another part of the library starts at its top.
+        scope.launch {
+            listState.scrollToItem(0)
+            gridState.scrollToItem(0)
+        }
+        Unit
+    }
+    // Back first closes the selection, then the search, then the folder, then leaves the tab.
     BackHandler(enabled = state.selectionMode, onBack = viewModel::onClearSelection)
     BackHandler(enabled = searching && !state.selectionMode, onBack = closeSearch)
+    BackHandler(enabled = !searching && !state.selectionMode && state.view != LibraryView.All) { openView(LibraryView.All) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val messageText = when (val message = state.message) {
         null -> null
         is FilesMessage.RefreshFailed -> message.error.message()
-        is FilesMessage.DeleteFailed ->
-            pluralStringResource(R.plurals.feature_documents_delete_failed, message.count, message.count)
-    }
-    LaunchedEffect(messageText) {
-        if (messageText != null) {
-            viewModel.onMessageShown()
-            snackbarHostState.showSnackbar(messageText)
+        is FilesMessage.ActionFailed ->
+            pluralStringResource(R.plurals.feature_documents_action_failed, message.count, message.count)
+        is FilesMessage.MovedToTrash ->
+            pluralStringResource(R.plurals.feature_documents_trashed, message.ids.size, message.ids.size)
+        is FilesMessage.Restored ->
+            pluralStringResource(R.plurals.feature_documents_restored, message.count, message.count)
+        is FilesMessage.Moved -> if (message.folder.isEmpty()) {
+            pluralStringResource(R.plurals.feature_documents_moved_out, message.count, message.count)
+        } else {
+            pluralStringResource(R.plurals.feature_documents_moved, message.count, message.count, message.folder)
         }
     }
-
-    // Kept here, so the scroll position survives loading, searching and selecting.
-    val listState = rememberLazyListState()
-    val gridState = rememberLazyGridState()
+    val undo = stringResource(R.string.feature_documents_undo)
+    LaunchedEffect(state.message) {
+        val message = state.message ?: return@LaunchedEffect
+        val trashed = (message as? FilesMessage.MovedToTrash)?.ids
+        val result = snackbarHostState.showSnackbar(
+            message = messageText.orEmpty(),
+            actionLabel = undo.takeIf { trashed != null },
+            duration = if (trashed != null) SnackbarDuration.Long else SnackbarDuration.Short,
+        )
+        // Only once it was seen: clearing the message restarts this effect, which takes the snackbar away.
+        viewModel.onMessageShown(message)
+        if (trashed != null && result == SnackbarResult.ActionPerformed) viewModel.onUndoTrash(trashed)
+    }
 
     val bar = when {
         state.selectionMode -> FilesBar.SELECTION
@@ -161,7 +184,9 @@ internal fun FilesRoute(
             ) { mode ->
                 when (mode) {
                     FilesBar.TITLE -> FilesTitleBar(
-                        showDocumentActions = !state.isLoading && !state.loadFailed && !state.isEmptyLibrary,
+                        showDocumentActions = !state.loadFailed && !state.isEmptyLibrary,
+                        // Nothing in the trash is searched for: it is a short list on its way out.
+                        showSearch = !state.inTrash,
                         layout = state.layout,
                         onOpenSearch = { searchOpen = true },
                         onToggleLayout = viewModel::onToggleLayout,
@@ -174,14 +199,32 @@ internal fun FilesRoute(
                     FilesBar.SELECTION -> SelectionBar(
                         count = state.selectedIds.size,
                         allSelected = state.allSelected,
-                        enabled = !state.isDeleting,
+                        allFavorites = state.selectedDocuments.all { it.favorite },
+                        enabled = !state.isWorking,
                         onClose = viewModel::onClearSelection,
                         onToggleSelectAll = viewModel::onToggleSelectAll,
-                        onShare = { onShareDocuments(viewModel.takeSelectionForSharing()) },
-                        onSave = { onSaveDocuments(viewModel.takeSelectionForSharing()) },
-                        onDelete = viewModel::onDeleteRequested,
+                        actions = if (state.inTrash) {
+                            null
+                        } else {
+                            SelectionActions(
+                                onShare = { onShareDocuments(viewModel.takeSelectionForSharing()) },
+                                onMoveToTrash = viewModel::onMoveToTrash,
+                                onMoveToFolder = viewModel::onChooseFolder,
+                                onToggleFavorite = viewModel::onToggleFavorite,
+                                onSaveToDevice = { onSaveDocuments(viewModel.takeSelectionForSharing()) },
+                            )
+                        },
                     )
                 }
+            }
+        },
+        bottomBar = {
+            if (state.inTrash && state.selectionMode) {
+                TrashSelectionBar(
+                    enabled = !state.isWorking,
+                    onRestore = viewModel::onRestore,
+                    onDeleteForever = viewModel::onDeleteRequested,
+                )
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -191,14 +234,28 @@ internal fun FilesRoute(
                 .fillMaxSize()
                 .padding(padding),
         ) {
+            if (state.showViews) {
+                LibraryChips(
+                    view = state.view,
+                    folders = state.folders,
+                    enabled = !state.selectionMode,
+                    onViewChange = openView,
+                )
+            }
             val showList = !state.isLoading && !state.loadFailed && state.documents.isNotEmpty()
             if (showList) {
-                ListHeader(
-                    count = state.documents.size,
-                    sort = state.sort,
-                    enabled = !state.selectionMode,
-                    onSortChange = viewModel::onSortChange,
-                )
+                ListHeader(count = state.documents.size) {
+                    if (state.inTrash) {
+                        QuietButton(
+                            text = stringResource(R.string.feature_documents_trash_empty),
+                            onClick = viewModel::onEmptyTrashRequested,
+                            enabled = !state.selectionMode && !state.isWorking,
+                            destructive = true,
+                        )
+                    } else {
+                        SortMenu(sort = state.sort, enabled = !state.selectionMode, onSortChange = viewModel::onSortChange)
+                    }
+                }
             }
             // Pulling fetches changes from the account; without one there is nothing to fetch. The
             // same Box either way, so turning pulling off (a selection opens) never resets the list.
@@ -223,9 +280,10 @@ internal fun FilesRoute(
                     onImport = onImport,
                     onOpenDocument = onOpenDocument,
                     onClearSearch = { viewModel.onQueryChange("") },
+                    onShowAll = { openView(LibraryView.All) },
                 )
-                // Over the list rather than above it, so nothing jumps while documents are deleted.
-                if (state.isDeleting) {
+                // Over the list rather than above it, so nothing jumps while documents are changed.
+                if (state.isWorking) {
                     LinearProgressIndicator(
                         Modifier
                             .fillMaxWidth()
@@ -243,12 +301,21 @@ internal fun FilesRoute(
         }
     }
 
-    if (state.confirmingDelete) {
+    if (state.confirmingDelete.isNotEmpty()) {
         DeleteDialog(
-            count = state.selectedIds.size,
-            reachesBackup = deletionReachesBackup(state.selectedDocuments, state.signedIn),
+            count = state.confirmingDelete.size,
+            reachesBackup = deletionReachesBackup(state.documents.filter { it.id in state.confirmingDelete }, state.signedIn),
             onConfirm = viewModel::onDeleteConfirmed,
             onDismiss = viewModel::onDeleteDismissed,
+        )
+    }
+    if (state.choosingFolder) {
+        FolderDialog(
+            folders = state.folders,
+            // Marked only when all picked documents are in the same place.
+            current = state.selectedDocuments.map { it.folder }.distinct().singleOrNull(),
+            onChoose = viewModel::onFolderChosen,
+            onDismiss = viewModel::onFolderDismissed,
         )
     }
 }
@@ -263,6 +330,7 @@ private fun FilesContent(
     onImport: () -> Unit,
     onOpenDocument: (String) -> Unit,
     onClearSearch: () -> Unit,
+    onShowAll: () -> Unit,
 ) {
     when {
         state.isLoading -> if (state.layout == LibraryLayout.LIST) {
@@ -282,6 +350,7 @@ private fun FilesContent(
                 EmptyLibrary(signedIn = state.signedIn, onScan = onScan, onImport = onImport, modifier = Modifier.fillMaxWidth())
             }
         }
+        state.documents.isEmpty() && state.query.isBlank() -> EmptyView(state.view, onShowAll)
         state.documents.isEmpty() -> NoResults(onClearSearch = onClearSearch)
         else -> DocumentCollection(
             state = state,
@@ -293,7 +362,32 @@ private fun FilesContent(
     }
 }
 
-/** The documents, as rows or as a grid. In a selection, a tap picks instead of opening. */
+/** What an empty favourites list, folder or trash says; always with a way on. */
+@Composable
+private fun EmptyView(view: LibraryView, onShowAll: () -> Unit) {
+    val (title, body) = when (view) {
+        LibraryView.Trash -> R.string.feature_documents_trash_empty_title to R.string.feature_documents_trash_empty_body
+        LibraryView.Favorites -> R.string.feature_documents_favorites_empty_title to R.string.feature_documents_favorites_empty_body
+        is LibraryView.Folder, LibraryView.All ->
+            R.string.feature_documents_folder_empty_title to R.string.feature_documents_folder_empty_body
+    }
+    EmptyState(
+        icon = when (view) {
+            LibraryView.Trash -> Icons.Rounded.Delete
+            LibraryView.Favorites -> Icons.Rounded.Star
+            is LibraryView.Folder, LibraryView.All -> Icons.Rounded.Folder
+        },
+        title = stringResource(title),
+        body = stringResource(body),
+        actionLabel = stringResource(R.string.feature_documents_show_all),
+        onAction = onShowAll,
+    )
+}
+
+/**
+ * The documents, as rows or as a grid. In a selection, a tap picks instead of opening;
+ * so it does in the trash, where a document has to be restored before it can be opened.
+ */
 @Composable
 private fun DocumentCollection(
     state: FilesUiState,
@@ -310,7 +404,7 @@ private fun DocumentCollection(
             else -> ItemSelection.UNSELECTED
         }
     }
-    val onClick = { id: String -> if (state.selectionMode) viewModel.onToggleSelection(id) else onOpenDocument(id) }
+    val onClick = { id: String -> if (state.selectionMode || state.inTrash) viewModel.onToggleSelection(id) else onOpenDocument(id) }
     if (state.layout == LibraryLayout.LIST) {
         LazyColumn(
             state = listState,
@@ -326,6 +420,7 @@ private fun DocumentCollection(
                     onClick = { onClick(document.id) },
                     onLongClick = { viewModel.onToggleSelection(document.id) },
                     selection = selectionOf(document.id),
+                    showFolder = state.view !is LibraryView.Folder,
                     modifier = Modifier
                         .animateItem(fadeInSpec = Motion.enter(), placementSpec = Motion.enter(), fadeOutSpec = Motion.exit())
                         .staggeredEntrance(index, entrance),
@@ -361,6 +456,7 @@ private fun DocumentCollection(
 @Composable
 private fun FilesTitleBar(
     showDocumentActions: Boolean,
+    showSearch: Boolean,
     layout: LibraryLayout,
     onOpenSearch: () -> Unit,
     onToggleLayout: () -> Unit,
@@ -370,8 +466,10 @@ private fun FilesTitleBar(
         actions = {
             // Search and layout only mean something once there is a document.
             if (showDocumentActions) {
-                IconButton(onClick = onOpenSearch) {
-                    Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.feature_documents_search_label))
+                if (showSearch) {
+                    IconButton(onClick = onOpenSearch) {
+                        Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.feature_documents_search_label))
+                    }
                 }
                 IconButton(onClick = onToggleLayout) {
                     if (layout == LibraryLayout.LIST) {
@@ -388,66 +486,9 @@ private fun FilesTitleBar(
     )
 }
 
-/** The contextual bar of an open selection: how many are picked, and what can be done with them. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** "12 documents" above the list, and what can be done with the whole of it. */
 @Composable
-private fun SelectionBar(
-    count: Int,
-    allSelected: Boolean,
-    enabled: Boolean,
-    onClose: () -> Unit,
-    onToggleSelectAll: () -> Unit,
-    onShare: () -> Unit,
-    onSave: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    TopAppBar(
-        title = {
-            Text(
-                text = pluralStringResource(R.plurals.feature_documents_selected_count, count, count),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics {
-                    heading()
-                    liveRegion = LiveRegionMode.Polite
-                },
-            )
-        },
-        navigationIcon = {
-            IconButton(onClick = onClose) {
-                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.feature_documents_selection_close))
-            }
-        },
-        actions = {
-            IconButton(onClick = onToggleSelectAll, enabled = enabled) {
-                if (allSelected) {
-                    Icon(Icons.Rounded.Deselect, contentDescription = stringResource(R.string.feature_documents_deselect_all))
-                } else {
-                    Icon(Icons.Rounded.SelectAll, contentDescription = stringResource(R.string.feature_documents_select_all))
-                }
-            }
-            IconButton(onClick = onShare, enabled = enabled) {
-                Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.feature_documents_share))
-            }
-            IconButton(onClick = onSave, enabled = enabled) {
-                Icon(Icons.Rounded.SaveAlt, contentDescription = stringResource(R.string.feature_documents_save_to_device))
-            }
-            IconButton(onClick = onDelete, enabled = enabled) {
-                Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.feature_documents_delete))
-            }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            titleContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            navigationIconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            actionIconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        ),
-    )
-}
-
-/** "12 documents" and the sort order, above the list. */
-@Composable
-private fun ListHeader(count: Int, sort: DocumentSort, enabled: Boolean, onSortChange: (DocumentSort) -> Unit) {
+private fun ListHeader(count: Int, action: @Composable () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -460,7 +501,7 @@ private fun ListHeader(count: Int, sort: DocumentSort, enabled: Boolean, onSortC
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        SortMenu(sort = sort, enabled = enabled, onSortChange = onSortChange)
+        action()
     }
 }
 
@@ -513,14 +554,14 @@ private fun DocumentSort.labelRes(): Int = when (this) {
 private fun DeleteDialog(count: Int, reachesBackup: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
+        icon = { Icon(DeleteForeverIcon, contentDescription = null) },
         title = { Text(pluralStringResource(R.plurals.feature_documents_delete_many_title, count, count)) },
         text = {
             Text(pluralStringResource(deletionBodyRes(reachesBackup), count))
         },
         confirmButton = {
             QuietButton(
-                text = stringResource(R.string.feature_documents_delete_confirm),
+                text = stringResource(R.string.feature_documents_delete_forever),
                 onClick = onConfirm,
                 destructive = true,
             )

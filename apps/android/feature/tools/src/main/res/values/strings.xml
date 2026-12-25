@@ -2,18 +2,22 @@
 <resources>
     <!-- Tools tab -->
     <string name="feature_tools_title">Tools</string>
-    <string name="feature_tools_intro">Scan, import, combine and share your documents.</string>
-    <string name="feature_tools_group_scan">Scan</string>
-    <string name="feature_tools_group_import">Import</string>
+    <string name="feature_tools_intro">Scan, sign, protect and share your documents.</string>
+    <string name="feature_tools_group_add">Scan and import</string>
     <string name="feature_tools_group_pdf">PDF</string>
+    <string name="feature_tools_group_use">Read and share</string>
     <string name="feature_tools_scan_document">Scan document</string>
     <string name="feature_tools_id_card">ID card</string>
     <string name="feature_tools_import_images">Import images</string>
     <string name="feature_tools_import_files">Import files</string>
+    <string name="feature_tools_sign">Sign PDF</string>
+    <string name="feature_tools_protect">Protect PDF</string>
     <string name="feature_tools_merge">Merge</string>
     <string name="feature_tools_split">Split</string>
     <string name="feature_tools_extract_text">Extract text</string>
+    <string name="feature_tools_read_code">Read QR code</string>
     <string name="feature_tools_share_as_images">Share as images</string>
+    <string name="feature_tools_print">Print</string>
 
     <!-- Shared actions -->
     <string name="feature_tools_action_back">Go back</string>
@@ -80,18 +84,37 @@
     <string name="feature_tools_format_long_image">Long JPEG</string>
     <string name="feature_tools_format_long_image_body">All pages in one tall image</string>
     <string name="feature_tools_format_text">Text</string>
-    <string name="feature_tools_format_text_body">Recognised text as a .txt file</string>
+    <string name="feature_tools_format_text_body">Just the words, as .txt</string>
     <string name="feature_tools_format_text_none">No recognised text in these pages</string>
     <string name="feature_tools_format_needs_android_11">Needs Android 11 for documents from other devices</string>
-    <string name="feature_tools_share_quality">Image quality</string>
+    <string name="feature_tools_share_quality">Quality</string>
     <string name="feature_tools_quality_high">High</string>
     <string name="feature_tools_quality_medium">Medium</string>
-    <string name="feature_tools_share_quality_hint">Medium makes smaller files that send faster.</string>
-    <string name="feature_tools_share_quality_not_used">Only used for images.</string>
+    <string name="feature_tools_quality_small">Small</string>
+    <string name="feature_tools_share_quality_hint">Medium and Small make smaller files that send faster.</string>
+    <string name="feature_tools_share_quality_not_used">Not used for text.</string>
+    <string name="feature_tools_pdf_options">PDF options</string>
+    <!-- Read by screen readers as the state of the "PDF options" card. -->
+    <string name="feature_tools_pdf_options_open">Open</string>
+    <string name="feature_tools_pdf_options_closed">Closed</string>
+    <string name="feature_tools_pdf_options_none">Password, watermark, page numbers and more</string>
+    <string name="feature_tools_pdf_selectable_text">Selectable text</string>
+    <string name="feature_tools_pdf_selectable_text_body">Words can be searched, copied and read aloud</string>
+    <string name="feature_tools_pdf_page_numbers">Page numbers</string>
+    <string name="feature_tools_pdf_page_numbers_body">Like 2 / 5, at the bottom of every page</string>
+    <string name="feature_tools_pdf_watermark">Watermark (optional)</string>
+    <string name="feature_tools_pdf_watermark_body">Faint words across every page, like COPY</string>
+    <string name="feature_tools_pdf_password">Password (optional)</string>
+    <string name="feature_tools_pdf_password_body">Needed to open the PDF</string>
+    <!-- Names of chosen options, joined on the closed "PDF options" card. -->
+    <string name="feature_tools_pdf_chosen_watermark">Watermark</string>
+    <string name="feature_tools_pdf_chosen_password">Password</string>
     <!-- %1$s is a file count ("3 files"), %2$s a size ("2.4 MB"). -->
     <string name="feature_tools_share_summary">%1$s · about %2$s</string>
     <string name="feature_tools_share_unencrypted_notice">Shared and saved copies are not encrypted. Share them only with apps and people you trust.</string>
+    <string name="feature_tools_share_password_notice">The PDF opens only with your password. Scanova does not keep it: if it is forgotten, this copy cannot be opened again. The document in Scanova stays as it is.</string>
     <string name="feature_tools_share_save">Save to device</string>
+    <string name="feature_tools_share_print">Print</string>
     <string name="feature_tools_share_action">Share</string>
     <string name="feature_tools_share_chooser_title">Share with</string>
     <string name="feature_tools_share_preparing">Preparing…</string>
@@ -102,8 +125,12 @@
         <item quantity="other">Saved %1$d files to your device.</item>
     </plurals>
     <string name="feature_tools_share_error_no_app">No app on this phone can receive these files.</string>
+    <string name="feature_tools_share_error_print">This phone could not open its print screen.</string>
     <string name="feature_tools_share_error_save">The files could not be saved there. Choose another place and try again.</string>
     <string name="feature_tools_share_as_images_pick_hint">Choose a document. Each page is shared as a picture.</string>
+    <string name="feature_tools_sign_pick_hint">Choose a document. Then go to the page to sign and tap Sign.</string>
+    <string name="feature_tools_protect_pick_hint">Choose a document. The copy you share or save opens only with your password.</string>
+    <string name="feature_tools_print_pick_hint">Choose a document to print.</string>
 
     <!-- Save to device: the same formats as sharing, then the system save dialog -->
     <string name="feature_tools_save_title">Save to device</string>
@@ -115,13 +142,26 @@
 
     <!-- Extract text -->
     <string name="feature_tools_text_title">Text</string>
-    <string name="feature_tools_extract_text_pick_hint">Choose a document to read, copy or share its text.</string>
+    <string name="feature_tools_extract_text_pick_hint">Choose a document to read, copy, share or listen to its text.</string>
     <string name="feature_tools_text_loading">Loading the text…</string>
     <!-- Heading above one page\'s text, on screen and in shared text. %1$d is the page number. -->
     <string name="feature_tools_text_page_heading">Page %1$d</string>
     <string name="feature_tools_text_copy">Copy text</string>
     <string name="feature_tools_text_share">Share text</string>
     <string name="feature_tools_text_save">Save as text file</string>
+    <!-- Read aloud -->
+    <string name="feature_tools_read_aloud">Read aloud</string>
+    <string name="feature_tools_read_play">Go on reading</string>
+    <string name="feature_tools_read_pause">Pause</string>
+    <string name="feature_tools_read_previous">Previous sentence</string>
+    <string name="feature_tools_read_next">Next sentence</string>
+    <string name="feature_tools_read_stop">Stop reading</string>
+    <!-- Reading speed; %1$s is a number such as 1.25. -->
+    <string name="feature_tools_read_speed">%1$s×</string>
+    <!-- Read by screen readers; %1$s is the speed, such as "1.25×". -->
+    <string name="feature_tools_read_speed_description">Reading speed %1$s. Tap to change.</string>
+    <string name="feature_tools_read_no_voice">This phone has no English voice that works without a connection. Add one in the phone\'s speech settings, then try again.</string>
+    <string name="feature_tools_read_voice_settings">Open speech settings</string>
     <string name="feature_tools_text_copied">Text copied</string>
     <string name="feature_tools_text_copy_failed">The text could not be copied.</string>
     <string name="feature_tools_text_saved">Text file saved</string>
@@ -212,4 +252,33 @@
     <string name="feature_tools_split_part_title_one">%1$s (page %2$s)</string>
     <!-- Title of a part with several pages; %1$s is the original title, %2$s its pages, e.g. "1–3, 5". -->
     <string name="feature_tools_split_part_title_many">%1$s (pages %2$s)</string>
+
+    <!-- Read QR code -->
+    <string name="feature_tools_code_instruction">Point the camera at a QR code or barcode.</string>
+    <string name="feature_tools_code_permission">Scanova uses the camera to read the code. Nothing is recorded or stored.</string>
+    <string name="feature_tools_code_preview">Camera preview for reading a code</string>
+    <string name="feature_tools_code_type_link">Web link</string>
+    <string name="feature_tools_code_type_wifi">Wi-Fi network</string>
+    <string name="feature_tools_code_type_contact">Contact</string>
+    <string name="feature_tools_code_type_phone">Phone number</string>
+    <string name="feature_tools_code_type_email">Email address</string>
+    <string name="feature_tools_code_type_product">Product number</string>
+    <string name="feature_tools_code_type_text">Text</string>
+    <!-- %1$s is the password of a Wi-Fi network. -->
+    <string name="feature_tools_code_wifi_password">Password: %1$s</string>
+    <string name="feature_tools_code_wifi_open">No password needed</string>
+    <string name="feature_tools_code_open_link">Open link</string>
+    <string name="feature_tools_code_join_wifi">Save network</string>
+    <string name="feature_tools_code_wifi_settings">Open Wi-Fi settings</string>
+    <string name="feature_tools_code_add_contact">Add to contacts</string>
+    <string name="feature_tools_code_call">Call number</string>
+    <string name="feature_tools_code_write_email">Write email</string>
+    <string name="feature_tools_code_search">Search the web</string>
+    <string name="feature_tools_code_copy">Copy</string>
+    <string name="feature_tools_code_copy_password">Copy password</string>
+    <string name="feature_tools_code_share">Share</string>
+    <string name="feature_tools_code_another">Read another code</string>
+    <string name="feature_tools_code_copied">Copied</string>
+    <string name="feature_tools_code_copy_failed">This could not be copied.</string>
+    <string name="feature_tools_code_no_app">No app on this phone can open this.</string>
 </resources>

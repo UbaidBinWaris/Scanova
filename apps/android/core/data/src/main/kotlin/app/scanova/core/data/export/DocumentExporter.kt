@@ -12,11 +12,17 @@ import app.scanova.core.common.coroutines.AppDispatchers
 import app.scanova.core.common.log.ScanovaLog
 import app.scanova.core.common.result.AppError
 import app.scanova.core.common.result.AppResult
+import app.scanova.core.common.util.TimeSource
 import app.scanova.core.data.documents.DocumentEditor
 import app.scanova.core.data.documents.DocumentRepository
 import app.scanova.core.data.documents.EditablePage
+import app.scanova.core.data.pdf.PdfExtras
+import app.scanova.core.data.pdf.PdfWord
+import app.scanova.core.data.pdf.PdfWriter
 import app.scanova.core.data.storage.ExportFiles
 import app.scanova.core.database.dao.DocumentDao
+import app.scanova.core.ml.text.PageReader
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
@@ -44,6 +50,8 @@ class DocumentExporter @Inject internal constructor(
     private val editor: DocumentEditor,
     private val dao: DocumentDao,
     private val exports: ExportFiles,
+    private val reader: PageReader,
+    private val clock: TimeSource,
     private val dispatchers: AppDispatchers,
 ) {
 
@@ -96,7 +104,7 @@ class DocumentExporter @Inject internal constructor(
 
     /**
      * Writes [sources] as [format]. [pageHeading] titles each page's text in a
-     * text file (e.g. "Page 2"). [onProgress] reports finished steps (documents
+     * text file (e.g. "Page 2"). [pdf] shapes PDFs. [onProgress] reports finished steps (documents
      * or pages) out of a total, from a background thread.
      *
      * Cancelling removes everything written so far.
@@ -106,15 +114,23 @@ class DocumentExporter @Inject internal constructor(
         format: ExportFormat,
         quality: ImageQuality,
         pageHeading: (pageNumber: Int) -> String,
+        pdf: PdfOptions = PdfOptions(),
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): AppResult<ExportBundle> = writeBundle(format.mimeType) { directory, names ->
         val total = when (format) {
-            ExportFormat.PDF, ExportFormat.TEXT -> sources.size
+            ExportFormat.PDF -> sources.sumOf { if (isMadeAnew(it, quality, pdf)) it.pageCount else 1 }
+            ExportFormat.TEXT -> sources.size
             ExportFormat.IMAGES, ExportFormat.LONG_IMAGE -> sources.sumOf { it.pageCount }
         }
         val progress = Progress(total, onProgress)
         when (format) {
-            ExportFormat.PDF -> sources.map { writePdf(it, directory, names, progress) }
+            ExportFormat.PDF -> sources.map { source ->
+                if (isMadeAnew(source, quality, pdf)) {
+                    writeNewPdf(source, quality, pdf, directory, names, progress)
+                } else {
+                    writeStoredPdf(source, directory, names, progress)
+                }
+            }
             ExportFormat.IMAGES -> sources.flatMap { writeImages(it, quality, directory, names, progress) }
             ExportFormat.LONG_IMAGE -> sources.flatMap { writeLongImages(it, quality, directory, names, progress) }
             ExportFormat.TEXT -> sources.mapNotNull { writeText(it, pageHeading, directory, names, progress) }
@@ -160,7 +176,42 @@ class DocumentExporter @Inject internal constructor(
         }
     }
 
-    private suspend fun writePdf(source: ExportSource, directory: File, names: ExportNames.Unique, progress: Progress): File {
+    /**
+     * Whether the PDF has to be put together from the pages. A document that only
+     * has its PDF here is left alone unless something visible was asked for: its
+     * pages would have to be drawn, and the server's copy may have its text already.
+     */
+    private fun isMadeAnew(source: ExportSource, quality: ImageQuality, options: PdfOptions): Boolean =
+        options.changesPages || quality != ImageQuality.HIGH || (options.selectableText && source.hasPageImages)
+
+    private suspend fun writeNewPdf(
+        source: ExportSource,
+        quality: ImageQuality,
+        options: PdfOptions,
+        directory: File,
+        names: ExportNames.Unique,
+        progress: Progress,
+    ): File = openPages(source, quality).use { pages ->
+        val file = File(directory, names.next(ExportNames.pdf(source.title)))
+        val extras = PdfExtras(
+            password = options.password.takeIf { it.isNotEmpty() },
+            watermark = WatermarkStamp.of(options.watermark),
+            pageNumbersOf = pages.count.takeIf { options.pageNumbers },
+        )
+        file.outputStream().buffered().use { output ->
+            val writer = PdfWriter(output, clock.now(), source.title, extras)
+            for (index in 0 until pages.count) {
+                val jpeg = ByteArrayOutputStream().also { pages.writeImage(index, it) }.toByteArray()
+                val words = if (options.selectableText) reader.words(jpeg) else emptyList()
+                writer.addJpegPage(jpeg, words.map { PdfWord(it.text, it.left, it.top, it.width, it.height) })
+                progress.step()
+            }
+            writer.finish()
+        }
+        file
+    }
+
+    private suspend fun writeStoredPdf(source: ExportSource, directory: File, names: ExportNames.Unique, progress: Progress): File {
         val file = File(directory, names.next(ExportNames.pdf(source.title)))
         documents.readPdf(source.documentId) { input -> file.outputStream().use { input.copyTo(it) } }.orThrow()
         progress.step()

@@ -10,6 +10,7 @@ import androidx.navigation.toRoute
 import app.scanova.core.data.export.ExportFormat
 import app.scanova.core.data.model.AppTool
 import app.scanova.feature.tools.R
+import app.scanova.feature.tools.code.CodeReaderRoute
 import app.scanova.feature.tools.common.SheetDialogProperties
 import app.scanova.feature.tools.home.ToolsRoute
 import app.scanova.feature.tools.importer.ImportRoute
@@ -25,9 +26,9 @@ import kotlinx.serialization.Serializable
 @Serializable
 data object ToolsDestination
 
-/** One tool's flow (pick photos or files, choose documents to merge, …). */
+/** One tool's flow (pick photos or files, choose documents to merge, …). [files]: content URIs already chosen, for "Import files". */
 @Serializable
-data class ToolFlowDestination(val tool: AppTool)
+data class ToolFlowDestination(val tool: AppTool, val files: List<String> = emptyList())
 
 /** Share one or more documents: as PDF, as separate images, or as one long image. */
 @Serializable
@@ -50,9 +51,17 @@ internal data object ShareAsImagesDestination
  * kept a plain string so release builds need no keep rule for the enum).
  */
 @Serializable
-internal data class ShareWithFormatDestination(val documentIds: List<String>, val format: String)
+internal data class ShareWithFormatDestination(
+    val documentIds: List<String>,
+    val format: String,
+    val startWithPassword: Boolean = false,
+    val startPrinting: Boolean = false,
+)
 
 fun NavController.navigateToTool(tool: AppTool) = navigate(ToolFlowDestination(tool))
+
+/** Imports files shared by another app: like "Import files", without the picker. */
+fun NavController.navigateToImport(files: List<String>) = navigate(ToolFlowDestination(AppTool.IMPORT_FILES, files))
 
 fun NavController.navigateToShare(documentIds: List<String>) = navigate(ShareDestination(documentIds))
 
@@ -66,17 +75,15 @@ fun NavController.navigateToExtractText(documentId: String) = navigate(ExtractTe
  *
  * @param onScan opens the camera ([idCard]: ID card mode).
  * @param onOpenDocument shows a document (e.g. the one a tool just made).
- * @param onEditDocument opens the page editor for a document. No tool needs it at the moment
- *   (pictures go through the scanner's review instead); kept for the app's wiring.
+ * @param onSignDocument opens a document's page editor at the signature and pens.
  * @param onImportPhotos starts the scanner's photo import: picked pictures ([pictureUris], or
  *   the photo picker when empty) are trimmed, straightened and enhanced like camera photos.
  */
-@Suppress("UNUSED_PARAMETER")
 fun NavGraphBuilder.toolsScreens(
     navController: NavController,
     onScan: (idCard: Boolean) -> Unit,
     onOpenDocument: (documentId: String) -> Unit,
-    onEditDocument: (documentId: String) -> Unit,
+    onSignDocument: (documentId: String) -> Unit,
     onImportPhotos: (pictureUris: List<String>) -> Unit = {},
 ) {
     composable<ToolsDestination> {
@@ -121,12 +128,42 @@ fun NavGraphBuilder.toolsScreens(
                 hint = R.string.feature_tools_extract_text_pick_hint,
                 onBack = close,
                 onScan = { onScan(false) },
+                onPicked = { id -> navController.replaceTool(ExtractTextDestination(id)) },
+            )
+            AppTool.SIGN_PDF -> PickDocumentRoute(
+                title = R.string.feature_tools_sign,
+                hint = R.string.feature_tools_sign_pick_hint,
+                onBack = close,
+                onScan = { onScan(false) },
                 onPicked = { id ->
-                    navController.navigate(ExtractTextDestination(id)) {
-                        popUpTo<ToolFlowDestination> { inclusive = true }
-                    }
+                    // The editor on top of the document, so finishing shows the signed page.
+                    thenOpen(id)
+                    onSignDocument(id)
                 },
             )
+            AppTool.PROTECT_PDF -> PickDocumentRoute(
+                title = R.string.feature_tools_protect,
+                hint = R.string.feature_tools_protect_pick_hint,
+                onBack = close,
+                onScan = { onScan(false) },
+                onPicked = { id ->
+                    navController.replaceTool(
+                        ShareWithFormatDestination(listOf(id), ExportFormat.PDF.name, startWithPassword = true),
+                    )
+                },
+            )
+            AppTool.PRINT -> PickDocumentRoute(
+                title = R.string.feature_tools_print,
+                hint = R.string.feature_tools_print_pick_hint,
+                onBack = close,
+                onScan = { onScan(false) },
+                onPicked = { id ->
+                    navController.replaceTool(
+                        ShareWithFormatDestination(listOf(id), ExportFormat.PDF.name, startPrinting = true),
+                    )
+                },
+            )
+            AppTool.READ_CODE -> CodeReaderRoute(onBack = close)
             // Normally sent straight to the camera by the app; handled here too so no route is a dead end.
             AppTool.ID_CARD -> LaunchedEffect(Unit) {
                 close()
@@ -171,6 +208,8 @@ fun NavGraphBuilder.toolsScreens(
         ShareSheetRoute(
             documentIds = route.documentIds,
             initialFormat = ExportFormat.entries.firstOrNull { it.name == route.format },
+            startWithPassword = route.startWithPassword,
+            startPrinting = route.startPrinting,
             onClose = { navController.popIfCurrent(entry) },
         )
     }
@@ -178,6 +217,11 @@ fun NavGraphBuilder.toolsScreens(
     composable<ExtractTextDestination> { entry ->
         ExtractTextRoute(onBack = { navController.popIfCurrent(entry) })
     }
+}
+
+/** Goes on to [route] in place of the tool's document picker, so "back" returns to where the tool was started. */
+private fun NavController.replaceTool(route: Any) = navigate(route) {
+    popUpTo<ToolFlowDestination> { inclusive = true }
 }
 
 /** Pops [entry] only while it is on top, so a late or repeated callback never pops the screen below it. */

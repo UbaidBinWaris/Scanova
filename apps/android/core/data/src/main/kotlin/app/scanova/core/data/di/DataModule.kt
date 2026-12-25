@@ -18,6 +18,8 @@ import app.scanova.core.data.scan.ScanRepository
 import app.scanova.core.data.scan.ScanRepositoryImpl
 import app.scanova.core.data.settings.SettingsRepository
 import app.scanova.core.data.settings.SettingsRepositoryImpl
+import app.scanova.core.data.signature.EncryptedSignatureStore
+import app.scanova.core.data.signature.SignatureStore
 import app.scanova.core.data.storage.DocumentFiles
 import app.scanova.core.data.storage.ExportFiles
 import app.scanova.core.data.storage.LocalDataCleaner
@@ -98,7 +100,13 @@ internal object DataModule {
         exports: ExportFiles,
         dispatchers: AppDispatchers,
         syncRunner: SyncRunner,
-    ): LocalDataCleaner = LocalDataCleaner(context, database, vault, syncScheduler, exports, dispatchers, syncRunner)
+        signatures: SignatureStore,
+    ): LocalDataCleaner = LocalDataCleaner(context, database, vault, syncScheduler, exports, dispatchers, syncRunner, signatures)
+
+    @Provides
+    @Singleton
+    fun provideSignatureStore(values: EncryptedKeyValueStore, dispatchers: AppDispatchers): SignatureStore =
+        EncryptedSignatureStore(values, dispatchers)
 
     @Provides
     @Singleton

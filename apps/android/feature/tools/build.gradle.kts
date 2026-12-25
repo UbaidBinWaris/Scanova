@@ -5,3 +5,8 @@ plugins {
 android {
     namespace = "app.scanova.feature.tools"
 }
+
+dependencies {
+    // The camera of the code reader, shared with pairing.
+    implementation(project(":core:codes"))
+}

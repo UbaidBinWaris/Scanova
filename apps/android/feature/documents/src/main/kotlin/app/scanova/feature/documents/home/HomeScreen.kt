@@ -53,18 +53,19 @@ import app.scanova.feature.documents.common.SearchPill
 import app.scanova.feature.documents.common.hairline
 import app.scanova.feature.documents.common.rememberEntranceWindow
 import app.scanova.feature.documents.common.staggeredEntrance
+import app.scanova.feature.documents.files.LibraryView
 
 /**
- * Where the app starts: the app's name with the backup chip, search, the quick
- * actions, and the newest documents.
+ * Where the app starts: the app's name with the backup chip, search, four ways
+ * to add or sign something, then the user's own things: favourites, folders and
+ * the newest documents.
  */
 @Composable
 internal fun HomeRoute(
     onScan: () -> Unit,
     onTool: (AppTool) -> Unit,
-    onShowAllTools: () -> Unit,
     onOpenDocument: (String) -> Unit,
-    onSeeAll: () -> Unit,
+    onShowFiles: () -> Unit,
     onSignIn: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -105,9 +106,11 @@ internal fun HomeRoute(
                     loadCover = viewModel::cover,
                     onScan = onScan,
                     onTool = onTool,
-                    onShowAllTools = onShowAllTools,
                     onOpenDocument = onOpenDocument,
-                    onSeeAll = onSeeAll,
+                    onOpenLibrary = { view ->
+                        viewModel.onOpenLibrary(view)
+                        onShowFiles()
+                    },
                     onRetryLoad = viewModel::onRetryLoad,
                 )
             } else {
@@ -173,9 +176,8 @@ private fun HomeDashboard(
     loadCover: CoverLoader,
     onScan: () -> Unit,
     onTool: (AppTool) -> Unit,
-    onShowAllTools: () -> Unit,
     onOpenDocument: (String) -> Unit,
-    onSeeAll: () -> Unit,
+    onOpenLibrary: (LibraryView) -> Unit,
     onRetryLoad: () -> Unit,
 ) {
     val entrance = rememberEntranceWindow()
@@ -186,18 +188,37 @@ private fun HomeDashboard(
         verticalArrangement = Arrangement.spacedBy(ItemSpacing),
     ) {
         item(key = "actions", contentType = "actions") {
-            QuickActionsCard(
-                onScan = onScan,
-                onTool = onTool,
-                onShowAllTools = onShowAllTools,
-                modifier = Modifier.staggeredEntrance(0, entrance),
-            )
+            QuickActionsCard(onTool = onTool, modifier = Modifier.staggeredEntrance(0, entrance))
+        }
+        if (state.favorites.isNotEmpty()) {
+            item(key = "favorites", contentType = "favorites") {
+                Column(Modifier.staggeredEntrance(1, entrance), verticalArrangement = Arrangement.spacedBy(ItemSpacing)) {
+                    SectionTitle(
+                        text = stringResource(R.string.feature_documents_view_favorites),
+                        actionLabel = stringResource(R.string.feature_documents_see_all),
+                        onAction = { onOpenLibrary(LibraryView.Favorites) },
+                        modifier = Modifier.padding(top = Spacing.md),
+                    )
+                    FavoritesRow(state.favorites, loadCover, onOpenDocument)
+                }
+            }
+        }
+        if (state.folders.isNotEmpty()) {
+            item(key = "folders", contentType = "folders") {
+                Column(Modifier.staggeredEntrance(2, entrance), verticalArrangement = Arrangement.spacedBy(ItemSpacing)) {
+                    SectionTitle(
+                        text = stringResource(R.string.feature_documents_folders_title),
+                        modifier = Modifier.padding(top = Spacing.md),
+                    )
+                    FoldersRow(state.folders, onOpenFolder = { onOpenLibrary(LibraryView.Folder(it)) })
+                }
+            }
         }
         item(key = "recent_title", contentType = "title") {
             SectionTitle(
                 text = stringResource(R.string.feature_documents_recent_title),
                 actionLabel = stringResource(R.string.feature_documents_see_all).takeIf { state.documentCount > 0 },
-                onAction = onSeeAll,
+                onAction = { onOpenLibrary(LibraryView.All) },
                 modifier = Modifier.padding(top = Spacing.md),
             )
         }

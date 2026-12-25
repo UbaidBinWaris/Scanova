@@ -50,16 +50,18 @@ internal sealed interface ViewerContent {
     data class Failed(val error: AppError) : ViewerContent
 }
 
-internal enum class ViewerDialog { RENAME, TAGS, DELETE }
+internal enum class ViewerDialog { RENAME, TAGS, FOLDER, TRASH }
 
 internal data class ViewerUiState(
     val document: Document? = null,
     val content: ViewerContent = ViewerContent.Loading,
     val dialog: ViewerDialog? = null,
-    /** An edit (rename, tags, delete, backup retry) is in progress. */
+    /** The folders in use, A to Z. */
+    val folders: List<String> = emptyList(),
+    /** An edit (rename, tags, folder, trash, backup retry) is in progress. */
     val isWorking: Boolean = false,
     val actionError: AppError? = null,
-    /** The document is gone (deleted here or elsewhere): the screen closes. */
+    /** The document is gone (trashed or deleted, here or elsewhere): the screen closes. */
     val closed: Boolean = false,
     /** An account is signed in, so the document has a backup state worth showing. */
     val signedIn: Boolean = false,
@@ -110,6 +112,11 @@ internal class ViewerViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .catch { emit(false) }
                 .collect { signedIn -> mutableState.update { it.copy(signedIn = signedIn) } }
+        }
+        viewModelScope.launch {
+            documentRepository.observeFolders()
+                .catch { emit(emptyList()) }
+                .collect { folders -> mutableState.update { it.copy(folders = folders) } }
         }
         viewModelScope.launch {
             // A rename changes neither the pages nor the file, so it never reloads what is on screen.
@@ -183,15 +190,26 @@ internal class ViewerViewModel @Inject constructor(
         val width = maxWidth.coerceIn(MIN_PAGE_WIDTH, MAX_PAGE_WIDTH)
         val key = "$version:$index:$width"
         pageCache.get(key)?.let { return it }
-        val bitmap = try {
+        val bitmap = render(index, pdfWidth = width) { imageWidth, _ -> imageWidth / 2 >= width } ?: return null
+        pageCache.put(key, bitmap)
+        return bitmap
+    }
+
+    /**
+     * One page as a bitmap: its image from this phone, halved until it is no longer
+     * [tooLarge], or else the PDF's page drawn [pdfWidth] pixels wide.
+     */
+    private suspend fun render(index: Int, pdfWidth: Int, tooLarge: (width: Int, height: Int) -> Boolean): Bitmap? =
+        try {
             val page = localPages.getOrNull(index)
-            if (page != null) {
-                val jpeg = (documentRepository.loadPageImage(page.id) as? AppResult.Success)?.value ?: return null
-                withContext(dispatchers.default) { decode(jpeg, width) }
-            } else {
-                val opened = pdf
-                if (opened == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-                withContext(dispatchers.default) { opened.render(index, width) }
+            val opened = pdf
+            when {
+                page != null -> (documentRepository.loadPageImage(page.id) as? AppResult.Success)?.let { jpeg ->
+                    withContext(dispatchers.default) { decode(jpeg.value, tooLarge) }
+                }
+                opened != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                    withContext(dispatchers.default) { opened.render(index, pdfWidth) }
+                else -> null
             }
         } catch (e: CancellationException) {
             throw e
@@ -200,17 +218,22 @@ internal class ViewerViewModel @Inject constructor(
             null
         } catch (e: OutOfMemoryError) {
             null
-        } ?: return null
-        pageCache.put(key, bitmap)
-        return bitmap
-    }
+        }
 
-    private fun decode(jpeg: ByteArray, targetWidth: Int): Bitmap? {
+    /**
+     * One page in as much detail as the phone can comfortably hold, for zooming in.
+     * Not cached: one such page is as large as the whole cache of normal ones.
+     * Null when there is no more detail to be had.
+     */
+    suspend fun pageDetail(index: Int): Bitmap? =
+        render(index, pdfWidth = PDF_DETAIL_WIDTH) { width, height -> width.toLong() * height > MAX_DETAIL_PIXELS }
+
+    private fun decode(jpeg: ByteArray, tooLarge: (width: Int, height: Int) -> Boolean): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, bounds)
         if (bounds.outWidth <= 0) return null
         var sample = 1
-        while (bounds.outWidth / (sample * 2) >= targetWidth) sample *= 2
+        while (tooLarge(bounds.outWidth / sample, bounds.outHeight / sample)) sample *= 2
         return BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
@@ -232,7 +255,14 @@ internal class ViewerViewModel @Inject constructor(
 
     fun onRetryUpload() = edit { documentRepository.retryUpload(documentId) }
 
-    fun onDeleteConfirmed() = edit { documentRepository.delete(documentId) }
+    fun onFolderChosen(folder: String) = edit { documentRepository.setFolder(documentId, folder) }
+
+    fun onToggleFavorite() {
+        val document = mutableState.value.document ?: return
+        edit { documentRepository.setFavorite(documentId, !document.favorite) }
+    }
+
+    fun onMoveToTrash() = edit { documentRepository.moveToTrash(documentId) }
 
     private fun edit(action: suspend () -> AppResult<Unit>) {
         mutableState.update { it.copy(dialog = null, isWorking = true, actionError = null) }
@@ -258,6 +288,10 @@ internal class ViewerViewModel @Inject constructor(
         const val DEFAULT_RATIO = 0.7f
         const val MIN_PAGE_WIDTH = 96
         const val MAX_PAGE_WIDTH = 1600
+
+        /** About 48 MB as a bitmap; a 300 dpi A4 page has 8.7 million pixels. */
+        const val MAX_DETAIL_PIXELS = 12_000_000L
+        const val PDF_DETAIL_WIDTH = 2400
         val PAGE_CACHE_BYTES = max(24, (Runtime.getRuntime().maxMemory() / 8 / 1024 / 1024).toInt()) * 1024 * 1024
     }
 }

@@ -14,8 +14,31 @@ abstract class DocumentDao {
 
     // ── Reads for the UI ────────────────────────────────────────────────
 
-    @Query("SELECT * FROM documents WHERE syncState != 'PENDING_DELETE' ORDER BY capturedAt DESC, id")
+    @Query(
+        """
+        SELECT * FROM documents WHERE syncState != 'PENDING_DELETE' AND trashedAt IS NULL
+        ORDER BY capturedAt DESC, id
+        """,
+    )
     abstract fun observeVisible(): Flow<List<DocumentEntity>>
+
+    /** What is in the trash, most recently trashed first. */
+    @Query(
+        """
+        SELECT * FROM documents WHERE syncState != 'PENDING_DELETE' AND trashedAt IS NOT NULL
+        ORDER BY trashedAt DESC, id
+        """,
+    )
+    abstract fun observeTrash(): Flow<List<DocumentEntity>>
+
+    /** The folder names in use, as they were typed. */
+    @Query(
+        """
+        SELECT DISTINCT folder FROM documents
+        WHERE folder != '' AND syncState != 'PENDING_DELETE' AND trashedAt IS NULL
+        """,
+    )
+    abstract fun observeFolders(): Flow<List<String>>
 
     /**
      * Full-text search. [match] must be an FTS expression built from user
@@ -25,13 +48,13 @@ abstract class DocumentDao {
         """
         SELECT d.* FROM documents AS d
         JOIN documents_fts AS f ON f.docid = d.rowid
-        WHERE documents_fts MATCH :match AND d.syncState != 'PENDING_DELETE'
+        WHERE documents_fts MATCH :match AND d.syncState != 'PENDING_DELETE' AND d.trashedAt IS NULL
         ORDER BY d.capturedAt DESC, d.id
         """,
     )
     abstract fun observeSearch(match: String): Flow<List<DocumentEntity>>
 
-    @Query("SELECT * FROM documents WHERE id = :id AND syncState != 'PENDING_DELETE'")
+    @Query("SELECT * FROM documents WHERE id = :id AND syncState != 'PENDING_DELETE' AND trashedAt IS NULL")
     abstract fun observeById(id: String): Flow<DocumentEntity?>
 
     @Query("SELECT * FROM pages WHERE documentId = :documentId ORDER BY position")
@@ -45,11 +68,14 @@ abstract class DocumentDao {
     @Query("SELECT * FROM pages WHERE documentId = :documentId ORDER BY position")
     abstract suspend fun getPages(documentId: String): List<PageEntity>
 
-    /** Documents with something to send: not yet uploaded, failed earlier, or edited since. */
+    /**
+     * Documents with something to send: not yet uploaded, failed earlier, or edited since.
+     * One that went to the trash before the server ever saw it is not worth uploading.
+     */
     @Query(
         """
         SELECT * FROM documents
-        WHERE syncState IN ('LOCAL_ONLY', 'UPLOADING', 'FAILED')
+        WHERE (syncState IN ('LOCAL_ONLY', 'UPLOADING', 'FAILED') AND (trashedAt IS NULL OR remoteCreated = 1))
            OR (syncState = 'SYNCED' AND metadataDirty = 1)
         ORDER BY createdAt
         """,
@@ -62,11 +88,19 @@ abstract class DocumentDao {
     @Query(
         """
         SELECT COUNT(*) FROM documents
-        WHERE syncState IN ('LOCAL_ONLY', 'UPLOADING', 'FAILED', 'PENDING_DELETE')
+        WHERE (syncState IN ('LOCAL_ONLY', 'UPLOADING', 'FAILED') AND (trashedAt IS NULL OR remoteCreated = 1))
+           OR syncState = 'PENDING_DELETE'
            OR (syncState = 'SYNCED' AND metadataDirty = 1)
         """,
     )
     abstract fun observePendingCount(): Flow<Int>
+
+    /**
+     * Documents only this phone knows that went to the trash before [before]. The server
+     * empties the trash of an account; nobody else does it for these.
+     */
+    @Query("SELECT id FROM documents WHERE trashedAt < :before AND remoteCreated = 0")
+    abstract suspend fun getExpiredLocalTrash(before: Long): List<String>
 
     // ── Writes ──────────────────────────────────────────────────────────
 
@@ -139,11 +173,14 @@ abstract class DocumentDao {
     @Query("SELECT * FROM documents WHERE syncState = 'SYNCED' AND pagesDirty = 1 ORDER BY createdAt")
     abstract suspend fun getPagesToPush(): List<DocumentEntity>
 
-    /** Synced documents whose pages here are missing or out of date, most recently changed first. */
+    /**
+     * Synced documents whose pages here are missing or out of date, most recently changed first.
+     * The trash waits: its pages are only needed once a document comes back.
+     */
     @Query(
         """
         SELECT * FROM documents
-        WHERE syncState = 'SYNCED' AND pagesStale = 1 AND pagesDirty = 0
+        WHERE syncState = 'SYNCED' AND pagesStale = 1 AND pagesDirty = 0 AND trashedAt IS NULL
         ORDER BY updatedAt DESC
         """,
     )
@@ -163,7 +200,7 @@ abstract class DocumentDao {
     @Query(
         """
         SELECT p.* FROM pages AS p JOIN documents AS d ON d.id = p.documentId
-        WHERE d.syncState = 'SYNCED' AND d.pagesDirty = 0 AND d.pagesStale = 0
+        WHERE d.syncState = 'SYNCED' AND d.pagesDirty = 0 AND d.pagesStale = 0 AND d.trashedAt IS NULL
           AND p.originalFile IS NULL AND p.originalUploaded = 1 AND p.originalSha256 IS NOT NULL
         ORDER BY d.updatedAt DESC, p.position
         """,

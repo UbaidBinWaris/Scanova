@@ -2,6 +2,7 @@ package app.scanova.android
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.scanova.android.entry.EntryRequest
 import app.scanova.core.common.log.ScanovaLog
 import app.scanova.core.data.auth.AuthRepository
 import app.scanova.core.data.backup.BackupRepository
@@ -54,6 +55,8 @@ data class RootUiState(
     val openSignInOnStart: Boolean = false,
     /** A `scanova://pair?…` link the app was opened with and has not used yet. */
     val pendingPairingCode: String? = null,
+    /** Asked for from outside (share menu, shortcut, tile) and not started yet: it waits for the welcome screen and the app lock. */
+    val pendingRequest: EntryRequest? = null,
 )
 
 /**
@@ -158,6 +161,15 @@ class RootViewModel @Inject constructor(
 
     fun onPairingLinkConsumed() {
         mutableState.update { it.copy(pendingPairingCode = null) }
+    }
+
+    /** The activity was started or re-used to do something specific. The latest request wins. */
+    fun onEntryRequest(request: EntryRequest) {
+        mutableState.update { it.copy(pendingRequest = request) }
+    }
+
+    fun onEntryRequestStarted() {
+        mutableState.update { it.copy(pendingRequest = null) }
     }
 
     /**

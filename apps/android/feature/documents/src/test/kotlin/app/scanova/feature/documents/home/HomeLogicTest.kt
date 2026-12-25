@@ -60,6 +60,29 @@ class HomeLogicTest {
         assertEquals(2, recentDocuments(documents.take(2)).size)
     }
 
+    @Test
+    fun `favourites are the starred documents, newest first`() {
+        val documents = listOf(
+            document("old", "Old", captured = "2026-01-01T08:00:00Z").copy(favorite = true),
+            document("plain", "Plain"),
+            document("new", "New").copy(favorite = true),
+        )
+        assertEquals(listOf("new", "old"), favoriteDocuments(documents).map { it.id })
+        assertEquals(1, favoriteDocuments(documents, limit = 1).size)
+    }
+
+    @Test
+    fun `folders are listed once, A to Z, with how much is in them`() {
+        val documents = listOf(
+            document("a", "A").copy(folder = "Work"),
+            document("b", "B").copy(folder = "home"),
+            document("c", "C").copy(folder = "Home"),
+            document("d", "D"),
+        )
+        assertEquals(listOf("home" to 2, "work" to 1), folderSummaries(documents).map { it.name.lowercase() to it.documentCount })
+        assertEquals(emptyList<FolderSummary>(), folderSummaries(listOf(document("d", "D"))))
+    }
+
     private fun document(id: String, title: String, captured: String = "2026-11-15T10:00:00Z") = Document(
         id = id,
         title = title,

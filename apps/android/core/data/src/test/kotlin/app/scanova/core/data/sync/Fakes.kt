@@ -27,10 +27,12 @@ internal fun localDocument(
     pagesStale: Boolean = false,
     remotePagesUpdatedAt: String? = null,
     hasSearchablePdf: Boolean = false,
+    folder: String = "",
+    favorite: Boolean = false,
+    trashed: Boolean = false,
 ) = SyncDocument(
     id = id,
-    title = title,
-    tags = tags,
+    metadata = SyncMetadata(title, tags, folder, favorite, trashed),
     pageCount = 2,
     capturedAtIso = "2026-11-10T09:00:00Z",
     ocrText = ocrText,
@@ -58,6 +60,7 @@ internal fun remoteDocument(
     ocrStatus: String = "PENDING",
     contentSha256: String? = "ab".repeat(32),
     pagesUpdatedAt: String? = null,
+    organisation: RemoteOrganisation? = RemoteOrganisation(folder = "", favorite = false, trashedAtIso = null),
 ) = RemoteDocument(
     id = id,
     title = title,
@@ -72,6 +75,7 @@ internal fun remoteDocument(
     createdAtIso = "2026-11-10T09:00:01.000Z",
     updatedAtIso = updatedAt,
     deleted = deleted,
+    organisation = organisation,
     pagesUpdatedAtIso = pagesUpdatedAt,
 )
 
@@ -166,8 +170,6 @@ internal class FakeSyncStore(vararg initial: SyncDocument) : SyncStore, PageStor
             localDocument(
                 id = remote.id,
                 state = SyncState.SYNCED,
-                title = remote.title,
-                tags = remote.tags,
                 remoteCreated = true,
                 fileUploaded = true,
                 pdfFile = null,
@@ -175,7 +177,7 @@ internal class FakeSyncStore(vararg initial: SyncDocument) : SyncStore, PageStor
                 contentSha256 = remote.contentSha256,
                 pagesStale = true,
                 hasSearchablePdf = remote.hasSearchablePdf,
-            )
+            ).let { it.copy(metadata = it.metadata.mergedWith(remote)) }
         } else if (current.state != SyncState.SYNCED) {
             current
         } else {
@@ -187,8 +189,7 @@ internal class FakeSyncStore(vararg initial: SyncDocument) : SyncStore, PageStor
                 remote,
             )
             current.copy(
-                title = if (current.metadataDirty) current.title else remote.title,
-                tags = if (current.metadataDirty) current.tags else remote.tags,
+                metadata = if (current.metadataDirty) current.metadata else current.metadata.mergedWith(remote),
                 contentSha256 = if (change.pdfReplaced) remote.contentSha256 else current.contentSha256,
                 pdfFile = if (change.pdfReplaced) null else current.pdfFile,
                 pagesDirty = change.pagesDirty,
@@ -282,9 +283,16 @@ internal class FakeSyncStore(vararg initial: SyncDocument) : SyncStore, PageStor
         return true
     }
 
+    private fun SyncMetadata.mergedWith(remote: RemoteDocument): SyncMetadata = SyncMetadata(
+        title = remote.title,
+        tags = remote.tags,
+        folder = remote.organisation?.folder ?: folder,
+        favorite = remote.organisation?.favorite ?: favorite,
+        trashed = remote.organisation?.let { it.trashedAtIso != null } ?: trashed,
+    )
+
     private fun SyncDocument.progress() = SyncProgress(
-        title = title,
-        tags = tags,
+        metadata = metadata,
         remoteCreated = remoteCreated,
         fileUploaded = fileUploaded,
         metadataDirty = metadataDirty,
@@ -309,10 +317,10 @@ internal class FakeSyncStore(vararg initial: SyncDocument) : SyncStore, PageStor
 internal class FakeSyncApi : SyncApi {
     val calls = mutableListOf<String>()
     val createdOcrText = mutableMapOf<String, String?>()
-    val patched = mutableMapOf<String, Pair<String, List<String>>>()
+    val patched = mutableMapOf<String, SyncMetadata>()
     val uploadedBytes = mutableMapOf<String, ByteArray>()
 
-    var createResult: (SyncDocument) -> AppResult<RemoteDocument> = { AppResult.Success(remoteDocument(it.id, it.title, it.tags, ready = false)) }
+    var createResult: (SyncDocument) -> AppResult<RemoteDocument> = { AppResult.Success(remoteDocument(it.id, it.metadata.title, it.metadata.tags, ready = false)) }
     var uploadResult: (String) -> AppResult<RemoteDocument> = { AppResult.Success(remoteDocument(it)) }
     var patchResult: (String) -> AppResult<RemoteDocument> = { AppResult.Success(remoteDocument(it)) }
     var deleteResult: (String) -> AppResult<Unit> = { AppResult.Success(Unit) }
@@ -365,10 +373,10 @@ internal class FakeSyncApi : SyncApi {
         return result
     }
 
-    override suspend fun updateMetadata(id: String, title: String, tags: List<String>): AppResult<RemoteDocument> {
+    override suspend fun updateMetadata(id: String, metadata: SyncMetadata): AppResult<RemoteDocument> {
         calls += "patch $id"
         val result = patchResult(id)
-        if (result is AppResult.Success) patched[id] = title to tags
+        if (result is AppResult.Success) patched[id] = metadata
         return result
     }
 

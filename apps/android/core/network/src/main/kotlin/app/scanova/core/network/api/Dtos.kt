@@ -76,6 +76,11 @@ data class DocumentDto(
     val createdAt: String,
     val updatedAt: String,
     val deletedAt: String? = null,
+    /** Null for none, and on servers without folders (then [favorite] is missing too). */
+    val folder: String? = null,
+    /** Null only on servers from before folders, favourites and the trash. */
+    val favorite: Boolean? = null,
+    val trashedAt: String? = null,
     /** Last change to the page list or a page's original; absent on servers without page backup. */
     val pagesUpdatedAt: String? = null,
 )
@@ -181,6 +186,8 @@ data class CreateDocumentRequest(
     val pageCount: Int,
     val capturedAt: String,
     val tags: List<String>? = null,
+    val folder: String? = null,
+    val favorite: Boolean? = null,
     val clientOcrText: String? = null,
 )
 
@@ -188,6 +195,11 @@ data class CreateDocumentRequest(
 data class UpdateDocumentRequest(
     val title: String? = null,
     val tags: List<String>? = null,
+    /** An empty name takes the document out of its folder. */
+    val folder: String? = null,
+    val favorite: Boolean? = null,
+    /** Moves the document to the trash, or back. */
+    val trashed: Boolean? = null,
 )
 
 @Serializable

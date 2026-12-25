@@ -9,11 +9,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import app.scanova.core.data.documents.TRASH_RETENTION_DAYS
 import app.scanova.core.data.model.Document
 import app.scanova.core.data.model.SyncState
 import app.scanova.core.designsystem.component.BadgeTone
 import app.scanova.core.designsystem.component.StatusBadge
 import app.scanova.feature.documents.R
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -90,10 +92,28 @@ internal fun SyncBadge(kind: SyncBadgeKind?, modifier: Modifier = Modifier) {
 internal fun formatDate(instant: Instant): String =
     DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(instant.atZone(ZoneId.systemDefault()))
 
-/** "12 Nov 2026 · 3 pages", the line under a document's title. */
+/** The line under a document's title: "12 Nov 2026 · 3 pages", or in the trash how long it can still come back. */
 @Composable
-internal fun documentDetails(document: Document): String = stringResource(
-    R.string.feature_documents_item_details,
-    formatDate(document.capturedAt),
-    pluralStringResource(R.plurals.feature_documents_page_count, document.pageCount, document.pageCount),
-)
+internal fun documentDetails(document: Document): String {
+    val pages = pluralStringResource(R.plurals.feature_documents_page_count, document.pageCount, document.pageCount)
+    val first = document.trashedAt?.let { trashedAt ->
+        val days = daysLeftInTrash(trashedAt, Instant.now())
+        if (days <= 1) {
+            stringResource(R.string.feature_documents_trash_last_day)
+        } else {
+            pluralStringResource(R.plurals.feature_documents_trash_days_left, days, days)
+        }
+    } ?: formatDate(document.capturedAt)
+    return stringResource(R.string.feature_documents_item_details, first, pages)
+}
+
+/**
+ * Days until a document trashed at [trashedAt] is deleted for good, counting a
+ * day that has begun as a whole one: "30 days left" right after trashing, 1 on
+ * the last day, and 0 once the time is up and the clean-up has yet to run.
+ */
+internal fun daysLeftInTrash(trashedAt: Instant, now: Instant): Int {
+    val left = Duration.between(now, trashedAt.plus(Duration.ofDays(TRASH_RETENTION_DAYS)))
+    val begunDays = left.plusDays(1).minusNanos(1).toDays()
+    return begunDays.coerceIn(0, TRASH_RETENTION_DAYS).toInt()
+}

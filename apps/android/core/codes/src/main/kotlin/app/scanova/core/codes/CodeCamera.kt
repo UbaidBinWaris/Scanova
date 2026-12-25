@@ -1,4 +1,4 @@
-package app.scanova.feature.pairing
+package app.scanova.core.codes
 
 import androidx.annotation.OptIn
 import androidx.camera.core.CameraSelector
@@ -27,13 +27,17 @@ import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
+/** Which codes the camera looks for. */
+enum class CodeKind { QR, ANY }
+
 /**
- * Live camera preview that reports the text of every QR code it sees. Frames
- * are analysed in memory by ML Kit's bundled (offline) model; nothing is saved.
+ * Live camera preview that reports every code it sees, each once. Frames are
+ * analysed in memory by ML Kit's bundled (offline) model; nothing is saved.
  */
 @Composable
-internal fun QrScannerPreview(
-    onCode: (String) -> Unit,
+internal fun CodeCamera(
+    kind: CodeKind,
+    onCode: (ScannedCode) -> Unit,
     onCameraError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -48,11 +52,10 @@ internal fun QrScannerPreview(
         }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, kind) {
         val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
-        val scanner = BarcodeScanning.getClient(
-            BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build(),
-        )
+        val formats = if (kind == CodeKind.QR) Barcode.FORMAT_QR_CODE else Barcode.FORMAT_ALL_FORMATS
+        val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(formats).build())
         val providerFuture = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
         var disposed = false
@@ -69,7 +72,7 @@ internal fun QrScannerPreview(
                     val analysis = ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
-                    analysis.setAnalyzer(analysisExecutor, QrAnalyzer(scanner) { currentOnCode(it) })
+                    analysis.setAnalyzer(analysisExecutor, CodeAnalyzer(scanner) { currentOnCode(it) })
                     cameraProvider.unbindAll()
                     cameraProvider.bindToLifecycle(
                         lifecycleOwner,
@@ -79,7 +82,7 @@ internal fun QrScannerPreview(
                     )
                 } catch (e: Exception) {
                     // Camera start-up fails in many device-specific ways (in use, disabled by policy).
-                    ScanovaLog.warn(TAG, "qr_camera_start_failed", e)
+                    ScanovaLog.warn(TAG, "code_camera_start_failed", e)
                     currentOnError()
                 }
             },
@@ -97,9 +100,9 @@ internal fun QrScannerPreview(
     AndroidView(factory = { previewView }, modifier = modifier)
 }
 
-private class QrAnalyzer(
+private class CodeAnalyzer(
     private val scanner: BarcodeScanner,
-    private val onCode: (String) -> Unit,
+    private val onCode: (ScannedCode) -> Unit,
 ) : ImageAnalysis.Analyzer {
 
     private var lastReported: String? = null
@@ -114,11 +117,11 @@ private class QrAnalyzer(
         val input = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
         scanner.process(input)
             .addOnSuccessListener { barcodes ->
-                val text = barcodes.firstNotNullOfOrNull { it.rawValue }
+                val code = barcodes.firstNotNullOfOrNull { it.toScannedCode() }
                 // Report each distinct code once, not thirty times a second.
-                if (text != null && text != lastReported) {
-                    lastReported = text
-                    onCode(text)
+                if (code != null && code.raw != lastReported) {
+                    lastReported = code.raw
+                    onCode(code)
                 }
             }
             // The frame must be released whatever happens, or the camera stalls.
@@ -126,4 +129,39 @@ private class QrAnalyzer(
     }
 }
 
-private const val TAG = "QrScanner"
+/** Null when the code holds bytes that are not text. */
+private fun Barcode.toScannedCode(): ScannedCode? {
+    val raw = rawValue?.takeIf { it.isNotBlank() } ?: return null
+    return when (valueType) {
+        Barcode.TYPE_URL -> linkOrText(raw, url?.url ?: raw)
+        Barcode.TYPE_WIFI -> wifi?.let { network ->
+            ScannedCode.Wifi(
+                raw = raw,
+                network = network.ssid.orEmpty(),
+                password = network.password.orEmpty(),
+                security = when (network.encryptionType) {
+                    Barcode.WiFi.TYPE_OPEN -> WifiSecurity.OPEN
+                    Barcode.WiFi.TYPE_WEP -> WifiSecurity.WEP
+                    else -> WifiSecurity.WPA
+                },
+            )
+        }
+        Barcode.TYPE_CONTACT_INFO -> contactInfo?.let { contact ->
+            ScannedCode.Contact(
+                raw = raw,
+                name = contact.name?.formattedName.orEmpty(),
+                organization = contact.organization.orEmpty(),
+                phones = contact.phones.mapNotNull { it.number },
+                emails = contact.emails.mapNotNull { it.address },
+            )
+        }
+        Barcode.TYPE_PHONE -> phone?.number?.let { ScannedCode.Phone(raw, it) }
+        Barcode.TYPE_EMAIL -> email?.address?.let { address ->
+            ScannedCode.Email(raw, address, email?.subject.orEmpty(), email?.body.orEmpty())
+        }
+        Barcode.TYPE_PRODUCT, Barcode.TYPE_ISBN -> ScannedCode.Product(raw)
+        else -> null
+    } ?: ScannedCode.Text(raw)
+}
+
+private const val TAG = "CodeCamera"

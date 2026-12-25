@@ -9,7 +9,7 @@ import { scanovaApi, type ScanovaApi } from '@/server/api/scanova';
 import { clientIpFrom } from '@/server/client-ip';
 import { getWebConfig } from '@/server/config';
 import { getLogger } from '@/server/logger';
-import { SECURITY_HEADERS } from '@/server/security-headers';
+import { NO_CONTENT_POLICY, SECURITY_HEADERS } from '@/server/security-headers';
 import {
   clearedCookieAttributes,
   sessionCookieAttributes,
@@ -58,10 +58,7 @@ function secure(response: NextResponse, csp: string | null): NextResponse {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     response.headers.set(name, value);
   }
-  response.headers.set(
-    'content-security-policy',
-    csp ?? "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-  );
+  response.headers.set('content-security-policy', csp ?? NO_CONTENT_POLICY);
   return response;
 }
 
@@ -182,6 +179,10 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 export const config = {
-  // Static build assets and pdf.js's files need no session, nonce or routing.
-  matcher: ['/((?!_next/static/|favicon\\.svg|app/pdfjs/|healthz).*)'],
+  // Static build assets and pdf.js's files need no session, nonce or routing. Uploads do
+  // (their route checks all of it itself), but Next.js keeps a copy of every body that
+  // passes here in memory and cuts it off at 10 MB.
+  matcher: [
+    '/((?!_next/static/|favicon\\.svg|app/pdfjs/|healthz|app/api/uploads/[0-9a-fA-F-]{36}$).*)',
+  ],
 };

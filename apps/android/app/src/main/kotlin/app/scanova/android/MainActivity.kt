@@ -16,6 +16,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import app.scanova.android.entry.EntryIntents
 import app.scanova.core.data.serverai.ServerAiRepository
 import app.scanova.core.data.settings.ThemeMode
 import app.scanova.core.designsystem.theme.ScanovaTheme
@@ -46,8 +47,8 @@ class MainActivity : FragmentActivity() {
         // someone who blocks them is never exposed during start-up.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
-        // Only on a fresh start: a recreated activity must not replay the link.
-        if (savedInstanceState == null) handlePairingLink(intent)
+        // Only on a fresh start: a recreated activity must not replay the link or the request.
+        if (savedInstanceState == null) handleIntent(intent)
         setContent {
             val blockScreenshots by themeViewModel.blockScreenshots.collectAsStateWithLifecycle()
             LaunchedEffect(blockScreenshots) {
@@ -82,6 +83,11 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        EntryIntents.request(this, intent)?.let(rootViewModel::onEntryRequest)
         handlePairingLink(intent)
     }
 

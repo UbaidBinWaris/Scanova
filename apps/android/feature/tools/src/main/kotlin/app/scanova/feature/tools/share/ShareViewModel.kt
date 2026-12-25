@@ -18,6 +18,7 @@ import app.scanova.core.data.export.ExportFormat
 import app.scanova.core.data.export.ExportSource
 import app.scanova.core.data.export.ExportSummary
 import app.scanova.core.data.export.ImageQuality
+import app.scanova.core.data.export.PdfOptions
 import app.scanova.feature.tools.R
 import app.scanova.feature.tools.common.WorkProgress
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -42,13 +43,14 @@ internal sealed interface ShareContent {
 }
 
 /** What the files are being prepared for. */
-internal enum class ShareAction { SHARE, SAVE }
+internal enum class ShareAction { SHARE, SAVE, PRINT }
 
 internal data class ShareUiState(
     val content: ShareContent = ShareContent.Loading,
     val sources: List<ExportSource> = emptyList(),
     val format: ExportFormat = ExportFormat.PDF,
     val quality: ImageQuality = ImageQuality.HIGH,
+    val pdf: PdfOptions = PdfOptions(),
     val summary: ExportSummary? = null,
     /** Files are being written for this action. */
     val working: ShareAction? = null,
@@ -58,6 +60,8 @@ internal data class ShareUiState(
     val readyToShare: ExportBundle? = null,
     /** Files are ready: the screen asks where to save them once. */
     val readyToSave: SaveTarget? = null,
+    /** A PDF is ready: the screen opens the system's print screen for it once. */
+    val readyToPrint: ExportBundle? = null,
     /** How many files were just saved to the device. */
     val savedCount: Int? = null,
     /** The share is over: the sheet closes. */
@@ -65,17 +69,29 @@ internal data class ShareUiState(
 ) {
     val pageCount: Int get() = sources.sumOf { it.pageCount }
 
+    /** Every page can be drawn here, so PDFs can be made smaller, numbered, protected and so on. */
+    val canChangePages: Boolean get() = sources.isNotEmpty() && sources.all { it.canExportImages }
+
+    /** The quality choice does something for the chosen format. */
+    val usesQuality: Boolean get() = format != ExportFormat.TEXT && canChangePages
+
+    /** Printing is one job for one document. */
+    val canPrint: Boolean get() = sources.size == 1
+
+    /** The files of this export will need a password to open. */
+    val isProtected: Boolean get() = format == ExportFormat.PDF && pdf.password.isNotEmpty()
+
     fun isAvailable(format: ExportFormat): Boolean = when (format) {
         ExportFormat.PDF -> sources.isNotEmpty()
         ExportFormat.TEXT -> sources.any { !it.text.isEmpty }
-        ExportFormat.IMAGES, ExportFormat.LONG_IMAGE -> sources.isNotEmpty() && sources.all { it.canExportImages }
+        ExportFormat.IMAGES, ExportFormat.LONG_IMAGE -> canChangePages
     }
 }
 
 /**
  * The share and save sheet: choose a format (PDF, JPEG per page, one long
- * JPEG, text) and quality, then hand temporary, unencrypted copies to another
- * app or save them where the user picks (one file: the system's "save as";
+ * JPEG, text), quality and what a PDF gets ([PdfOptions]), then print, hand
+ * temporary, unencrypted copies to another app or save them where the user picks (one file: the system's "save as";
  * several: a folder). The copies are deleted as soon as the share returns,
  * the save is written, or the sheet goes away; [DocumentExporter] keeps them
  * in the cache directory that is also swept at every app start.
@@ -141,6 +157,10 @@ internal class ShareViewModel @Inject constructor(
         if (current.working != null) current else current.withChoice(current.format, quality)
     }
 
+    fun onPdfOptions(options: PdfOptions) = mutableState.update { current ->
+        if (current.working != null || !current.canChangePages) current else current.copy(pdf = options, error = null, savedCount = null)
+    }
+
     private fun ShareUiState.withChoice(format: ExportFormat, quality: ImageQuality) = copy(
         format = format,
         quality = quality,
@@ -153,16 +173,22 @@ internal class ShareViewModel @Inject constructor(
 
     fun onSave() = prepare(ShareAction.SAVE)
 
+    /** Prints the document as a PDF, whatever format is chosen for sharing. */
+    fun onPrint() = prepare(ShareAction.PRINT)
+
     private fun prepare(action: ShareAction) {
         val current = state.value
         if (current.working != null || current.content != ShareContent.Ready) return
         discardPending()
         mutableState.update { it.copy(working = action, progress = WorkProgress(), error = null, savedCount = null) }
+        val printing = action == ShareAction.PRINT
         work = viewModelScope.launch {
             val result = exporter.export(
                 sources = current.sources,
-                format = current.format,
-                quality = current.quality,
+                format = if (printing) ExportFormat.PDF else current.format,
+                quality = if (printing) ImageQuality.HIGH else current.quality,
+                // Nobody types a password at a printer, and paper has no text to select.
+                pdf = if (printing) current.pdf.copy(password = "", selectableText = false) else current.pdf,
                 pageHeading = { context.getString(R.string.feature_tools_text_page_heading, it) },
                 onProgress = { done, total -> mutableState.update { it.copy(progress = WorkProgress(done, total)) } },
             )
@@ -173,6 +199,7 @@ internal class ShareViewModel @Inject constructor(
                     pending = bundle
                     when (action) {
                         ShareAction.SHARE -> mutableState.update { it.copy(working = null, readyToShare = bundle) }
+                        ShareAction.PRINT -> mutableState.update { it.copy(working = null, readyToPrint = bundle) }
                         ShareAction.SAVE -> {
                             val target = SaveTarget.of(bundle.files.map { it.name }, bundle.mimeType, current.sources.map { it.title })
                             pendingTarget = target
@@ -213,6 +240,18 @@ internal class ShareViewModel @Inject constructor(
     fun onShareFailed() {
         discardPending()
         mutableState.update { it.copy(error = AppError.Unexpected("share_unavailable")) }
+    }
+
+    // ── Print ───────────────────────────────────────────────────────────
+
+    fun onPrintLaunched() = mutableState.update { it.copy(readyToPrint = null) }
+
+    /** The print screen has read the file and closed: the copy goes, and so does this sheet. */
+    fun onPrintFinished() = onShareFinished()
+
+    fun onPrintFailed() {
+        discardPending()
+        mutableState.update { it.copy(error = AppError.Unexpected("print_unavailable")) }
     }
 
     // ── Save to device ──────────────────────────────────────────────────

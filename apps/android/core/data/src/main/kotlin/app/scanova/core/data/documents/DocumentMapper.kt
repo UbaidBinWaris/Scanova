@@ -32,6 +32,9 @@ internal fun DocumentEntity.toDomain(): Document = Document(
     hasUnsyncedChanges = metadataDirty,
     syncError = if (syncState == LocalSyncState.FAILED) SyncErrorCodec.decode(lastErrorCode) else null,
     storedOnDevice = pdfFile != null,
+    folder = folder,
+    favorite = favorite,
+    trashedAt = trashedAt?.let(Instant::ofEpochMilli),
 )
 
 internal fun PageEntity.toDomain(): DocumentPage = DocumentPage(

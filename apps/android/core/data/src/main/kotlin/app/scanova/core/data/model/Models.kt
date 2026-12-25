@@ -30,12 +30,17 @@ data class Document(
     val capturedAt: Instant,
     val updatedAt: Instant,
     val syncState: SyncState,
-    /** Title or tags were changed here and the change has not reached the server yet. */
+    /** Title, tags, folder, favourite or trash were changed here and the change has not reached the server yet. */
     val hasUnsyncedChanges: Boolean,
     /** Why the last upload failed, when [syncState] is [SyncState.FAILED]. */
     val syncError: AppError?,
     /** The PDF is stored (encrypted) on this phone and can be opened without a connection. */
     val storedOnDevice: Boolean,
+    /** The folder the document is filed in; empty for none. */
+    val folder: String = "",
+    val favorite: Boolean = false,
+    /** When the document was moved to the trash; null while it is in the library. */
+    val trashedAt: Instant? = null,
 )
 
 data class DocumentPage(

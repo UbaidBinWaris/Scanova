@@ -36,7 +36,8 @@ export class JobRunner {
       { concurrency: this.config.ocr.concurrency },
     );
     await this.register(JOB_NAMES.trashPurge, async () => {
-      await this.purge.purgeTrash();
+      await this.purge.expireTrash();
+      await this.purge.purgeDeleted();
       await this.purge.housekeeping();
     });
     await this.register(JOB_NAMES.userPurge, async (payload) => {

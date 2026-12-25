@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Sell
@@ -59,20 +60,28 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,15 +94,30 @@ import app.scanova.core.designsystem.theme.ScanovaThemeInfo
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.core.designsystem.theme.pressScale
 import app.scanova.feature.documents.R
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 // ── Pages ───────────────────────────────────────────────────────────────
 
-/** One page at a time, as a sheet of paper on the desk; swipe for the next. "2 / 5" under it. */
+/**
+ * One page at a time, as a sheet of paper on the desk; swipe for the next.
+ * "2 / 5" under it. Pinch or double tap to zoom, tap for [onTogglePageOnly].
+ *
+ * @param pageOnly the page has the whole screen: nothing but the page is shown.
+ */
 @Composable
-internal fun PagePager(pages: ViewerContent.Pages, pagerState: PagerState, loadPage: PageLoader) {
+internal fun PagePager(
+    pages: ViewerContent.Pages,
+    pagerState: PagerState,
+    loadPage: PageLoader,
+    loadPageDetail: suspend (index: Int) -> Bitmap?,
+    pageOnly: Boolean,
+    onTogglePageOnly: () -> Unit,
+) {
     val count = pages.aspectRatios.size
-    Box(modifier = Modifier.fillMaxSize()) {
+    // The widest a page can get before zooming, so going full screen never loads the page again.
+    val widthPx = LocalWindowInfo.current.containerSize.width
+    Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
@@ -101,25 +125,44 @@ internal fun PagePager(pages: ViewerContent.Pages, pagerState: PagerState, loadP
             pageSpacing = Spacing.lg,
             key = { index -> "${pages.version}:$index" },
         ) { index ->
+            val zoom = remember(pages.version) { PageZoom() }
+            // A page that was swiped away is back at its normal size when it returns.
+            val onScreen = pagerState.settledPage == index
+            LaunchedEffect(onScreen, pageOnly) { zoom.reset() }
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = Spacing.lg, bottom = if (count > 1) IndicatorClearance else Spacing.lg),
+                    .padding(top = Spacing.lg, bottom = if (count > 1) IndicatorClearance else Spacing.lg)
+                    .pageZoomGestures(zoom, onTap = onTogglePageOnly),
                 contentAlignment = Alignment.Center,
             ) {
                 val ratio = pages.aspectRatios.getOrElse(index) { 1f }.coerceIn(MIN_RATIO, MAX_RATIO)
                 val fitsWidth = ratio >= maxWidth / maxHeight
                 val pageWidth = if (fitsWidth) maxWidth else maxHeight * ratio
-                val widthPx = with(LocalDensity.current) { pageWidth.roundToPx() }
+                with(LocalDensity.current) {
+                    zoom.viewport = Size(maxWidth.toPx(), maxHeight.toPx())
+                    zoom.page = Size(pageWidth.toPx(), pageWidth.toPx() / ratio)
+                }
                 PageSheet(
                     index = index,
                     count = count,
                     version = pages.version,
                     widthPx = widthPx,
                     loadPage = loadPage,
+                    loadPageDetail = loadPageDetail,
+                    zoom = zoom,
+                    pageOnly = pageOnly,
+                    onTogglePageOnly = onTogglePageOnly,
                     modifier = Modifier
                         .width(pageWidth)
-                        .aspectRatio(ratio),
+                        .aspectRatio(ratio)
+                        .graphicsLayer {
+                            val transform = zoom.transform
+                            scaleX = transform.scale
+                            scaleY = transform.scale
+                            translationX = transform.offset.x
+                            translationY = transform.offset.y
+                        },
                 )
             }
         }
@@ -136,12 +179,30 @@ internal fun PagePager(pages: ViewerContent.Pages, pagerState: PagerState, loadP
 }
 
 @Composable
-private fun PageSheet(index: Int, count: Int, version: Int, widthPx: Int, loadPage: PageLoader, modifier: Modifier = Modifier) {
+private fun PageSheet(
+    index: Int,
+    count: Int,
+    version: Int,
+    widthPx: Int,
+    loadPage: PageLoader,
+    loadPageDetail: suspend (index: Int) -> Bitmap?,
+    zoom: PageZoom,
+    pageOnly: Boolean,
+    onTogglePageOnly: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val description = stringResource(R.string.feature_documents_viewer_page_description, index + 1, count)
+    val toggleLabel = stringResource(if (pageOnly) R.string.feature_documents_page_only_leave else R.string.feature_documents_page_only)
+    val zoomLabel = stringResource(if (zoom.isZoomed) R.string.feature_documents_zoom_out else R.string.feature_documents_zoom_in)
+    val scope = rememberCoroutineScope()
     // null = still loading; a failed page is reported as text.
     val page by produceState<Result<Bitmap>?>(initialValue = null, index, widthPx, version) {
         val bitmap = loadPage(index, widthPx)
         value = if (bitmap != null) Result.success(bitmap) else Result.failure(IllegalStateException())
+    }
+    // Small print needs more pixels than the screen has: loaded while zoomed in, let go afterwards.
+    val detail by produceState<Bitmap?>(initialValue = null, index, version, zoom) {
+        snapshotFlow { zoom.isZoomed }.collectLatest { zoomed -> value = if (zoomed) loadPageDetail(index) else null }
     }
     val shape = MaterialTheme.shapes.extraSmall
     Crossfade(
@@ -150,14 +211,27 @@ private fun PageSheet(index: Int, count: Int, version: Int, widthPx: Int, loadPa
         modifier = modifier
             .shadow(PaperElevation, shape)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+            // The gestures, for people who do not see the page or cannot pinch.
+            .semantics {
+                onClick(toggleLabel) {
+                    onTogglePageOnly()
+                    true
+                }
+                customActions = listOf(
+                    CustomAccessibilityAction(zoomLabel) {
+                        zoom.toggle(Offset.Zero, scope)
+                        true
+                    },
+                )
+            },
         label = "page",
     ) { result ->
         val bitmap = result?.getOrNull()
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             when {
                 bitmap != null -> Image(
-                    bitmap = bitmap.asImageBitmap(),
+                    bitmap = (detail ?: bitmap).asImageBitmap(),
                     contentDescription = description,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
@@ -296,9 +370,10 @@ internal fun ViewerActionBar(
     onExtractText: () -> Unit,
     onRename: () -> Unit,
     onEditTags: () -> Unit,
+    onMoveToFolder: () -> Unit,
     onSaveToDevice: () -> Unit,
     onRetryUpload: () -> Unit,
-    onDelete: () -> Unit,
+    onMoveToTrash: () -> Unit,
 ) {
     Surface(color = raisedCardColor()) {
         Column {
@@ -338,9 +413,10 @@ internal fun ViewerActionBar(
                     canRetryUpload = canRetryUpload,
                     onRename = onRename,
                     onEditTags = onEditTags,
+                    onMoveToFolder = onMoveToFolder,
                     onSaveToDevice = onSaveToDevice,
                     onRetryUpload = onRetryUpload,
-                    onDelete = onDelete,
+                    onMoveToTrash = onMoveToTrash,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -354,9 +430,10 @@ private fun MoreAction(
     canRetryUpload: Boolean,
     onRename: () -> Unit,
     onEditTags: () -> Unit,
+    onMoveToFolder: () -> Unit,
     onSaveToDevice: () -> Unit,
     onRetryUpload: () -> Unit,
-    onDelete: () -> Unit,
+    onMoveToTrash: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -390,9 +467,10 @@ private fun MoreAction(
             if (canRetryUpload) item(R.string.feature_documents_retry_upload, Icons.Rounded.CloudUpload, action = onRetryUpload)
             item(R.string.feature_documents_rename, Icons.Rounded.DriveFileRenameOutline, action = onRename)
             item(R.string.feature_documents_edit_tags, Icons.Rounded.Sell, action = onEditTags)
+            item(R.string.feature_documents_move_to_folder, Icons.Rounded.Folder, action = onMoveToFolder)
             item(R.string.feature_documents_save_to_device, Icons.Rounded.SaveAlt, action = onSaveToDevice)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            item(R.string.feature_documents_delete, Icons.Rounded.Delete, destructive = true, action = onDelete)
+            item(R.string.feature_documents_move_to_trash, Icons.Rounded.Delete, destructive = true, action = onMoveToTrash)
         }
     }
 }

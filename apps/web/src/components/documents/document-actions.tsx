@@ -16,20 +16,47 @@ import { Button, buttonClasses } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Alert } from '@/components/ui/feedback';
 import { Field, fieldAria, Input } from '@/components/ui/field';
-import { DownloadIcon, PencilIcon, TagIcon, TrashIcon, XIcon } from '@/components/ui/icons';
+import {
+  DownloadIcon,
+  FolderIcon,
+  PencilIcon,
+  TagIcon,
+  TrashIcon,
+  XIcon,
+} from '@/components/ui/icons';
 import { useToast } from '@/components/ui/toast';
 import { normaliseTags } from '@/lib/validation';
-import { deleteDocument, renameDocument, setDocumentTags } from '@/server/actions/documents';
+import { renameDocument, setDocumentTags, setDocumentTrashed } from '@/server/actions/documents';
+import { FavoriteButton } from './favorite-button';
+import { MoveDialog } from './move-dialog';
+import { DeleteForeverButton, RestoreButton } from './trash-actions';
+import { useDocumentUpdate } from './use-document-update';
 
-type Open = 'rename' | 'tags' | 'delete' | null;
+type Open = 'rename' | 'tags' | 'move' | null;
 
 export function DocumentActions({ document }: { document: Document }): ReactNode {
   const [open, setOpen] = useState<Open>(null);
+  const router = useRouter();
+  const { pending, run } = useDocumentUpdate();
   const close = (): void => {
     setOpen(null);
   };
+  if (document.trashedAt !== null) {
+    return (
+      <div className="flex flex-wrap gap-2">
+        <RestoreButton document={document} />
+        <DeleteForeverButton
+          document={document}
+          onDeleted={() => {
+            router.replace('/app?view=trash');
+          }}
+        />
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap gap-2">
+      <FavoriteButton document={document} />
       <a
         className={buttonClasses('primary')}
         href={`/app/documents/${document.id}/file?download=1`}
@@ -55,14 +82,30 @@ export function DocumentActions({ document }: { document: Document }): ReactNode
         <TagIcon width={18} height={18} />
         Tags
       </Button>
-      <Button variant="danger" onClick={() => setOpen('delete')}>
+      <Button variant="secondary" onClick={() => setOpen('move')}>
+        <FolderIcon width={18} height={18} />
+        Move
+      </Button>
+      <Button
+        variant="danger"
+        pending={pending}
+        onClick={() => {
+          // No question asked: the trash is the way back.
+          run(() => setDocumentTrashed({ id: document.id, trashed: true }), {
+            done: 'Moved to the trash',
+            onDone: () => {
+              router.replace('/app');
+            },
+          });
+        }}
+      >
         <TrashIcon width={18} height={18} />
-        Delete
+        Move to trash
       </Button>
       {/* Mounted only while open, so each opening starts from the current document. */}
       {open === 'rename' ? <RenameDialog document={document} open onClose={close} /> : null}
       {open === 'tags' ? <TagsDialog document={document} open onClose={close} /> : null}
-      {open === 'delete' ? <DeleteDialog document={document} open onClose={close} /> : null}
+      {open === 'move' ? <MoveDialog document={document} onClose={close} /> : null}
     </div>
   );
 }
@@ -242,62 +285,6 @@ function TagsDialog({
           </Button>
         </div>
       </div>
-    </Dialog>
-  );
-}
-
-function DeleteDialog({
-  document,
-  open,
-  onClose,
-}: {
-  document: Document;
-  open: boolean;
-  onClose: () => void;
-}): ReactNode {
-  const router = useRouter();
-  const queryClient = useQueryClient();
-  const { notify } = useToast();
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const confirm = (): void => {
-    startTransition(async () => {
-      const result = await deleteDocument(document.id);
-      if (!result.ok) {
-        setError(result.message);
-        return;
-      }
-      await queryClient.invalidateQueries({ queryKey: ['documents'] });
-      notify('Document deleted');
-      router.replace('/app');
-    });
-  };
-  return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title="Delete this document?"
-      description={
-        <>
-          <span dir="auto" className="font-medium text-foreground">
-            “{document.title}”
-          </span>{' '}
-          is removed from your account and from every phone that syncs with it. The server deletes
-          it for good after its trash period; it cannot be restored from the web.
-        </>
-      }
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Keep it
-          </Button>
-          <Button variant="destructive" pending={pending} onClick={confirm}>
-            Delete document
-          </Button>
-        </>
-      }
-    >
-      {error !== null ? <Alert>{error}</Alert> : null}
     </Dialog>
   );
 }

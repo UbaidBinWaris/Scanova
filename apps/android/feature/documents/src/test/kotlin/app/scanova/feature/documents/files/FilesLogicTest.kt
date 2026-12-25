@@ -2,6 +2,7 @@ package app.scanova.feature.documents.files
 
 import app.scanova.core.data.model.Document
 import app.scanova.core.data.model.SyncState
+import app.scanova.feature.documents.common.daysLeftInTrash
 import java.time.Instant
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -79,6 +80,36 @@ class FilesLogicTest {
         assertFalse(deletionReachesBackup(listOf(localOnly), signedIn = true))
         assertTrue(deletionReachesBackup(listOf(localOnly, synced), signedIn = true))
         assertFalse(deletionReachesBackup(listOf(synced), signedIn = false))
+    }
+
+    @Test
+    fun `each part of the library shows its own documents`() {
+        val filed = receipt.copy(folder = "Taxes", favorite = true)
+        val documents = listOf(filed, contract.copy(folder = "taxes"), letter)
+        assertEquals(listOf("a", "b", "c"), ids(documentsIn(LibraryView.All, documents)))
+        assertEquals(listOf("a"), ids(documentsIn(LibraryView.Favorites, documents)))
+        assertEquals(listOf("a", "b"), ids(documentsIn(LibraryView.Folder("Taxes"), documents)))
+    }
+
+    @Test
+    fun `the open part of the library survives being saved, whatever a folder is called`() {
+        listOf(LibraryView.All, LibraryView.Favorites, LibraryView.Trash, LibraryView.Folder("trash"), LibraryView.Folder("a:b"))
+            .forEach { view -> assertEquals(view, LibraryView.restore(view.save())) }
+        assertEquals(LibraryView.All, LibraryView.restore(null))
+    }
+
+    @Test
+    fun `the trash counts down to the day a document is deleted`() {
+        val trashed = Instant.parse("2026-12-01T10:00:00Z")
+        assertEquals(30, daysLeftInTrash(trashed, trashed))
+        // A day that has begun counts: the dialog has just promised 30.
+        assertEquals(30, daysLeftInTrash(trashed, trashed.plusSeconds(60)))
+        assertEquals(29, daysLeftInTrash(trashed, Instant.parse("2026-12-02T10:00:00Z")))
+        assertEquals(1, daysLeftInTrash(trashed, Instant.parse("2026-12-31T09:00:00Z")))
+        assertEquals(0, daysLeftInTrash(trashed, Instant.parse("2026-12-31T10:00:00Z")))
+        // Overdue (the phone was off), or a clock that was wrong: never a nonsense number.
+        assertEquals(0, daysLeftInTrash(trashed, Instant.parse("2027-02-01T10:00:00Z")))
+        assertEquals(30, daysLeftInTrash(trashed, Instant.parse("2026-11-01T10:00:00Z")))
     }
 
     private fun ids(documents: List<Document>) = documents.map { it.id }

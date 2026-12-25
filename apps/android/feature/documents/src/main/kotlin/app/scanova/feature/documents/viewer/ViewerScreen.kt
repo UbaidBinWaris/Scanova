@@ -2,6 +2,8 @@ package app.scanova.feature.documents.viewer
 
 import android.graphics.Bitmap
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,9 +26,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -34,6 +40,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,9 +59,13 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.scanova.core.common.result.AppError
+import app.scanova.core.data.documents.TRASH_RETENTION_DAYS
 import app.scanova.core.data.model.Document
 import app.scanova.core.data.model.SyncState
 import app.scanova.core.designsystem.R as DesignR
@@ -68,12 +79,15 @@ import app.scanova.core.designsystem.component.ScanovaTopBar
 import app.scanova.core.designsystem.component.SecondaryButton
 import app.scanova.core.designsystem.component.message
 import app.scanova.core.designsystem.component.raisedCardColor
+import app.scanova.core.designsystem.theme.Accent
+import app.scanova.core.designsystem.theme.ScanovaThemeInfo
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.feature.documents.R
+import app.scanova.feature.documents.common.FolderBadge
+import app.scanova.feature.documents.common.FolderDialog
 import app.scanova.feature.documents.common.ReadableWidth
 import app.scanova.feature.documents.common.SyncBadge
 import app.scanova.feature.documents.common.SyncBadgeKind
-import app.scanova.feature.documents.common.deletionBodyRes
 import app.scanova.feature.documents.common.formatDate
 import app.scanova.feature.documents.common.hairline
 import app.scanova.feature.documents.common.syncBadgeKind
@@ -109,10 +123,28 @@ internal fun ViewerRoute(
     val document = state.document
     val onSaveToDevice = { document?.let { onSaveDocument(it.id) } }
 
+    // Reading: a tap on the page gives it the whole screen, another tap or Back brings the rest back.
+    var pageOnlyWanted by rememberSaveable { mutableStateOf(false) }
+    val pageOnly = pageOnlyWanted && pages != null
+    BackHandler(enabled = pageOnly) { pageOnlyWanted = false }
+    if (pageOnly) HideSystemBars()
+
     Scaffold(
-        topBar = { ScanovaTopBar(title = document?.title.orEmpty(), onBack = onBack) },
+        topBar = {
+            if (!pageOnly) {
+                ScanovaTopBar(
+                    title = document?.title.orEmpty(),
+                    onBack = onBack,
+                    actions = {
+                        if (document != null) {
+                            FavoriteToggle(document.favorite, enabled = !state.isWorking, onToggle = viewModel::onToggleFavorite)
+                        }
+                    },
+                )
+            }
+        },
         bottomBar = {
-            if (document != null) {
+            if (document != null && !pageOnly) {
                 ViewerActionBar(
                     enabled = !state.isWorking,
                     canRetryUpload = document.syncState == SyncState.FAILED,
@@ -127,9 +159,10 @@ internal fun ViewerRoute(
                     onExtractText = { onExtractText(document.id) },
                     onRename = { viewModel.onShowDialog(ViewerDialog.RENAME) },
                     onEditTags = { viewModel.onShowDialog(ViewerDialog.TAGS) },
+                    onMoveToFolder = { viewModel.onShowDialog(ViewerDialog.FOLDER) },
                     onSaveToDevice = { onSaveToDevice() },
                     onRetryUpload = viewModel::onRetryUpload,
-                    onDelete = { viewModel.onShowDialog(ViewerDialog.DELETE) },
+                    onMoveToTrash = { viewModel.onShowDialog(ViewerDialog.TRASH) },
                 )
             }
         },
@@ -140,8 +173,8 @@ internal fun ViewerRoute(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            WorkingIndicator(state.isWorking)
-            if (document != null) {
+            if (!pageOnly) WorkingIndicator(state.isWorking)
+            if (document != null && !pageOnly) {
                 DocumentInfo(
                     document = document,
                     signedIn = state.signedIn,
@@ -174,10 +207,13 @@ internal fun ViewerRoute(
                             pages = content,
                             pagerState = pagerState,
                             loadPage = viewModel::pageBitmap,
+                            loadPageDetail = viewModel::pageDetail,
+                            pageOnly = pageOnly,
+                            onTogglePageOnly = { pageOnlyWanted = !pageOnlyWanted },
                         )
                     }
                 }
-                if (pages != null && pages.aspectRatios.size > 1) {
+                if (pages != null && pages.aspectRatios.size > 1 && !pageOnly) {
                     ThumbnailStrip(pages = pages, pagerState = pagerState, loadPage = viewModel::pageBitmap)
                 }
             }
@@ -185,12 +221,36 @@ internal fun ViewerRoute(
     }
 
     if (document != null) {
-        ViewerDialogs(state.dialog, document, state.signedIn, viewModel)
+        ViewerDialogs(state.dialog, document, state.folders, viewModel)
     }
 }
 
 /** Loads a page or thumbnail at a pixel width; the screen passes [ViewerViewModel.pageBitmap]. */
 internal typealias PageLoader = suspend (index: Int, widthPx: Int) -> Bitmap?
+
+/** Hides the clock and the navigation buttons while it is on screen; a swipe from the edge shows them for a moment. */
+@Composable
+private fun HideSystemBars() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+}
+
+@Composable
+private fun FavoriteToggle(favorite: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+    IconToggleButton(checked = favorite, onCheckedChange = { onToggle() }, enabled = enabled) {
+        Icon(
+            imageVector = if (favorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+            // The button itself says whether it is on.
+            contentDescription = stringResource(R.string.feature_documents_favorite),
+            tint = if (favorite) Accent.AMBER.content(ScanovaThemeInfo.isDark) else LocalContentColor.current,
+        )
+    }
+}
 
 /** A thin bar while an export or edit runs. Its space is kept, so nothing jumps. */
 @Composable
@@ -240,11 +300,12 @@ private fun DocumentInfo(
             // A refused backup gets its own notice below.
             SyncBadge(syncBadgeKind(document, signedIn, showBackedUp = true).takeIf { it != SyncBadgeKind.Failed })
         }
-        if (document.tags.isNotEmpty()) {
+        if (document.tags.isNotEmpty() || document.folder.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
+                if (document.folder.isNotEmpty()) FolderBadge(document.folder)
                 document.tags.forEach { tag -> TagPill(tag) }
             }
         }
@@ -360,7 +421,7 @@ private fun PreviewUnsupported(enabled: Boolean, onShare: () -> Unit, onSaveToDe
 }
 
 @Composable
-private fun ViewerDialogs(dialog: ViewerDialog?, document: Document, signedIn: Boolean, viewModel: ViewerViewModel) {
+private fun ViewerDialogs(dialog: ViewerDialog?, document: Document, folders: List<String>, viewModel: ViewerViewModel) {
     val cancel = stringResource(DesignR.string.core_designsystem_action_cancel)
     val save = stringResource(DesignR.string.core_designsystem_action_save)
     when (dialog) {
@@ -402,23 +463,25 @@ private fun ViewerDialogs(dialog: ViewerDialog?, document: Document, signedIn: B
                 dismissButton = { QuietButton(text = cancel, onClick = viewModel::onDismissDialog) },
             )
         }
-        ViewerDialog.DELETE -> {
-            // Only a document that reached the account has a copy there to remove later.
-            val inBackup = signedIn && document.syncState != SyncState.LOCAL_ONLY
-            AlertDialog(
-                onDismissRequest = viewModel::onDismissDialog,
-                title = { Text(stringResource(R.string.feature_documents_delete_title)) },
-                text = { Text(pluralStringResource(deletionBodyRes(inBackup), 1)) },
-                confirmButton = {
-                    QuietButton(
-                        text = stringResource(R.string.feature_documents_delete_confirm),
-                        onClick = viewModel::onDeleteConfirmed,
-                        destructive = true,
-                    )
-                },
-                dismissButton = { QuietButton(text = cancel, onClick = viewModel::onDismissDialog) },
-            )
-        }
+        ViewerDialog.FOLDER -> FolderDialog(
+            folders = folders,
+            current = document.folder,
+            onChoose = viewModel::onFolderChosen,
+            onDismiss = viewModel::onDismissDialog,
+        )
+        ViewerDialog.TRASH -> AlertDialog(
+            onDismissRequest = viewModel::onDismissDialog,
+            title = { Text(stringResource(R.string.feature_documents_trash_title)) },
+            text = { Text(stringResource(R.string.feature_documents_trash_body, TRASH_RETENTION_DAYS)) },
+            confirmButton = {
+                QuietButton(
+                    text = stringResource(R.string.feature_documents_move_to_trash),
+                    onClick = viewModel::onMoveToTrash,
+                    destructive = true,
+                )
+            },
+            dismissButton = { QuietButton(text = cancel, onClick = viewModel::onDismissDialog) },
+        )
     }
 }
 

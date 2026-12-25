@@ -66,9 +66,9 @@ internal class RoomSyncStore(
                 remote = remote,
             )
             if (change.pdfReplaced) outdatedPdf = entity.pdfFile
-            entity.copy(
-                title = if (entity.metadataDirty) entity.title else remote.title,
-                tags = if (entity.metadataDirty) entity.tags else encodeTags(remote.tags),
+            // An edit made here that is still to be sent wins over what the server has.
+            val merged = if (entity.metadataDirty) entity else entity.withMetadataOf(remote, now)
+            merged.copy(
                 // Page changes not sent yet (a server without page backup) know the real count.
                 pageCount = if (change.pagesDirty) entity.pageCount else remote.pageCount,
                 sizeBytes = remote.sizeBytes ?: entity.sizeBytes,
@@ -109,7 +109,17 @@ internal class RoomSyncStore(
                 lastErrorCode = null,
                 syncAttempts = 0,
                 pagesStale = true,
-            ),
+            ).withMetadataOf(remote, now),
+        )
+    }
+
+    private fun DocumentEntity.withMetadataOf(remote: RemoteDocument, now: Long): DocumentEntity {
+        val named = copy(title = remote.title, tags = encodeTags(remote.tags))
+        val organisation = remote.organisation ?: return named
+        return named.copy(
+            folder = organisation.folder,
+            favorite = organisation.favorite,
+            trashedAt = organisation.trashedAtIso?.let { parseInstantOrNull(it)?.toEpochMilli() ?: now },
         )
     }
 
@@ -204,8 +214,7 @@ internal class RoomSyncStore(
 
     private fun DocumentEntity.toSync(): SyncDocument = SyncDocument(
         id = id,
-        title = title,
-        tags = decodeTags(tags),
+        metadata = metadata(),
         pageCount = pageCount,
         capturedAtIso = Instant.ofEpochMilli(capturedAt).toString(),
         ocrText = ocrText,
@@ -223,9 +232,16 @@ internal class RoomSyncStore(
         hasSearchablePdf = hasSearchablePdf,
     )
 
-    private fun DocumentEntity.progress(): SyncProgress = SyncProgress(
+    private fun DocumentEntity.metadata(): SyncMetadata = SyncMetadata(
         title = title,
         tags = decodeTags(tags),
+        folder = folder,
+        favorite = favorite,
+        trashed = trashedAt != null,
+    )
+
+    private fun DocumentEntity.progress(): SyncProgress = SyncProgress(
+        metadata = metadata(),
         remoteCreated = remoteCreated,
         fileUploaded = fileUploaded,
         metadataDirty = metadataDirty,
@@ -235,7 +251,7 @@ internal class RoomSyncStore(
         hasSearchablePdf = hasSearchablePdf,
     )
 
-    /** Title and tags are read-only for the sync engine; only bookkeeping is written back. */
+    /** [SyncProgress.metadata] is read-only for the sync engine; only bookkeeping is written back. */
     private fun DocumentEntity.withProgress(progress: SyncProgress): DocumentEntity = copy(
         remoteCreated = progress.remoteCreated,
         fileUploaded = progress.fileUploaded,

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press on the app icon. Most useful first: launchers may show only the first few. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_scan"
+        android:shortcutId="scan"
+        android:shortcutLongLabel="@string/shortcut_scan"
+        android:shortcutShortLabel="@string/shortcut_scan">
+        <intent
+            android:action="app.scanova.android.action.SCAN"
+            android:targetClass="app.scanova.android.entry.EntryActivity"
+            android:targetPackage="app.scanova.android" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_id_card"
+        android:shortcutId="id_card"
+        android:shortcutLongLabel="@string/shortcut_id_card"
+        android:shortcutShortLabel="@string/shortcut_id_card">
+        <intent
+            android:action="app.scanova.android.action.SCAN_ID_CARD"
+            android:targetClass="app.scanova.android.entry.EntryActivity"
+            android:targetPackage="app.scanova.android" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_import"
+        android:shortcutId="import_files"
+        android:shortcutLongLabel="@string/shortcut_import_files"
+        android:shortcutShortLabel="@string/shortcut_import_files">
+        <intent
+            android:action="app.scanova.android.action.CHOOSE_FILES"
+            android:targetClass="app.scanova.android.entry.EntryActivity"
+            android:targetPackage="app.scanova.android" />
+    </shortcut>
+</shortcuts>

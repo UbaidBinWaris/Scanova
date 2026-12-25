@@ -4,7 +4,7 @@ import java.io.File
 
 /** How documents leave the app when they are shared or saved. */
 enum class ExportFormat(val mimeType: String) {
-    /** One PDF per document, exactly as stored. */
+    /** One PDF per document, with what [PdfOptions] ask for. */
     PDF("application/pdf"),
 
     /** Every page as its own JPEG. */
@@ -17,11 +17,11 @@ enum class ExportFormat(val mimeType: String) {
     TEXT("text/plain"),
 }
 
-/** Size and quality of exported images. */
+/** Size and quality of exported images, and of the pages in an exported PDF. */
 enum class ImageQuality(
     /** JPEG quality of images that are encoded for the export. */
     val jpegQuality: Int,
-    /** Longest edge of a page shared as its own image; null shares the stored page image as it is. */
+    /** Longest edge of a page as its own image or in a PDF; null uses the stored page image as it is. */
     val pageLongEdge: Int?,
     /** Width of a long image (the pages are scaled to it). */
     val longImageWidth: Int,
@@ -30,6 +30,9 @@ enum class ImageQuality(
 ) {
     HIGH(jpegQuality = 90, pageLongEdge = null, longImageWidth = 1600, renderDpi = 200),
     MEDIUM(jpegQuality = 72, pageLongEdge = 1600, longImageWidth = 1080, renderDpi = 150),
+
+    /** For e-mail limits and slow connections: still readable, no longer crisp. */
+    SMALL(jpegQuality = 50, pageLongEdge = 1200, longImageWidth = 800, renderDpi = 110),
 }
 
 data class PixelSize(val width: Int, val height: Int) {

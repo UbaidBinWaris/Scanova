@@ -13,3 +13,7 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   // Private pages: never indexed, on either host.
   'x-robots-tag': 'noindex, nofollow',
 };
+
+/** The Content-Security-Policy of an answer that is not a page. */
+export const NO_CONTENT_POLICY =
+  "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

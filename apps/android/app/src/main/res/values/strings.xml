@@ -42,4 +42,12 @@
     <string name="tab_me">Me</string>
     <!-- The round camera button in the middle of the bottom bar (read by screen readers). -->
     <string name="scan_document">Scan a document</string>
+    <!-- Long-press on the app icon. At most 25 letters, or launchers cut them off. -->
+    <string name="shortcut_scan">Scan document</string>
+    <string name="shortcut_id_card">Scan ID card</string>
+    <string name="shortcut_import_files">Import files</string>
+    <!-- Another app shared something it does not let Scanova read. -->
+    <string name="shared_files_unreadable">Scanova can’t read this file. Save it to the phone first, then use “Import files”.</string>
+    <!-- The tile in the phone's quick settings. -->
+    <string name="tile_scan">Scan document</string>
 </resources>

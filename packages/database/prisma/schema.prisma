@@ -168,11 +168,18 @@ model Document {
   titleEnc   Bytes          @map("title_enc")
   /// Encrypted JSON array of strings.
   tagsEnc    Bytes          @map("tags_enc")
+  /// Encrypted folder name; null when the document is in no folder.
+  folderEnc  Bytes?         @map("folder_enc")
+  /// Marked by its owner to find it quickly. A plain flag: it says nothing about the content.
+  favorite   Boolean        @default(false)
   pageCount  Int            @map("page_count")
   status     DocumentStatus @default(PENDING_UPLOAD)
   ocrStatus  OcrStatus      @default(NONE) @map("ocr_status")
   capturedAt DateTime       @map("captured_at")
-  /// Soft delete. Purged for good after the trash retention.
+  /// Put in the trash by its owner: still complete, and can be restored. After the trash
+  /// retention the purge job turns it into a deletion ([deletedAt]).
+  trashedAt  DateTime?      @map("trashed_at")
+  /// Deleted for good. The row stays for the retention so that other devices learn of it, then it is purged.
   deletedAt  DateTime?      @map("deleted_at")
   /// Last change to the page list (order, sizes, recipes) or to a page's original.
   /// Null while the document has never had a page list (older phones, older servers).
@@ -189,6 +196,7 @@ model Document {
   @@index([userId, updatedAt, publicId])
   @@index([userId, deletedAt])
   @@index([deletedAt])
+  @@index([trashedAt])
   @@map("documents")
 }
 

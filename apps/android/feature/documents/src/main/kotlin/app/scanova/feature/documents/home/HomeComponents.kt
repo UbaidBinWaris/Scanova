@@ -4,24 +4,27 @@ import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.CallMerge
-import androidx.compose.material.icons.automirrored.rounded.TextSnippet
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.ContentCut
-import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Error
-import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AssistChip
@@ -37,23 +40,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import app.scanova.core.data.model.AppTool
+import app.scanova.core.data.model.Document
 import app.scanova.core.designsystem.component.QuickActionTile
 import app.scanova.core.designsystem.component.QuietButton
 import app.scanova.core.designsystem.component.raisedCardColor
 import app.scanova.core.designsystem.theme.Accent
 import app.scanova.core.designsystem.theme.IconSizes
+import app.scanova.core.designsystem.theme.Motion
 import app.scanova.core.designsystem.theme.ScanovaThemeInfo
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.core.designsystem.theme.StatusColors
 import app.scanova.feature.documents.R
 import app.scanova.feature.documents.common.BackupSummary
+import app.scanova.feature.documents.common.CoverLoader
+import app.scanova.feature.documents.common.DocumentCover
+import app.scanova.feature.documents.common.DocumentSurface
+import app.scanova.feature.documents.common.ItemSelection
 import app.scanova.feature.documents.common.ScanovaGlyph
 import app.scanova.feature.documents.common.hairline
 import kotlinx.coroutines.delay
@@ -192,75 +204,164 @@ private fun backedUpText(summary: BackupSummary.UpToDate): String {
 
 // ── Quick actions ───────────────────────────────────────────────────────
 
-/** A shortcut on Home: starts [tool], or scans when there is none, or opens the Tools tab ([allTools]). */
+/** A shortcut on Home. */
 private data class QuickAction(
     val label: Int,
     val icon: ImageVector,
     val accent: Accent,
-    val tool: AppTool?,
-    val allTools: Boolean = false,
+    val tool: AppTool,
 )
 
 /**
- * Scan first, then the tools people use most, then the way to every tool.
- * Coloured by kind, as on the Tools tab: capture (emerald), import (teal),
- * text (amber), documents (slate); the icons tell tools of a kind apart.
+ * Four ways to start, in one row, so the user's own documents begin on the
+ * first screen. Scanning is the button in the bottom bar, every other tool is
+ * on the Tools tab. Coloured by kind, as there.
  */
 private val QuickActions = listOf(
-    QuickAction(R.string.feature_documents_action_scan, Icons.Rounded.DocumentScanner, Accent.EMERALD, tool = null),
     QuickAction(R.string.feature_documents_action_import_images, Icons.Rounded.PhotoLibrary, Accent.TEAL, AppTool.IMPORT_IMAGES),
     QuickAction(R.string.feature_documents_action_import_files, Icons.Rounded.UploadFile, Accent.TEAL, AppTool.IMPORT_FILES),
     QuickAction(R.string.feature_documents_action_id_card, Icons.Rounded.Badge, Accent.EMERALD, AppTool.ID_CARD),
-    QuickAction(
-        R.string.feature_documents_action_extract_text,
-        Icons.AutoMirrored.Rounded.TextSnippet,
-        Accent.AMBER,
-        AppTool.EXTRACT_TEXT,
-    ),
-    QuickAction(R.string.feature_documents_action_merge_pdf, Icons.AutoMirrored.Rounded.CallMerge, Accent.SLATE, AppTool.MERGE_PDF),
-    QuickAction(R.string.feature_documents_action_split_pdf, Icons.Rounded.ContentCut, Accent.SLATE, AppTool.SPLIT_PDF),
-    QuickAction(R.string.feature_documents_action_all_tools, Icons.Rounded.GridView, Accent.SLATE, tool = null, allTools = true),
+    QuickAction(R.string.feature_documents_action_sign_pdf, Icons.Rounded.Draw, Accent.SLATE, AppTool.SIGN_PDF),
 )
 
-/** Eight shortcuts, four to a row, on one card. */
 @Composable
-internal fun QuickActionsCard(
-    onScan: () -> Unit,
-    onTool: (AppTool) -> Unit,
-    onShowAllTools: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+internal fun QuickActionsCard(onTool: (AppTool) -> Unit, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = raisedCardColor(),
         border = hairline(),
     ) {
-        Column(
+        Row(
             modifier = Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            verticalAlignment = Alignment.Top,
         ) {
-            QuickActions.chunked(TILES_PER_ROW).forEach { row ->
-                Row(verticalAlignment = Alignment.Top) {
-                    row.forEach { action ->
-                        QuickActionTile(
-                            label = stringResource(action.label),
-                            icon = action.icon,
-                            accent = action.accent,
-                            onClick = {
-                                when {
-                                    action.allTools -> onShowAllTools()
-                                    action.tool != null -> onTool(action.tool)
-                                    else -> onScan()
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
+            QuickActions.forEach { action ->
+                QuickActionTile(
+                    label = stringResource(action.label),
+                    icon = action.icon,
+                    accent = action.accent,
+                    onClick = { onTool(action.tool) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+// ── Favourites and folders ──────────────────────────────────────────────
+
+/** The favourites as covers, side by side. The row runs to the edges of the screen, past the list's margins. */
+@Composable
+internal fun FavoritesRow(
+    documents: List<Document>,
+    loadCover: CoverLoader,
+    onOpenDocument: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier.pastMargins(Spacing.lg),
+        contentPadding = PaddingValues(horizontal = Spacing.lg),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        items(documents, key = { it.id }) { document ->
+            DocumentSurface(
+                selection = ItemSelection.NONE,
+                onClick = { onOpenDocument(document.id) },
+                onLongClick = null,
+                modifier = Modifier
+                    .animateItem(fadeInSpec = Motion.enter(), placementSpec = Motion.enter(), fadeOutSpec = Motion.exit())
+                    .width(FavoriteWidth),
+            ) {
+                Column {
+                    DocumentCover(
+                        document = document,
+                        loadCover = loadCover,
+                        placeholderIconSize = Spacing.xl,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(FAVORITE_COVER_RATIO),
+                    )
+                    Text(
+                        text = document.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The folders as cards, side by side: name and number of documents. */
+@Composable
+internal fun FoldersRow(folders: List<FolderSummary>, onOpenFolder: (String) -> Unit, modifier: Modifier = Modifier) {
+    val dark = ScanovaThemeInfo.isDark
+    LazyRow(
+        modifier = modifier.pastMargins(Spacing.lg),
+        contentPadding = PaddingValues(horizontal = Spacing.lg),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        items(folders, key = { it.name }) { folder ->
+            DocumentSurface(
+                selection = ItemSelection.NONE,
+                onClick = { onOpenFolder(folder.name) },
+                onLongClick = null,
+                modifier = Modifier
+                    .animateItem(fadeInSpec = Motion.enter(), placementSpec = Motion.enter(), fadeOutSpec = Motion.exit())
+                    .widthIn(min = FolderMinWidth, max = FolderMaxWidth),
+            ) {
+                Row(
+                    modifier = Modifier.padding(Spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                ) {
+                    Surface(
+                        modifier = Modifier.size(FolderIconBox),
+                        shape = MaterialTheme.shapes.medium,
+                        color = Accent.AMBER.container(dark),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Folder,
+                                contentDescription = null,
+                                tint = Accent.AMBER.content(dark),
+                                modifier = Modifier.size(IconSizes.small),
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = folder.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.feature_documents_files_count,
+                                folder.documentCount,
+                                folder.documentCount,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
         }
     }
+}
+
+/** Lets a sideways-scrolling row inside a list with [margin] on both sides use the full width. */
+private fun Modifier.pastMargins(margin: Dp): Modifier = layout { measurable, constraints ->
+    val extra = margin.roundToPx()
+    val placeable = measurable.measure(constraints.offset(horizontal = extra * 2))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
 }
 
 /** A section title with an optional action at its end ("Recent documents · See all"). */
@@ -292,6 +393,10 @@ internal fun SectionTitle(
     }
 }
 
-private const val TILES_PER_ROW = 4
+private const val FAVORITE_COVER_RATIO = 4f / 5f
+private val FavoriteWidth = 120.dp
+private val FolderMinWidth = 152.dp
+private val FolderMaxWidth = 232.dp
+private val FolderIconBox = 40.dp
 private val MarkSize = 36.dp
 private val PillHeight = 32.dp

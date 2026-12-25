@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Description
@@ -26,6 +28,8 @@ import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.PhotoFilter
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -85,6 +89,16 @@ internal fun EditorRoute(onDone: () -> Unit, viewModel: EditorViewModel = hiltVi
                 enabled = !state.loading && state.pages.isNotEmpty(),
                 onBack = viewModel::onCancel,
                 onDone = if (cropping) viewModel::onCropApply else viewModel::onDone,
+                history = {
+                    if (state.tab == EditorTab.MARKUP && !cropping && !state.saving) {
+                        IconButton(onClick = viewModel::onUndo, enabled = state.canUndo) {
+                            Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = stringResource(R.string.feature_scan_markup_undo))
+                        }
+                        IconButton(onClick = viewModel::onRedo, enabled = state.canRedo) {
+                            Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = stringResource(R.string.feature_scan_markup_redo))
+                        }
+                    }
+                },
             )
         },
         bottomBar = {
@@ -141,6 +155,21 @@ internal fun EditorRoute(onDone: () -> Unit, viewModel: EditorViewModel = hiltVi
         )
     }
 
+    if (state.signing) {
+        SignaturePadDialog(
+            keepInitially = true,
+            onUse = viewModel::onSignatureDrawn,
+            onDismiss = viewModel::onSignaturePadDismissed,
+        )
+    }
+    if (state.writing) {
+        WriteTextDialog(
+            initial = (state.placing?.content as? PlacedContent.Written)?.text.orEmpty(),
+            onText = viewModel::onTextWritten,
+            onDismiss = viewModel::onWriteDismissed,
+        )
+    }
+
     state.confirmingDeleteId?.let { pageId ->
         val number = state.pages.indexOfFirst { it.id == pageId } + 1
         AlertDialog(
@@ -170,6 +199,7 @@ private fun EditorTopBar(
     enabled: Boolean,
     onBack: () -> Unit,
     onDone: () -> Unit,
+    history: @Composable () -> Unit,
 ) {
     val progress by animateFloatAsState(saveProgress, Motion.quick(), label = "saveProgress")
     Column {
@@ -177,6 +207,7 @@ private fun EditorTopBar(
             title = title,
             onBack = if (saving) null else onBack,
             actions = {
+                history()
                 PrimaryButton(
                     text = stringResource(
                         when {
@@ -219,11 +250,26 @@ private fun EditorContent(state: EditorUiState, viewModel: EditorViewModel, modi
             onPageSelected = viewModel::onPageSelected,
             onPreviewNeeded = viewModel::onPreviewNeeded,
             onStroke = viewModel::onStroke,
+            onBlackout = viewModel::onBlackout,
+            onPlacingMoved = viewModel::onPlacingMoved,
+            onPlacingScaled = viewModel::onPlacingScaled,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(top = Spacing.sm),
         )
+        val placing = state.placing
+        if (placing != null) {
+            // In the place of the strip and the tools: first this, then the rest.
+            PlacingBar(
+                placing = placing,
+                onColor = viewModel::onPlacingColor,
+                onChange = if (placing.content is PlacedContent.Signed) viewModel::onSignaturePadOpened else viewModel::onWrite,
+                onCancel = viewModel::onPlacingCancelled,
+                onPlace = viewModel::onPlace,
+            )
+            return@Column
+        }
         PageThumbStrip(
             pages = state.pages.map { StripPage(it.id, it.thumbnail, it.id in state.rendering) },
             selectedIndex = state.selectedIndex,
@@ -256,15 +302,13 @@ private fun EditorContent(state: EditorUiState, viewModel: EditorViewModel, modi
                     tool = state.markupTool,
                     colorIndex = state.markupColor,
                     widthIndex = state.markupWidth,
-                    canUndo = state.canUndo,
-                    canRedo = state.canRedo,
                     canClear = selected.edit.markup.isNotEmpty(),
                     enabled = editable,
                     onTool = viewModel::onMarkupToolSelected,
                     onColor = viewModel::onMarkupColorSelected,
                     onWidth = viewModel::onMarkupWidthSelected,
-                    onUndo = viewModel::onUndo,
-                    onRedo = viewModel::onRedo,
+                    onSign = viewModel::onSign,
+                    onWrite = viewModel::onWrite,
                     onClear = viewModel::onClearMarkup,
                 )
                 EditorTab.PAGE -> EditorPageTools(
@@ -281,6 +325,7 @@ private fun EditorContent(state: EditorUiState, viewModel: EditorViewModel, modi
                     canFlatten = selected.canFlatten && PageFlattener.canRun,
                     flattened = selected.edit.flatten?.isValid == true,
                     flattening = selected.id in state.flatteningPageIds,
+                    outlineLocked = selected.outlineLocked,
                     onFlatten = viewModel::onFlattenToggled,
                 )
             }

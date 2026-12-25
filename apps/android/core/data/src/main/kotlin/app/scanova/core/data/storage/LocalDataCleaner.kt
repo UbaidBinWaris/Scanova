@@ -3,6 +3,7 @@ package app.scanova.core.data.storage
 import android.content.Context
 import app.scanova.core.common.coroutines.AppDispatchers
 import app.scanova.core.common.log.ScanovaLog
+import app.scanova.core.data.signature.SignatureStore
 import app.scanova.core.data.sync.SyncRunner
 import app.scanova.core.data.sync.SyncScheduler
 import app.scanova.core.database.ScanovaDatabase
@@ -18,10 +19,11 @@ class LocalDataCleaner internal constructor(
     private val exports: ExportFiles,
     private val dispatchers: AppDispatchers,
     private val syncRunner: SyncRunner,
+    private val signatures: SignatureStore,
 ) {
     /**
      * Removes everything that belongs to the signed-in account: documents,
-     * pages, files and sync bookkeeping. The pairing and the app settings stay.
+     * pages, files, the saved signature and sync bookkeeping. The pairing and the app settings stay.
      * Runs under the sync lock, so a sync that was mid-way cannot put any of the
      * account's titles, tags or pull cursor back after the wipe.
      */
@@ -34,6 +36,7 @@ class LocalDataCleaner internal constructor(
                 vault.deleteAllFiles()
                 exports.deleteAll()
             }
+            signatures.forget()
         }
     }
 

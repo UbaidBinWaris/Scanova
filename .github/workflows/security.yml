@@ -77,7 +77,7 @@ jobs:
         run: tools/security/install-tools.sh "$RUNNER_TEMP/tools" osv-scanner | tail -n 1 >> "$GITHUB_PATH"
 
       - name: OSV (pnpm lockfile, Python requirements)
-        run: osv-scanner scan source --recursive .
+        run: osv-scanner scan source --config osv-scanner.toml --recursive .
 
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

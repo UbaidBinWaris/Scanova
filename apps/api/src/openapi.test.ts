@@ -150,6 +150,7 @@ describe('OpenAPI document', () => {
       'cursor',
       'limit',
       'q',
+      'trashed',
       'updatedSince',
     ]);
     expect(document.paths['/internal/admin/v1/users']!.get!.security).toEqual([

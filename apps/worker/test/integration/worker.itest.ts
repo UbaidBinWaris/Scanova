@@ -180,7 +180,7 @@ interface SeededDocument {
 
 async function seedDocument(
   user: SeededUser,
-  options: { title?: string; clientText?: string; deletedAt?: Date } = {},
+  options: { title?: string; clientText?: string; deletedAt?: Date; trashedAt?: Date } = {},
 ): Promise<SeededDocument> {
   const id = randomUUID();
   const title = options.title ?? 'Scanned letter';
@@ -192,7 +192,7 @@ async function seedDocument(
     const streamKey = deriveObjectKey(key, objectId);
     await objects.put({ objectKey, objectId, streamKey }, Readable.from([file]));
     return {
-      ...sealDocumentMetadata(key, id, { title, tags: [] }),
+      ...sealDocumentMetadata(key, id, { title, tags: [], folder: null }),
       textEnc:
         options.clientText === undefined ? null : sealDocumentText(key, id, options.clientText),
     };
@@ -211,6 +211,7 @@ async function seedDocument(
       status: 'READY',
       ocrStatus: 'PENDING',
       deletedAt: options.deletedAt ?? null,
+      trashedAt: options.trashedAt ?? null,
       files: {
         create: {
           publicId: objectId,
@@ -449,7 +450,32 @@ describe('OCR job', () => {
 });
 
 describe('permanent deletion', () => {
-  it('purges the trash after the retention: key first, then objects, then rows', async () => {
+  it('turns an expired trash entry into a deletion that other devices can sync', async () => {
+    const user = await seedUser();
+    const expired = await seedDocument(user, { trashedAt: new Date(Date.now() - 31 * DAY_MS) });
+    const recent = await seedDocument(user, { trashedAt: new Date(Date.now() - 29 * DAY_MS) });
+    const live = await seedDocument(user);
+    const find = async (id: string): Promise<{ deletedAt: Date | null; updatedAt: Date }> =>
+      database.document.findUniqueOrThrow({
+        where: { publicId: id },
+        select: { deletedAt: true, updatedAt: true },
+      });
+    const before = await find(expired.id);
+
+    expect(await worker.get(PurgeService).expireTrash()).toBeGreaterThanOrEqual(1);
+    await worker.get(PurgeService).purgeDeleted();
+
+    const after = await find(expired.id);
+    expect(after.deletedAt).not.toBeNull();
+    // A sync asks for everything changed since its last run, so the change must be visible there.
+    expect(after.updatedAt.getTime()).toBeGreaterThan(before.updatedAt.getTime());
+    // Not purged yet: the deletion has its own retention, or an offline phone would never hear of it.
+    expect(await bucket.exists(expired.objectKey)).toBe(true);
+    expect((await find(recent.id)).deletedAt).toBeNull();
+    expect((await find(live.id)).deletedAt).toBeNull();
+  });
+
+  it('purges deleted documents after the retention: key first, then objects, then rows', async () => {
     const user = await seedUser();
     const expired = await seedDocument(user, { deletedAt: new Date(Date.now() - 31 * DAY_MS) });
     const expiredOriginal = await seedPageOriginal(user, expired);
@@ -459,7 +485,7 @@ describe('permanent deletion', () => {
     const usedBefore = (await database.user.findUniqueOrThrow({ where: { id: user.dbId } }))
       .storageUsedBytes;
 
-    expect(await worker.get(PurgeService).purgeTrash()).toBeGreaterThanOrEqual(1);
+    expect(await worker.get(PurgeService).purgeDeleted()).toBeGreaterThanOrEqual(1);
 
     expect(await database.document.findUnique({ where: { publicId: expired.id } })).toBeNull();
     expect(await database.fileObject.count({ where: { documentId: expired.dbId } })).toBe(0);

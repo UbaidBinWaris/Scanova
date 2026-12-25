@@ -32,19 +32,17 @@ trustPolicyExclude:
 # Security fixes for transitive dependencies whose parents pin a vulnerable range.
 # Remove an entry once the parent moves past it (pnpm audit / osv-scanner in CI).
 overrides:
-  # GHSA-g3hv-75wg-m249 (ReDoS via globparts). typescript-eslint 8.72.2 pins ^10, and
-  # no 10.x is fixed; 11 keeps the same named export and is what ESLint itself uses.
-  'minimatch@>=7.0.0 <11.0.1': 11.0.8
-
-# Advisories with no fixed release yet, accepted until one exists (see docs/SECURITY-TESTING.md;
-# osv-scanner.toml lists the same with an expiry date, so CI asks again).
-auditConfig:
-  ignoreGhsas:
-    # picomatch ReDoS through repeated extglobs (published 2026-10-19). No patched version:
-    # npm's newest is 4.0.7 and the advisory names none. Only build and lint tooling reaches
-    # picomatch (typescript-eslint → tinyglobby, and 2.x via micromatch), always with this
-    # repo's own glob patterns; it is in no runtime image and not in the app.
-    - GHSA-fc5q-39xc-vjpf
+  # GHSA-g3hv-75wg-m249 (ReDoS via globparts) and GHSA-3924-r96c-gp9w (cache weighting).
+  # typescript-eslint 8.72.2 pins ^10, and no 10.x is fixed; 11 keeps the same named export
+  # and is what ESLint itself uses.
+  'minimatch@>=7.0.0 <11.0.10': 11.0.22
+  # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f (command injection on
+  # Windows). Reached only by ESLint.
+  'cross-spawn@>=7.0.0 <7.1.1': 7.1.2
+  # GHSA-7589-6fvf-x4pw and GHSA-f763-mv98-7rv9. prisma 7.10.1 (the CLI, for migrations)
+  # pins exact versions; it never loads mysql2 for PostgreSQL.
+  'effect@>=3.0.0 <3.22.1': 3.22.6
+  'mysql2@<3.24.7': 3.26.7
 
 # One place for every third-party version. Exact pins: upgrades are deliberate.
 catalog:

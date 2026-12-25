@@ -503,6 +503,8 @@ services:
       SCANOVA_ADMIN_HOST: ${SCANOVA_ADMIN_HOST:-}
       WEB_SITE_ORIGIN: ${WEB_SITE_ORIGIN:-}
       WEB_ADMIN_ORIGIN: ${WEB_ADMIN_ORIGIN:-}
+      # The API's limit: the browser refuses a larger file before sending it.
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES}
       PORT: "3000"
       HOSTNAME: 0.0.0.0
       NEXT_TELEMETRY_DISABLED: "1"

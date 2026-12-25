@@ -7,7 +7,7 @@ import type { FieldBinding } from './hierarchy.js';
  * UUIDs. This list is the single definition used by the API and the worker.
  *
  * Under a user's PROFILE key: e-mail, name and device names.
- * Under a key derived from a DOCUMENT key: title, tags, OCR text and page recipes.
+ * Under a key derived from a DOCUMENT key: title, tags, folder, OCR text and page recipes.
  * Under the system AUDIT key: audit payloads.
  */
 export const FIELDS = {
@@ -39,6 +39,11 @@ export const FIELDS = {
   documentTags: (documentId: string): FieldBinding => ({
     table: 'documents',
     column: 'tags_enc',
+    rowId: documentId,
+  }),
+  documentFolder: (documentId: string): FieldBinding => ({
+    table: 'documents',
+    column: 'folder_enc',
     rowId: documentId,
   }),
   documentText: (documentId: string): FieldBinding => ({

@@ -36,7 +36,6 @@ private fun NavController.showFilesTab() = navigate(FilesDestination) {
  *
  * @param onScan opens the camera.
  * @param onTool starts a tool (import, ID card, merge, …).
- * @param onShowAllTools switches to the Tools tab.
  * @param onEditDocument opens the page editor (crop, filters, markup) at a page.
  * @param onShareDocuments opens the share sheet (PDF, images, long image) for one or more documents.
  * @param onExtractText shows a document's text to copy or share.
@@ -50,7 +49,6 @@ fun NavGraphBuilder.documentsScreens(
     navController: NavController,
     onScan: () -> Unit,
     onTool: (AppTool) -> Unit,
-    onShowAllTools: () -> Unit,
     onEditDocument: (documentId: String, pageIndex: Int) -> Unit,
     onShareDocuments: (documentIds: List<String>) -> Unit,
     onExtractText: (documentId: String) -> Unit,
@@ -63,9 +61,8 @@ fun NavGraphBuilder.documentsScreens(
         HomeRoute(
             onScan = onScan,
             onTool = onTool,
-            onShowAllTools = onShowAllTools,
             onOpenDocument = navController::navigateToDocument,
-            onSeeAll = navController::showFilesTab,
+            onShowFiles = navController::showFilesTab,
             onSignIn = onSignIn,
         )
     }

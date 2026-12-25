@@ -154,6 +154,8 @@ describe('document sorting', () => {
     id: `6f1d7c1e-2f3a-4b5c-8d9e-0a1b2c3d4e${String(sizeBytes).padStart(2, '0')}`,
     title,
     tags: [],
+    folder: null,
+    favorite: false,
     pageCount: 1,
     sizeBytes,
     contentSha256: null,
@@ -163,6 +165,7 @@ describe('document sorting', () => {
     capturedAt,
     createdAt: updatedAt,
     updatedAt,
+    trashedAt: null,
     deletedAt: null,
     pagesUpdatedAt: null,
   });

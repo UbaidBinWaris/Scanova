@@ -35,7 +35,8 @@ enum class SyncOutcome {
  *
  * 1. **Deletes** — documents deleted here are deleted on the server.
  * 2. **Push** — new documents are created (`POST /documents`) and their PDF is
- *    uploaded (`PUT …/file`); edits to title and tags are sent (`PATCH`).
+ *    uploaded (`PUT …/file`); edits to title, tags, folder, favourite and trash
+ *    are sent (`PATCH`).
  * 3. **Pages** — for synced documents, the page list with its recipes and the
  *    original photos are backed up ([PagePusher]). A server without page
  *    backup only makes this step wait; it never fails a document.
@@ -132,9 +133,9 @@ internal class SyncEngine(
                 is AppResult.Success -> store.updateProgress(id) { progress ->
                     progress.copy(
                         remoteCreated = true,
-                        // The request carried the snapshot's title and tags. If they were
-                        // edited meanwhile, the edit is still waiting to be sent.
-                        metadataDirty = progress.title != snapshot.title || progress.tags != snapshot.tags,
+                        // The request carried everything of the snapshot but the trash. If something
+                        // was edited meanwhile, the edit is still waiting to be sent.
+                        metadataDirty = progress.metadata != snapshot.metadata.copy(trashed = false),
                     )
                 }
             }
@@ -161,10 +162,10 @@ internal class SyncEngine(
 
         val current = store.get(id) ?: return null
         if (current.metadataDirty) {
-            when (val patched = api.updateMetadata(id, current.title, current.tags)) {
+            when (val patched = api.updateMetadata(id, current.metadata)) {
                 is AppResult.Failure -> return failUpload(id, patched.error)
                 is AppResult.Success -> store.updateProgress(id) { progress ->
-                    progress.copy(metadataDirty = progress.title != current.title || progress.tags != current.tags)
+                    progress.copy(metadataDirty = progress.metadata != current.metadata)
                 }
             }
         }
@@ -192,9 +193,9 @@ internal class SyncEngine(
     }
 
     private suspend fun pushMetadata(snapshot: SyncDocument): SyncReport? {
-        when (val patched = api.updateMetadata(snapshot.id, snapshot.title, snapshot.tags)) {
+        when (val patched = api.updateMetadata(snapshot.id, snapshot.metadata)) {
             is AppResult.Success -> store.updateProgress(snapshot.id) { progress ->
-                progress.copy(metadataDirty = progress.title != snapshot.title || progress.tags != snapshot.tags)
+                progress.copy(metadataDirty = progress.metadata != snapshot.metadata)
             }
             is AppResult.Failure -> {
                 val error = patched.error
@@ -203,7 +204,7 @@ internal class SyncEngine(
                     error.isNotFound() -> store.remove(snapshot.id)
                     error.failureKind() != FailureKind.PERMANENT -> return stop(error)
                     // The server will never accept this edit; drop it so it is not sent forever.
-                    // The next pull restores the server's title and tags.
+                    // The next pull restores what the server has.
                     else -> store.updateProgress(snapshot.id) { it.copy(metadataDirty = false) }
                 }
             }

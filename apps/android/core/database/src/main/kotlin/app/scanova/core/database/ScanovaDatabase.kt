@@ -22,7 +22,7 @@ import app.scanova.core.database.entity.SyncMetaEntity
         DocumentFtsEntity::class,
         SyncMetaEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
     autoMigrations = [
         // 2: pages keep their original and edit recipe; documents track page-list changes.
@@ -31,6 +31,8 @@ import app.scanova.core.database.entity.SyncMetaEntity
         AutoMigration(from = 2, to = 3),
         // 4: background text indexing (pages remember which image was read; documents which rules analysed them).
         AutoMigration(from = 3, to = 4),
+        // 5: folders, favourites and the trash.
+        AutoMigration(from = 4, to = 5),
     ],
 )
 abstract class ScanovaDatabase : RoomDatabase() {

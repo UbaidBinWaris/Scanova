@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { readEnvSource, type EnvSource, type EnvSourceOptions } from './env-source.js';
 import { ConfigError } from './errors.js';
 import { runtimeShape, toRuntime } from './fragments.js';
-import { envSecret, envString, parseEnvWith } from './parse.js';
+import { envInt, envSecret, envString, parseEnvWith } from './parse.js';
 import type { WebConfig } from './sections.js';
 
 /** Host names that may be served over plain HTTP: a development machine only. */
@@ -17,6 +17,8 @@ const webShape = {
   WEB_SERVICE_TOKEN: envSecret(32),
   /** Key material of the encrypted session cookie. */
   WEB_COOKIE_SECRET: envSecret(32),
+  /** The API's own limit, so the browser can refuse a larger file before sending it. */
+  MAX_UPLOAD_BYTES: envInt(1).default(104_857_600),
   /** Explicit origins (development). Empty: derived from the edge settings below. */
   WEB_SITE_ORIGIN: optionalString,
   WEB_ADMIN_ORIGIN: optionalString,
@@ -69,6 +71,7 @@ export function parseWebConfig(source: EnvSource): WebConfig {
     apiUrl: env.WEB_API_URL.replace(/\/+$/u, ''),
     serviceToken: env.WEB_SERVICE_TOKEN,
     cookieSecret: env.WEB_COOKIE_SECRET,
+    maxUploadBytes: env.MAX_UPLOAD_BYTES,
     siteOrigin,
     adminOrigin,
   };

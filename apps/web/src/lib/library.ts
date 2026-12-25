@@ -1,0 +1,89 @@
+import type { Document } from '@scanova/contracts/documents';
+
+/** Which part of the library is on screen. Folder names are the user's own words. */
+export type LibraryView =
+  | { readonly kind: 'all' }
+  | { readonly kind: 'favorites' }
+  | { readonly kind: 'folder'; readonly name: string }
+  | { readonly kind: 'trash' };
+
+export const ALL_DOCUMENTS: LibraryView = { kind: 'all' };
+
+/** Reads the view from the address, e.g. `?view=trash` or `?folder=Taxes`. Anything else is "all". */
+export function parseLibraryView(params: {
+  readonly view: string | null;
+  readonly folder: string | null;
+}): LibraryView {
+  if (params.folder !== null && params.folder.trim() !== '') {
+    return { kind: 'folder', name: params.folder.trim().slice(0, 80) };
+  }
+  return params.view === 'favorites' || params.view === 'trash'
+    ? { kind: params.view }
+    : ALL_DOCUMENTS;
+}
+
+/** The address parameters of a view: the inverse of [parseLibraryView]. */
+export function libraryViewParams(view: LibraryView): Record<string, string> {
+  switch (view.kind) {
+    case 'all':
+      return {};
+    case 'folder':
+      return { folder: view.name };
+    case 'favorites':
+    case 'trash':
+      return { view: view.kind };
+  }
+}
+
+export function isSameView(a: LibraryView, b: LibraryView): boolean {
+  return (
+    a.kind === b.kind &&
+    (a.kind !== 'folder' || (b.kind === 'folder' && isSameFolder(a.name, b.name)))
+  );
+}
+
+/** "Taxes" and "taxes" are one folder: people type names by hand, on several devices. */
+export function isSameFolder(a: string | null, b: string | null): boolean {
+  return a === null || b === null ? a === b : folderKey(a) === folderKey(b);
+}
+
+function folderKey(name: string): string {
+  return name.trim().normalize('NFC').toLocaleLowerCase('en');
+}
+
+export interface Folder {
+  readonly name: string;
+  readonly count: number;
+}
+
+const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+
+/** The folders in use, A to Z, with how many documents each holds. */
+export function listFolders(documents: readonly Document[]): Folder[] {
+  const folders = new Map<string, { name: string; count: number }>();
+  for (const { folder } of documents) {
+    if (folder === null) {
+      continue;
+    }
+    const known = folders.get(folderKey(folder));
+    if (known === undefined) {
+      folders.set(folderKey(folder), { name: folder, count: 1 });
+    } else {
+      known.count += 1;
+    }
+  }
+  return [...folders.values()].sort((a, b) => collator.compare(a.name, b.name));
+}
+
+/** The documents a view shows. The trash is a separate server list, so it keeps everything it is given. */
+export function filterByView(documents: readonly Document[], view: LibraryView): Document[] {
+  switch (view.kind) {
+    case 'favorites':
+      return documents.filter((document) => document.favorite);
+    case 'folder':
+      return documents.filter((document) => isSameFolder(document.folder, view.name));
+    case 'all':
+    case 'trash':
+      return [...documents];
+  }
+}

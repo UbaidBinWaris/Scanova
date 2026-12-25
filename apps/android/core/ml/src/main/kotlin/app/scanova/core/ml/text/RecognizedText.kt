@@ -24,4 +24,12 @@ data class RecognizedLine(
     val angle: Float,
     /** ML Kit's confidence for the line, 0..1; [Float.NaN] or 0 when the recogniser gave none. */
     val confidence: Float,
+    /** The line's words and where they are, in pixels of the image as it was read; empty when unknown. */
+    val words: List<RecognizedWord> = emptyList(),
 )
+
+/** A word's upright box on the image, in pixels. */
+data class RecognizedWord(val text: String, val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+/** A word's place on its page, as fractions (0..1) of the page's width and height. */
+data class PlacedWord(val text: String, val left: Float, val top: Float, val width: Float, val height: Float)

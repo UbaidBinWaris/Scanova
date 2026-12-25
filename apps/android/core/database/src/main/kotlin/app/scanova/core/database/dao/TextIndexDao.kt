@@ -23,7 +23,7 @@ abstract class TextIndexDao {
         """
         SELECT p.* FROM pages AS p JOIN documents AS d ON d.id = p.documentId
         WHERE p.ocrText = '' AND (p.textCheckedImage IS NULL OR p.textCheckedImage != p.imageFile)
-          AND d.syncState != 'PENDING_DELETE' AND d.pagesStale = 0
+          AND d.syncState != 'PENDING_DELETE' AND d.trashedAt IS NULL AND d.pagesStale = 0
         ORDER BY d.updatedAt DESC, p.position
         LIMIT :limit
         """,
@@ -37,7 +37,8 @@ abstract class TextIndexDao {
     @Query(
         """
         SELECT d.* FROM documents AS d
-        WHERE d.analysisVersion < :version AND d.ocrText != '' AND d.syncState != 'PENDING_DELETE'
+        WHERE d.analysisVersion < :version AND d.ocrText != ''
+          AND d.syncState != 'PENDING_DELETE' AND d.trashedAt IS NULL
           AND NOT EXISTS (
             SELECT 1 FROM pages AS p
             WHERE p.documentId = d.id AND p.ocrText = ''

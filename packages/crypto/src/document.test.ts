@@ -23,14 +23,16 @@ const DOCUMENT_ID = '6f1d7c1e-2f3a-4b5c-8d9e-0a1b2c3d4e5f';
 const OTHER_ID = '6f1d7c1e-2f3a-4b5c-8d9e-0a1b2c3d4e50';
 
 describe('document fields', () => {
-  it('round-trips title, tags and text under the derived field key', () => {
+  it('round-trips title, tags, folder and text under the derived field key', () => {
     const sealed = sealDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, {
       title: 'Invoice 2026',
       tags: ['tax', 'رسید'],
+      folder: 'Taxes 2026',
     });
     expect(openDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, sealed)).toEqual({
       title: 'Invoice 2026',
       tags: ['tax', 'رسید'],
+      folder: 'Taxes 2026',
     });
     const text = sealDocumentText(DOCUMENT_KEY, DOCUMENT_ID, 'Total due: 1,250.00');
     expect(openDocumentText(DOCUMENT_KEY, DOCUMENT_ID, text)).toBe('Total due: 1,250.00');
@@ -48,7 +50,11 @@ describe('document fields', () => {
   });
 
   it('binds each value to its document and its column', () => {
-    const sealed = sealDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, { title: 'Invoice', tags: [] });
+    const sealed = sealDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, {
+      title: 'Invoice',
+      tags: [],
+      folder: 'Work',
+    });
     expect(() => openDocumentMetadata(DOCUMENT_KEY, OTHER_ID, sealed)).toThrow(CryptoError);
     expect(() => openDocumentMetadata(OTHER_KEY, DOCUMENT_ID, sealed)).toThrow(CryptoError);
     // Title and tags swapped between columns do not decrypt.
@@ -56,23 +62,42 @@ describe('document fields', () => {
       openDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, {
         titleEnc: sealed.tagsEnc,
         tagsEnc: sealed.titleEnc,
+        folderEnc: null,
       }),
+    ).toThrow(CryptoError);
+    // Nor does a title moved into the folder column.
+    expect(() =>
+      openDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, { ...sealed, folderEnc: sealed.titleEnc }),
     ).toThrow(CryptoError);
     const text = sealDocumentText(DOCUMENT_KEY, DOCUMENT_ID, 'body');
     expect(() => openDocumentText(DOCUMENT_KEY, OTHER_ID, text)).toThrow(CryptoError);
   });
 
+  it('stores nothing for a document that is in no folder', () => {
+    const sealed = sealDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, {
+      title: 'Loose page',
+      tags: [],
+      folder: null,
+    });
+    expect(sealed.folderEnc).toBeNull();
+    expect(openDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, sealed).folder).toBeNull();
+  });
+
   it('rejects stored tags that are not a list of strings', () => {
     const fieldKey = deriveFieldKey(DOCUMENT_KEY);
-    const sealed = sealDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, { title: 'x', tags: [] });
+    const sealed = sealDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, {
+      title: 'x',
+      tags: [],
+      folder: null,
+    });
     const tagsEnc = encryptField(
       fieldKey,
       FIELDS.documentTags(DOCUMENT_ID),
       JSON.stringify({ not: 'a list' }),
     );
-    expect(() =>
-      openDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, { titleEnc: sealed.titleEnc, tagsEnc }),
-    ).toThrow(/tags/u);
+    expect(() => openDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, { ...sealed, tagsEnc })).toThrow(
+      /tags/u,
+    );
   });
 });
 
@@ -107,7 +132,11 @@ describe('page recipes', () => {
     expect(() => openPageEdits(OTHER_KEY, [{ pageId: PAGE_ID, editEnc: sealed! }])).toThrow(
       CryptoError,
     );
-    const title = sealDocumentMetadata(DOCUMENT_KEY, PAGE_ID, { title: recipe, tags: [] }).titleEnc;
+    const title = sealDocumentMetadata(DOCUMENT_KEY, PAGE_ID, {
+      title: recipe,
+      tags: [],
+      folder: null,
+    }).titleEnc;
     expect(() => openPageEdits(DOCUMENT_KEY, [{ pageId: PAGE_ID, editEnc: title }])).toThrow(
       CryptoError,
     );

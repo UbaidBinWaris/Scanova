@@ -100,6 +100,12 @@ internal object MarkupGeometry {
     /** Opacity a stroke is drawn with. Highlighter colours are multiplied into the page, so it stays opaque. */
     fun alphaOf(stroke: MarkupStroke): Float = ((stroke.color ushr 24) and 0xFF).toFloat() / 255f
 
+    /** What the page says is different with this: its text has to be read again. */
+    fun changesText(stroke: MarkupStroke): Boolean = stroke.tool == MarkupTool.BLACKOUT || stroke.tool == MarkupTool.TEXT
+
+    /** Whether something on the page is blacked out: it must stay covered, so the page's outline may not change. */
+    fun hasBlackout(strokes: List<MarkupStroke>): Boolean = strokes.any { it.tool == MarkupTool.BLACKOUT }
+
     fun isHighlighter(stroke: MarkupStroke): Boolean = stroke.tool == MarkupTool.HIGHLIGHTER
 
     private const val MIN_WIDTH_PX = 1f

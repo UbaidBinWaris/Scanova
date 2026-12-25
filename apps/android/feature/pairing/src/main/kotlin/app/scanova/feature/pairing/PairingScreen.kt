@@ -1,24 +1,17 @@
 package app.scanova.feature.pairing
 
-import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -41,24 +34,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.scanova.core.codes.CodeKind
+import app.scanova.core.codes.CodeScanner
 import app.scanova.core.designsystem.component.BadgeTone
 import app.scanova.core.designsystem.component.BannerTone
 import app.scanova.core.designsystem.component.ListRow
@@ -273,22 +262,6 @@ private fun PairingScannerScreen(
     onCode: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    val context = LocalContext.current
-    var hasPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
-        )
-    }
-    var permissionRequested by remember { mutableStateOf(false) }
-    var cameraFailed by remember { mutableStateOf(false) }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        hasPermission = granted
-        permissionRequested = true
-    }
-    LaunchedEffect(Unit) {
-        if (!hasPermission) permissionLauncher.launch(Manifest.permission.CAMERA)
-    }
-
     Scaffold(
         topBar = {
             ScanovaTopBar(title = stringResource(R.string.feature_pairing_scanner_title), onBack = onClose)
@@ -302,90 +275,20 @@ private fun PairingScannerScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.lg),
         ) {
-            when {
-                !hasPermission -> CameraPermissionExplanation(
-                    // After a refusal Android may not show its dialog again; offer the settings page then.
-                    offerSettings = permissionRequested,
-                    onAllow = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                    modifier = Modifier.weight(1f),
-                )
-                cameraFailed -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    MessageBanner(text = stringResource(R.string.feature_pairing_camera_unavailable))
-                }
-                else -> {
-                    Text(
-                        text = stringResource(R.string.feature_pairing_scanner_instruction),
-                        style = MaterialTheme.typography.bodyLarge,
-                        textAlign = TextAlign.Center,
-                    )
-                    val previewDescription = stringResource(R.string.feature_pairing_scanner_preview_description)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(MaterialTheme.colorScheme.scrim)
-                            .semantics { contentDescription = previewDescription },
-                    ) {
-                        QrScannerPreview(
-                            onCode = onCode,
-                            onCameraError = { cameraFailed = true },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    if (codeRejected) {
-                        MessageBanner(text = stringResource(R.string.feature_pairing_scanner_not_a_code))
-                    }
-                }
+            CodeScanner(
+                kind = CodeKind.QR,
+                instruction = stringResource(R.string.feature_pairing_scanner_instruction),
+                permissionReason = stringResource(R.string.feature_pairing_camera_permission_body),
+                previewDescription = stringResource(R.string.feature_pairing_scanner_preview_description),
+                onCode = { onCode(it.raw) },
+                modifier = Modifier.weight(1f),
+            )
+            if (codeRejected) {
+                MessageBanner(text = stringResource(R.string.feature_pairing_scanner_not_a_code))
             }
             QuietButton(text = stringResource(R.string.feature_pairing_scanner_manual), onClick = onClose)
         }
     }
-}
-
-@Composable
-private fun CameraPermissionExplanation(
-    offerSettings: Boolean,
-    onAllow: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = stringResource(R.string.feature_pairing_camera_permission_title),
-            style = MaterialTheme.typography.titleLarge,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(Spacing.sm))
-        Text(
-            text = stringResource(R.string.feature_pairing_camera_permission_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(Spacing.xl))
-        if (offerSettings) {
-            PrimaryButton(
-                text = stringResource(R.string.feature_pairing_camera_permission_settings),
-                onClick = { context.openAppSettings() },
-            )
-        } else {
-            PrimaryButton(
-                text = stringResource(R.string.feature_pairing_camera_permission_allow),
-                onClick = onAllow,
-            )
-        }
-    }
-}
-
-private fun Context.openAppSettings() {
-    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { startActivity(intent) }
 }
 
 /** Asks the user to confirm the server a pairing code points at, showing its exact address. */

@@ -22,6 +22,7 @@ object ExportEstimate {
     private const val STORED_BYTES_PER_PIXEL = 0.20
     private const val HIGH_BYTES_PER_PIXEL = 0.20
     private const val MEDIUM_BYTES_PER_PIXEL = 0.11
+    private const val SMALL_BYTES_PER_PIXEL = 0.08
 
     /** A heading like "Page 12" plus blank lines, per page section of a text file. */
     private const val TEXT_HEADING_BYTES = 12
@@ -33,7 +34,9 @@ object ExportEstimate {
                 fileCount = sources.size,
                 pageCount = pages,
                 estimatedBytes = sources.sumOf { source ->
-                    source.pdfSizeBytes ?: pageSizes(source, quality).sumOf { bytes(it, STORED_BYTES_PER_PIXEL) }
+                    val stored = source.pdfSizeBytes ?: pageSizes(source, quality).sumOf { bytes(it, STORED_BYTES_PER_PIXEL) }
+                    // Never more than the stored PDF: a page that is small already stays as it is.
+                    if (quality == ImageQuality.HIGH) stored else minOf(stored, pageSizes(source, quality).sumOf { imageBytes(source, it, quality) })
                 },
             )
             ExportFormat.IMAGES -> ExportSummary(
@@ -98,6 +101,7 @@ object ExportEstimate {
     private fun bytesPerPixel(quality: ImageQuality): Double = when (quality) {
         ImageQuality.HIGH -> HIGH_BYTES_PER_PIXEL
         ImageQuality.MEDIUM -> MEDIUM_BYTES_PER_PIXEL
+        ImageQuality.SMALL -> SMALL_BYTES_PER_PIXEL
     }
 
     private fun bytes(size: PixelSize, bytesPerPixel: Double): Long =

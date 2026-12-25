@@ -80,7 +80,11 @@ export class DocumentsService {
     const tags = request.tags ?? [];
     const text = request.clientOcrText ?? null;
     const sealed = await this.keyring.useDocumentKey(auth.userPublicId, request.id, (key) => ({
-      ...sealDocumentMetadata(key, request.id, { title: request.title, tags }),
+      ...sealDocumentMetadata(key, request.id, {
+        title: request.title,
+        tags,
+        folder: request.folder ?? null,
+      }),
       textEnc: text === null ? null : sealDocumentText(key, request.id, text),
     }));
     const tokens = await this.keyring.useIndexKey(auth.userPublicId, (key) =>
@@ -95,6 +99,8 @@ export class DocumentsService {
             userId: auth.userId,
             titleEnc: sealed.titleEnc,
             tagsEnc: sealed.tagsEnc,
+            folderEnc: sealed.folderEnc,
+            favorite: request.favorite ?? false,
             pageCount: request.pageCount,
             capturedAt: new Date(request.capturedAt),
             ...(sealed.textEnc === null
@@ -123,9 +129,10 @@ export class DocumentsService {
   }
 
   /**
-   * Lists documents. Without `updatedSince`: live documents, most recently
-   * changed first. With it: everything changed at or after that instant, oldest
-   * change first and including deleted documents, so a device can sync removals
+   * Lists documents. Without `updatedSince`: the library, or the trash with
+   * `trashed`, most recently changed first. With it: everything changed at or after
+   * that instant, oldest change first and including trashed and deleted documents,
+   * so a device can sync removals
    * and resume from the last `updatedAt` it saw. `q` narrows to documents that
    * contain every query word (blind index).
    */
@@ -140,7 +147,10 @@ export class DocumentsService {
 
     const conditions: Prisma.DocumentWhereInput[] = [{ userId: auth.userId }];
     if (query.updatedSince === undefined) {
-      conditions.push({ deletedAt: null });
+      conditions.push({
+        deletedAt: null,
+        trashedAt: query.trashed ? { not: null } : null,
+      });
     } else {
       // Inclusive: a client sends back the largest `updatedAt` it has seen, and a change
       // in that same millisecond must not be skipped. Seeing a document twice is harmless.
@@ -195,6 +205,7 @@ export class DocumentsService {
       const metadata = {
         title: request.title ?? current.title,
         tags: request.tags ?? current.tags,
+        folder: request.folder === undefined ? current.folder : request.folder,
       };
       return {
         metadata,
@@ -209,14 +220,24 @@ export class DocumentsService {
       await this.replaceSearchTokens(tx, document.id, tokens);
       return tx.document.update({
         where: { id: document.id },
-        data: { titleEnc: next.sealed.titleEnc, tagsEnc: next.sealed.tagsEnc },
+        data: {
+          ...next.sealed,
+          ...(request.favorite === undefined ? {} : { favorite: request.favorite }),
+          ...(request.trashed === undefined
+            ? {}
+            : // Trashing twice keeps the first date, so a retry never extends the retention.
+              { trashedAt: request.trashed ? (document.trashedAt ?? new Date()) : null }),
+        },
         include: { files: true },
       });
     });
     return this.toDto(auth, updated);
   }
 
-  /** Soft delete: the document moves to the trash and is purged after the retention. Idempotent. */
+  /**
+   * Deletes a document for good: every device removes it, and its key, files and row
+   * are purged after the retention. Idempotent. (The trash is `update` with `trashed`.)
+   */
   public async softDelete(auth: AuthContext, documentId: string): Promise<void> {
     const document = await this.owned(auth, documentId, { includeDeleted: true });
     if (document.deletedAt === null) {
@@ -359,6 +380,8 @@ export class DocumentsService {
             id: document.publicId,
             title: metadata.title,
             tags: metadata.tags,
+            folder: metadata.folder,
+            favorite: document.favorite,
             pageCount: document.pageCount,
             sizeBytes: original === undefined ? null : Number(original.sizeBytes),
             contentSha256:
@@ -369,6 +392,7 @@ export class DocumentsService {
             capturedAt: document.capturedAt.toISOString(),
             createdAt: document.createdAt.toISOString(),
             updatedAt: document.updatedAt.toISOString(),
+            trashedAt: document.trashedAt?.toISOString() ?? null,
             deletedAt: document.deletedAt?.toISOString() ?? null,
             pagesUpdatedAt: document.pagesUpdatedAt?.toISOString() ?? null,
           });

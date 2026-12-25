@@ -43,8 +43,24 @@ export class PurgeService {
     private readonly logger: AppLogger,
   ) {}
 
-  /** Purges documents that have been in the trash longer than `TRASH_RETENTION_DAYS`. */
-  public async purgeTrash(): Promise<number> {
+  /**
+   * Empties the trash: a document that has been in it longer than `TRASH_RETENTION_DAYS`
+   * is deleted, exactly as if its owner had deleted it, so every device learns of it.
+   * It is purged one more retention later ([purgeDeleted]).
+   */
+  public async expireTrash(): Promise<number> {
+    const now = this.clock();
+    const cutoff = new Date(now.getTime() - this.config.limits.trashRetentionDays * DAY_MS);
+    const expired = await this.database.document.updateMany({
+      where: { trashedAt: { lt: cutoff }, deletedAt: null },
+      data: { deletedAt: now },
+    });
+    this.logger.info('purge.trash_expired', { expired: expired.count });
+    return expired.count;
+  }
+
+  /** Purges documents that were deleted longer than `TRASH_RETENTION_DAYS` ago. */
+  public async purgeDeleted(): Promise<number> {
     const cutoff = new Date(
       this.clock().getTime() - this.config.limits.trashRetentionDays * DAY_MS,
     );
@@ -88,7 +104,7 @@ export class PurgeService {
         purged += 1;
       }
     }
-    this.logger.info('purge.trash', { purged });
+    this.logger.info('purge.deleted', { purged });
     return purged;
   }
 

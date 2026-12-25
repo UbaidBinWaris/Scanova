@@ -162,12 +162,12 @@ class SyncEngineTest {
     fun `a rename made while the create request was in flight is sent afterwards`() = runTest {
         val store = FakeSyncStore(localDocument("a", title = "Old title"))
         // The user renames the document after the server already received the old title.
-        api.afterCreate = { id -> store.documents[id] = store.documents.getValue(id).copy(title = "New title") }
+        api.afterCreate = { id -> store.documents[id] = store.documents.getValue(id).let { it.copy(metadata = it.metadata.copy(title = "New title")) } }
 
         engine(store, "pdf/a.pdf").run()
 
         assertEquals(listOf("create a", "upload a", "patch a", "list cursor=null since=null"), api.calls)
-        assertEquals("New title" to emptyList<String>(), api.patched["a"])
+        assertEquals(SyncMetadata("New title", emptyList()), api.patched["a"])
         assertEquals(SyncState.SYNCED, store.state("a"))
         assertFalse(store.documents.getValue("a").metadataDirty)
     }
@@ -180,7 +180,7 @@ class SyncEngineTest {
 
         engine(store).run()
 
-        assertEquals("Renamed" to listOf("tax"), api.patched["a"])
+        assertEquals(SyncMetadata("Renamed", listOf("tax")), api.patched["a"])
         assertFalse(store.documents.getValue("a").metadataDirty)
         assertEquals(SyncState.SYNCED, store.state("a"))
     }
@@ -195,6 +195,38 @@ class SyncEngineTest {
         engine(store).run()
 
         assertEquals(listOf("a"), store.removed)
+    }
+
+    @Test
+    fun `folder, favourite and trash travel with the title and tags`() = runTest {
+        val store = FakeSyncStore(
+            localDocument(
+                "a",
+                state = SyncState.SYNCED,
+                remoteCreated = true,
+                fileUploaded = true,
+                metadataDirty = true,
+                folder = "Taxes",
+                favorite = true,
+                trashed = true,
+            ),
+        )
+
+        engine(store).run()
+
+        assertEquals(SyncMetadata("Title a", emptyList(), "Taxes", favorite = true, trashed = true), api.patched["a"])
+        assertFalse(store.documents.getValue("a").metadataDirty)
+    }
+
+    @Test
+    fun `a document trashed while it was being created is trashed on the server too`() = runTest {
+        val store = FakeSyncStore(localDocument("a", folder = "Taxes"))
+        api.afterCreate = { id -> store.documents[id] = store.documents.getValue(id).let { it.copy(metadata = it.metadata.copy(trashed = true)) } }
+
+        engine(store, "pdf/a.pdf").run()
+
+        assertEquals(listOf("create a", "upload a", "patch a", "list cursor=null since=null"), api.calls)
+        assertTrue(api.patched.getValue("a").trashed)
     }
 
     // ── Deletes ─────────────────────────────────────────────────────────
@@ -345,8 +377,8 @@ class SyncEngineTest {
 
         pullOnly.run()
 
-        assertEquals("My title", store.documents.getValue("dirty").title)
-        assertEquals("Local", store.documents.getValue("failed").title)
+        assertEquals("My title", store.documents.getValue("dirty").metadata.title)
+        assertEquals("Local", store.documents.getValue("failed").metadata.title)
         assertEquals(SyncState.FAILED, store.state("failed"))
     }
 
@@ -357,7 +389,41 @@ class SyncEngineTest {
 
         engine(store).run()
 
-        assertEquals("Renamed on the web", store.documents.getValue("a").title)
+        assertEquals("Renamed on the web", store.documents.getValue("a").metadata.title)
+    }
+
+    @Test
+    fun `pull files, stars and trashes documents as another device did`() = runTest {
+        val store = FakeSyncStore(
+            localDocument("a", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true),
+            localDocument("b", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true, folder = "Old", trashed = true),
+        )
+        val filed = RemoteOrganisation(folder = "Taxes", favorite = true, trashedAtIso = "2026-12-20T10:00:00.000Z")
+        val restored = RemoteOrganisation(folder = "", favorite = false, trashedAtIso = null)
+        api.listPages = mutableListOf(
+            AppResult.Success(
+                RemotePage(listOf(remoteDocument("a", organisation = filed), remoteDocument("b", organisation = restored)), null),
+            ),
+        )
+
+        engine(store).run()
+
+        assertEquals(SyncMetadata("Title a", emptyList(), "Taxes", favorite = true, trashed = true), store.documents.getValue("a").metadata)
+        assertEquals(SyncMetadata("Title b", emptyList()), store.documents.getValue("b").metadata)
+    }
+
+    @Test
+    fun `a server without folders leaves the ones on the phone alone`() = runTest {
+        val store = FakeSyncStore(
+            localDocument("a", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true, folder = "Taxes", favorite = true),
+        )
+        api.listPages = mutableListOf(
+            AppResult.Success(RemotePage(listOf(remoteDocument("a", title = "Renamed", organisation = null)), null)),
+        )
+
+        engine(store).run()
+
+        assertEquals(SyncMetadata("Renamed", emptyList(), "Taxes", favorite = true), store.documents.getValue("a").metadata)
     }
 
     @Test

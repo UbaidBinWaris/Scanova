@@ -174,7 +174,7 @@ the config schema, and (if a container needs it) in `infra/compose.yaml`.
 | Data | At rest | In transit |
 |---|---|---|
 | Scanned files (PDF, searchable PDF, page originals) | AES-256-GCM, unique key per object, in Garage | TLS phone↔edge |
-| Titles, tags, OCR text, page edit recipes, e-mail, names, device names, audit payloads | AES-256-GCM per field, in PostgreSQL | TLS api↔postgres |
+| Titles, tags, folder names, OCR text, page edit recipes, e-mail, names, device names, audit payloads | AES-256-GCM per field, in PostgreSQL | TLS api↔postgres |
 | Search index | keyed HMAC tokens (blind index), per user | — |
 | Passwords | Argon2id hashes | TLS |
 | Refresh tokens | SHA-256 hashes | TLS |
@@ -184,7 +184,8 @@ the config schema, and (if a container needs it) in `infra/compose.yaml`.
 
 Deliberately **not** encrypted in the database, because the system needs to query
 them and they reveal no content: random IDs, timestamps, sizes, page counts, page
-order and pixel dimensions, status enums, key versions. Run the server's data disk on LUKS to cover residue
+order and pixel dimensions, status enums, key versions, whether a document is a
+favourite and when it went to the trash. Run the server's data disk on LUKS to cover residue
 such as WAL, indexes and Garage metadata.
 
 Plaintext exists only in process memory, and on a tmpfs mount for the duration of
@@ -360,7 +361,7 @@ There are two databases. They share nothing but public UUIDs.
 | `users` | accounts | `email_index` (unique), `email_enc`, `name_enc`, `user_type`, `status`, `password_hash`, `must_change_password`, quota |
 | `sessions` | one per signed-in device | `client`, `refresh_token_hash`, device name and model (encrypted), `platform` and `app_version` (plain), `revoked_at`, `last_used_at` |
 | `spent_refresh_tokens` | hashes of every rotated-out refresh token | `session_id`, `token_hash`; a replay revokes the session |
-| `documents` | one per scan | `title_enc`, `tags_enc`, `page_count`, `status`, `ocr_status`, `pages_updated_at`, `deleted_at` |
+| `documents` | one per scan | `title_enc`, `tags_enc`, `folder_enc`, `favorite`, `page_count`, `status`, `ocr_status`, `pages_updated_at`, `trashed_at`, `deleted_at` |
 | `document_texts` | OCR text | `text_enc`, `source` (`CLIENT` \| `SERVER`) |
 | `file_objects` | one per stored PDF | `document_id`, `variant` (`ORIGINAL` \| `SEARCHABLE`), `object_key`, `size_bytes`, `sha256` |
 | `document_pages` | one per page: its original photo and edit recipe | `public_id` (phone-generated, unique within the document), `document_id`, `position`, `width`, `height`, `edit_enc` (nullable), `original_object_id`, `original_object_key`, `original_size_bytes`, `original_sha256` (all four set together or none), `updated_at` |
@@ -369,9 +370,23 @@ There are two databases. They share nothing but public UUIDs.
 
 The job queue (pg-boss) also lives here, in its own schema.
 
+**Folders, favourites, trash.** There is one level of folders, and a folder is
+nothing but its name on the documents in it (`folder_enc`; null = none): it exists
+as long as something is in it, and names that differ only in case or Unicode form
+are one folder. Because names are encrypted, the server cannot group by them; the
+phone and the browser do. Leaving the library has two steps:
+
+- `trashed_at`: the document is in the trash, on every device. It keeps its key,
+  files and text, and can be restored. After `TRASH_RETENTION_DAYS` (30) the
+  worker's purge job marks it deleted. (The phone does the same for trashed
+  documents that were never backed up.)
+- `deleted_at`: deleted for good. Devices remove their copies at the next sync;
+  the row stays that long as a tombstone, until the same job purges it
+  `TRASH_RETENTION_DAYS` later.
+
 **Pages.** The phone keeps, per page, the untouched original photo, the recipe
 that turns it into the page (crop outline, rotation, filter and strength,
-brightness/contrast, pen and highlighter markup — the phone's `PageEdit` JSON)
+brightness/contrast, markup — the phone's `PageEdit` JSON)
 and the rendered current image. The PDF in `file_objects` stays the document's
 current version; `document_pages` makes every page re-editable without loss on
 any device (the phone after a restore, the web app later):
@@ -386,7 +401,7 @@ any device (the phone after a restore, the web app later):
 - `documents.pages_updated_at` is the instant of the last change to the page list
   or to an original (equal to the changed pages' `updated_at`); devices compare it
   with the value they last applied.
-- Soft-deleting a document hides its pages; the trash purge destroys the key,
+- Deleting a document hides its pages; the purge destroys the key,
   then deletes PDFs and page originals, then the rows (pages cascade), and gives
   all their bytes back. A user purge removes everything under the user prefix.
 
@@ -444,14 +459,17 @@ User     { id, email, name, userType: "ADMIN"|"MEMBER", status: "ACTIVE"|"DISABL
            storageQuotaBytes: number|null, isOwner: boolean, createdAt }
 Tokens   { accessToken, accessTokenExpiresAt, refreshToken, refreshTokenExpiresAt, user: User }
 Session  { id, deviceName, platform, model, createdAt, lastUsedAt, current: boolean }
-Document { id, title, tags: string[], pageCount: number, sizeBytes: number|null,
+Document { id, title, tags: string[], folder: string|null, favorite: boolean, pageCount: number, sizeBytes: number|null,
            contentSha256: string|null, status: "PENDING_UPLOAD"|"READY",
            ocrStatus: "NONE"|"PENDING"|"DONE"|"FAILED", hasSearchablePdf: boolean,
-           capturedAt, createdAt, updatedAt, deletedAt: string|null,
+           capturedAt, createdAt, updatedAt,
+           trashedAt: string|null,   // in the trash, can be restored
+           deletedAt: string|null,   // deleted for good
            pagesUpdatedAt: string|null }
 PageEdit { v: number, sourceRotation?, crop?: [{x,y}×4]|null, rotation?, filter?: string,
            filterStrength?, brightness?, contrast?,
-           markup?: [{ tool: "pen"|"highlighter"|…, color: ARGB number, width, points: [{x,y}] }],
+           markup?: [{ tool: "pen"|"highlighter"|"blackout"|"text"|…, color: ARGB number, width,
+                       points: [{x,y}], text? }],
            …unknown fields are kept }
 DocumentPage  { id, position, width, height, edit: PageEdit|null, hasOriginal: boolean,
                 originalSha256: string|null, originalSizeBytes: number|null, createdAt, updatedAt }
@@ -478,11 +496,11 @@ DocumentPages { pagesUpdatedAt: string|null, pages: DocumentPage[] }   // pages 
 | `PUT /ai/runtime` | owner | `?group=`; `{ on }` | `AiRuntimeStatus`; `NOT_ENOUGH_MEMORY` when the server is short of memory |
 | `POST /ai/runtime/heartbeat` | owner | `?group=` | `AiRuntimeStatus`; keeps that switch's models loaded 15 more minutes |
 | `POST /ai/images/enhance` | owner | raw `image/jpeg` body, the flattened page (≤ 16 MB) | the cleaned JPEG (not enveloped, `Cache-Control: no-store`); only while the `image` switch is `READY`, otherwise `AI_NOT_READY` (§11.8) |
-| `GET /documents` | ✓ | `?limit&cursor&updatedSince&q` | `Document[]` |
-| `POST /documents` | ✓ | `{ id, title, pageCount, capturedAt, tags?, clientOcrText? }` | `Document` (201; 200 if it already exists) |
+| `GET /documents` | ✓ | `?limit&cursor&updatedSince&q&trashed` | `Document[]` |
+| `POST /documents` | ✓ | `{ id, title, pageCount, capturedAt, tags?, folder?, favorite?, clientOcrText? }` | `Document` (201; 200 if it already exists) |
 | `GET /documents/:id` | ✓ | | `Document` |
-| `PATCH /documents/:id` | ✓ | `{ title?, tags? }` | `Document` |
-| `DELETE /documents/:id` | ✓ | | `{ success: true }` (soft delete, purged after `TRASH_RETENTION_DAYS`) |
+| `PATCH /documents/:id` | ✓ | `{ title?, tags?, folder?, favorite?, trashed? }` | `Document` |
+| `DELETE /documents/:id` | ✓ | | `{ success: true }` (for good, on every device; the trash is `PATCH { trashed: true }`) |
 | `PUT /documents/:id/file` | ✓ | raw `application/pdf` body; headers `Content-Length`, `X-Content-SHA256` (hex) | `Document` |
 | `GET /documents/:id/file` | ✓ | `?variant=original\|searchable` | PDF bytes (not enveloped) |
 | `GET /documents/:id/text` | ✓ | | `{ text, source: "CLIENT"\|"SERVER" }` |
@@ -493,10 +511,13 @@ DocumentPages { pagesUpdatedAt: string|null, pages: DocumentPage[] }   // pages 
 
 Behaviour:
 
-- `GET /documents` returns live documents, newest change first. With `updatedSince`
-  (inclusive, `>=`) it returns oldest change first and also includes deleted ones
-  (`deletedAt` set) so other devices can sync removals. `PENDING_UPLOAD` documents
+- `GET /documents` returns the library, newest change first; with `trashed=true`, the
+  trash instead. With `updatedSince` (inclusive, `>=`) it returns oldest change first and
+  includes trashed and deleted ones (`deletedAt` set) so other devices can sync them. `PENDING_UPLOAD` documents
   are included; the app hides them until `READY`.
+- `folder: null` or `""` means no folder. Fields left out of a `PATCH` stay as they are.
+  Clients of before folders ignore the new fields, and a phone takes a missing `favorite`
+  as "this server does not know folders yet" and keeps its own values.
 - `POST /me/password` with a wrong `currentPassword` answers 401 `INVALID_CREDENTIALS`. `q` is a
   keyword search: every word must match (blind index over title, tags and OCR text).
 - `PUT …/file` streams: body → SHA-256 check → encrypt → storage. It is never
@@ -668,13 +689,14 @@ apps/android/
 │   ├── security/           # Android Keystore, Tink, encrypted file + token stores
 │   ├── database/           # Room on SQLCipher, DAOs, FTS
 │   ├── network/            # API client, auth interceptor, CA pinning, DTOs
+│   ├── codes/              # QR code and barcode reader (camera), and what a code means
 │   └── data/               # repositories, page editing, PDF writer, export, sync engine (WorkManager)
 └── feature/
     ├── pairing/            # connect to another server (QR or manual)
     ├── auth/               # welcome, sign in, sign up, password change
     ├── scan/               # camera, ID card, edge detection, filters, review, page editor
     ├── documents/          # Home, Files, search, viewer
-    ├── tools/              # Tools tab, share sheet, extract text, import, merge, split
+    ├── tools/              # Tools tab, share sheet, print, extract text, read aloud, code reader, import, merge, split
     └── settings/           # Me tab, settings, sessions, server, app lock
 ```
 
@@ -686,11 +708,21 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   work on the phone for free. The built-in server (`DefaultServer`, https://api.scanova.ubaidbinwaris.com,
   public certificate) is used until someone chooses another one in Settings, which is
   only possible while signed out. A first-launch welcome screen is shown once.
-- **Layout.** A bottom bar with four tabs — Home (search, quick actions, recent
-  documents), Files (all documents: sort, list/grid, multi-select), Tools and Me
+- **Layout.** A bottom bar with four tabs — Home (search, quick actions, favourites,
+  folders, recent documents), Files (all documents, favourites, each folder, the trash:
+  sort, list/grid, multi-select), Tools (three groups: scan and import, PDF, read and share) and Me
   (account, backup, appearance, scanning defaults) — around a round Scan button.
   Full-screen flows (camera, viewer, editor) slide the bar away. Light, dark or the
-  phone's setting (Me → Appearance); switching cross-fades every colour.
+  phone's setting (Me → Appearance); switching cross-fades every colour. Tabs restore
+  their saved state, so Home does not pass Files a view as a route argument: it asks for
+  one through `LibraryRequests`.
+- **Entry from outside.** Pictures and PDFs shared or opened from other apps, the
+  launcher icon's shortcuts and the quick-settings tile all go through the invisible
+  `EntryActivity`, which accepts only `content://` addresses that are not Scanova's own
+  and hands them to `MainActivity`. A share becomes an import like any other.
+- **Viewer.** Pinch or double-tap to zoom, full screen on tap. A zoomed page takes a drag
+  only while it can still move that way; otherwise the pager turns the page. The sharp
+  picture for a zoomed page is at most 12 megapixels and exists only while zoomed.
 - **Account = backup.** Signing in or creating a free account (open sign-up) turns on
   automatic backup and sync: documents already on the phone are uploaded, then WorkManager
   syncs after every change, every 6 hours, and when the app opens. The Me tab shows the
@@ -719,7 +751,7 @@ another only through callbacks the app module wires (and the shared `AppTool` li
 - **Pages are never edited destructively.** Each page keeps three things: its
   **original** (the camera's raw JPEG or the imported file, never re-encoded), its
   **recipe** (`PageEdit`: source rotation, crop outline, rotation, filter and
-  strength, brightness, contrast, pen and highlighter markup) and its **current
+  strength, brightness, contrast, markup) and its **current
   image** (the original with the recipe applied). The PDF, thumbnails and every
   share use the current image. The page editor (crop, rotate, filters, markup,
   reorder, delete) re-renders from the original with one renderer shared with the
@@ -729,6 +761,26 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   recipe is unknown, is edited from its current image instead and keeps its
   original untouched. Filters have stable ids (14 today; ids are never renamed or
   reused), so recipes stay valid across versions and on the server.
+- **Markup.** Pen, highlighter, text and blackout are strokes in the recipe, drawn by the
+  same renderer. Text is two points along its first line, with `width` as the letter
+  height; a blackout is two opposite corners. A signature is drawn once, kept encrypted
+  on the phone (erased at sign-out) and placed as ordinary pen strokes. A blackout is
+  final where it matters: it is burnt into the current image, and the page's text is read
+  again from the covered page and never falls back to the old text, so search, sharing
+  and backup do not know the covered words. Crop and Flatten are locked while a page has
+  one, because they would move the page under it. The untouched original photo stays in
+  the library, and the app says so.
+- **PDF options.** The share sheet can protect the PDF with a password (AES-256, PDF 2.0
+  revision 6), put the recognised text invisibly over the pages so it can be selected and
+  searched, add a watermark or page numbers, and lower the picture quality for a smaller
+  file. The options change only the copy that is shared, saved or printed; the stored PDF
+  stays as it is. Printing goes through Android's print service.
+- **Read aloud and code reader.** Read aloud uses the phone's own speech engine and only
+  voices that work without a connection; it reads sentence by sentence, marks the one
+  being read, and pauses when another app needs the sound or the screen is left. The code
+  reader (`core/codes`, ML Kit's bundled model, also used for pairing) shows what a code
+  contains and does nothing by itself: links open only for http and https and show the
+  real host. Codes are not kept.
 - **Sharing and tools.** Share any documents as PDF, as one JPEG per page, as one
   long JPEG (pages stitched vertically, split into parts above 16 000 px) or as
   text. "Save to device" (viewer → More, Files selection, the share sheet) offers
@@ -736,7 +788,8 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   file) or a folder (several; the pages of one document go into a folder named
   after it). Saved and shared copies are plaintext, written only to `cache/shared/`
   until handed over, and deleted right after. Tools: import photos, import files,
-  merge, split (pages, ranges, or every page), extract text.
+  merge, split (pages, ranges, or every page), sign, protect, print, extract text, read
+  aloud, read codes.
 - **Photo import.** Photos from the gallery (photo picker; the documents picker on
   phones without it) go through the scan pipeline like camera captures, one at a
   time: the picked JPEG is kept byte for byte as the original (EXIF orientation
@@ -807,7 +860,8 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   backoff, and pulls remote changes with `updatedSince`. Offline or 5xx returns a
   document to `LOCAL_ONLY` with a scheduled retry; `FAILED` means the server
   rejected it and the user must retry. Local edits win until pushed; server
-  deletions always win.
+  deletions always win. Title, tags, folder, favourite and trash are one pushed change
+  (`PATCH`); a document trashed on one device leaves the library on all of them.
 - **Page backup.** Each page keeps its original photo, its recipe (`PageEdit`) and
   its current image; the PDF is built from the current images. After a document's
   PDF is on the server, sync sends the page list with the recipes
@@ -1222,6 +1276,10 @@ stay on the site host, served by the edge as before.
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, COOP/CORP `same-origin`,
   a restrictive `Permissions-Policy`, `X-Robots-Tag: noindex` on both hosts. The
   edge adds HSTS.
+- **One route is outside the proxy:** uploads (`PUT /app/api/uploads/:id`, §12.3), because
+  Next.js keeps a copy of every proxied body in memory and cuts it off at 10 MB. The route
+  checks host, origin, session and headers itself. The matcher excludes exactly that path;
+  a test holds it to that.
 - **Authorisation is checked three times:** the proxy (routing and session),
   every page, route handler and server action (`requireSession(surface)`: host,
   user type, pending password change), and the API (token, `cli = web`, service
@@ -1237,14 +1295,25 @@ stay on the site host, served by the edge as before.
 
 ### 12.3 Member portal
 
-- **Documents** (`/app`): the API's list (`GET /documents`, cursor pages of 100),
-  keyword search (`q`, the blind index: whole words), sort by last change (the
-  API's order, paged) or by title, scan date or size (titles are encrypted at rest,
-  so the browser loads the whole list — up to 5 000 — and sorts it). Uploads still
-  in progress (`PENDING_UPLOAD`) are hidden, like in the app.
+- **Documents** (`/app`): all documents, favourites, each folder and the trash
+  (`?view=`, `?folder=`), keyword search (`q`, the blind index: whole words) and sorting.
+  Titles and folder names are encrypted at rest, so the browser loads the whole list — up
+  to 5 000, in cursor pages of 200 — and groups and sorts it. Uploads still in progress
+  (`PENDING_UPLOAD`) are hidden, like in the app.
+- **Uploading:** the "Upload files" button, or files dropped anywhere on the page; into the
+  open folder. The browser does the preparation: it counts the PDF's pages with pdf.js
+  (locked or damaged files are refused with the reason), turns a picture into a one-page
+  PDF (drawn again, which turns it upright and leaves out its location) and computes the
+  SHA-256. A server action then announces the document (`POST /documents`), and
+  `PUT /app/api/uploads/:id` streams the file through to the API without holding it. Files
+  go one after another, on while the person moves around in the portal, with progress,
+  cancel and "Try again"; a failed or cancelled one is deleted. The limit is the API's
+  (`MAX_UPLOAD_BYTES`), known to the browser beforehand. Node's five-minute limit for a
+  request is raised to the API's 30 minutes (`server/upload-time.ts`).
 - **Document** (`/app/documents/:id`): the PDF rendered in the browser by pdf.js
   (page thumbnails, zoom, arrow keys), the text tab (`GET /text`), rename, tags,
-  delete (to the trash, after a confirmation). Downloads: the PDF (and the
+  folder, favourite, trash (with undo by restoring); deleting for good is offered only in
+  the trash and asks first. Downloads: the PDF (and the
   searchable copy when there is one); **a page as JPEG**, rendered in the browser
   from the PDF at 300 dpi (at most 4096 px) — the page as it was finished on the
   phone, cropped and filtered; **all pages as a ZIP** of those JPEGs; and the
@@ -1289,13 +1358,14 @@ admin's `cli = web` token; nothing returns a member's document content.
   `WEB_SERVICE_TOKEN`, `WEB_COOKIE_SECRET` (generated by `bootstrap.sh`), and the
   origins, derived from `SCANOVA_TLS_MODE`, `SCANOVA_SITE_HOST`,
   `SCANOVA_ADMIN_HOST` and `SCANOVA_PUBLIC_URL` (`WEB_SITE_ORIGIN` /
-  `WEB_ADMIN_ORIGIN` override them for development).
+  `WEB_ADMIN_ORIGIN` override them for development), and `MAX_UPLOAD_BYTES`.
 - Edge: on the site host `/app`, `/app/*` and `/_next/static/*` go to `web:3000`,
   everything else stays the static site; on the admin host `/`, `/admin*`,
   `/_next/static/*` and `/favicon.svg` go to `web:3000`, `robots.txt` disallows
   everything, the rest is a 404, and `SCANOVA_ADMIN_ALLOWED_IPS` (default: everyone)
   can limit the host to given networks. In internal and acme modes the portal
-  paths are served on the one host. The web app's own CSP is kept; the edge only
+  paths are served on the one host. Request bodies are limited to 1 MB, except an upload's
+  (exactly `PUT /app/api/uploads/<uuid>`: `MAX_UPLOAD_BYTES`). The web app's own CSP is kept; the edge only
   sets a default where a response has none.
 - `infra/deploy/deploy.sh` builds `scanova/web:<release>` with the other images,
   waits for it to be healthy before switching, and prunes it with the release.
@@ -1303,5 +1373,9 @@ admin's `cli = web` token; nothing returns a member's document content.
 ### 12.6 Not done yet
 
 - MFA for admins (needs TOTP or WebAuthn support in the API first).
-- Uploading or editing pages in the browser (the API supports page recipes and
-  originals; the web app only reads them).
+- Editing pages in the browser (the API supports page recipes and originals; the web
+  app only reads them).
+- Previews in the documents list: they need a small picture made by the server, as the
+  browser would otherwise have to download every PDF.
+
+What is planned beyond this is in [ROADMAP.md](ROADMAP.md).

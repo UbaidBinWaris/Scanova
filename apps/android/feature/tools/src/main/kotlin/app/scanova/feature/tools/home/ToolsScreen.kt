@@ -5,11 +5,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,7 +22,11 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -76,15 +78,10 @@ internal fun ToolsRoute(
     val groups = remember(onScan, onTool, onShareAsImages) {
         listOf(
             ToolGroup(
-                R.string.feature_tools_group_scan,
+                R.string.feature_tools_group_add,
                 listOf(
                     ToolTile(R.string.feature_tools_scan_document, Icons.Rounded.DocumentScanner, Accent.EMERALD) { onScan(false) },
                     ToolTile(R.string.feature_tools_id_card, Icons.Rounded.Badge, Accent.EMERALD) { onScan(true) },
-                ),
-            ),
-            ToolGroup(
-                R.string.feature_tools_group_import,
-                listOf(
                     ToolTile(R.string.feature_tools_import_images, Icons.Rounded.PhotoLibrary, Accent.TEAL) {
                         onTool(AppTool.IMPORT_IMAGES)
                     },
@@ -96,16 +93,27 @@ internal fun ToolsRoute(
             ToolGroup(
                 R.string.feature_tools_group_pdf,
                 listOf(
+                    ToolTile(R.string.feature_tools_sign, Icons.Rounded.Draw, Accent.SLATE) { onTool(AppTool.SIGN_PDF) },
+                    ToolTile(R.string.feature_tools_protect, Icons.Rounded.Lock, Accent.SLATE) { onTool(AppTool.PROTECT_PDF) },
                     ToolTile(R.string.feature_tools_merge, Icons.AutoMirrored.Rounded.CallMerge, Accent.SLATE) {
                         onTool(AppTool.MERGE_PDF)
                     },
                     ToolTile(R.string.feature_tools_split, Icons.Rounded.ContentCut, Accent.SLATE) {
                         onTool(AppTool.SPLIT_PDF)
                     },
+                ),
+            ),
+            ToolGroup(
+                R.string.feature_tools_group_use,
+                listOf(
                     ToolTile(R.string.feature_tools_extract_text, Icons.AutoMirrored.Rounded.TextSnippet, Accent.AMBER) {
                         onTool(AppTool.EXTRACT_TEXT)
                     },
+                    ToolTile(R.string.feature_tools_read_code, Icons.Rounded.QrCodeScanner, Accent.AMBER) {
+                        onTool(AppTool.READ_CODE)
+                    },
                     ToolTile(R.string.feature_tools_share_as_images, Icons.Rounded.Collections, Accent.SLATE, onShareAsImages),
+                    ToolTile(R.string.feature_tools_print, Icons.Rounded.Print, Accent.SLATE) { onTool(AppTool.PRINT) },
                 ),
             ),
         )
@@ -116,10 +124,8 @@ internal fun ToolsRoute(
         topBar = { ScanovaTopBar(title = stringResource(R.string.feature_tools_title)) },
     ) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            // The two small groups share a row, two tiles each; very narrow screens stack everything.
-            val narrow = maxWidth < 360.dp
-            val columns = if (narrow) 3 else 4
-            val (paired, single) = if (narrow) emptyList<ToolGroup>() to groups else groups.take(2) to groups.drop(2)
+            // Every group has four tools: one row, or two rows of two on very narrow screens and with large text.
+            val columns = if (maxWidth < 360.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) 2 else 4
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
@@ -142,34 +148,11 @@ internal fun ToolsRoute(
                             .padding(horizontal = Spacing.xs),
                     )
                 }
-                if (paired.isNotEmpty()) {
-                    item(key = "paired") {
-                        Row(
-                            modifier = Modifier
-                                .widthIn(max = MaxContentWidth)
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Min),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                        ) {
-                            paired.forEachIndexed { index, group ->
-                                ToolSection(
-                                    group = group,
-                                    columns = 2,
-                                    index = index,
-                                    fillHeight = true,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                )
-                            }
-                        }
-                    }
-                }
-                itemsIndexed(single, key = { _, group -> group.title }) { index, group ->
+                itemsIndexed(groups, key = { _, group -> group.title }) { index, group ->
                     ToolSection(
                         group = group,
                         columns = columns,
-                        index = paired.size + index,
+                        index = index,
                         modifier = Modifier
                             .widthIn(max = MaxContentWidth)
                             .fillMaxWidth(),
@@ -186,7 +169,6 @@ private fun ToolSection(
     columns: Int,
     index: Int,
     modifier: Modifier = Modifier,
-    fillHeight: Boolean = false,
 ) {
     // Sections rise into place one after another when the tab opens.
     val progress = remember { Animatable(0f) }
@@ -200,8 +182,7 @@ private fun ToolSection(
     ) {
         SectionHeader(stringResource(group.title))
         ScanovaCard(
-            // Side by side, both cards take the height of the taller one.
-            modifier = if (fillHeight) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = Spacing.md),
         ) {
             group.tiles.chunked(columns).forEachIndexed { rowIndex, row ->

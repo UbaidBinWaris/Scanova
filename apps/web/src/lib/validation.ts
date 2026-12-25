@@ -1,6 +1,12 @@
 import { EmailSchema, NewPasswordSchema, PasswordInputSchema } from '@scanova/contracts/auth';
 import { UuidSchema } from '@scanova/contracts/common';
-import { DocumentTagsSchema, DocumentTitleSchema, MAX_TAGS } from '@scanova/contracts/documents';
+import {
+  CreateDocumentRequestSchema,
+  DocumentFolderSchema,
+  DocumentTagsSchema,
+  DocumentTitleSchema,
+  MAX_TAGS,
+} from '@scanova/contracts/documents';
 import { UserStatusSchema, UserTypeSchema } from '@scanova/contracts/enums';
 import { DisplayNameSchema } from '@scanova/contracts/me';
 import { z } from 'zod';
@@ -42,7 +48,20 @@ export const DocumentIdSchema = UuidSchema;
 export const RenameDocumentSchema = z.object({ id: UuidSchema, title: DocumentTitleSchema });
 export type RenameDocumentValues = z.input<typeof RenameDocumentSchema>;
 
+/** What the browser says about a file it is about to upload. */
+export const CreateDocumentInputSchema = CreateDocumentRequestSchema.pick({
+  id: true,
+  title: true,
+  pageCount: true,
+  capturedAt: true,
+  folder: true,
+});
+export type CreateDocumentValues = z.input<typeof CreateDocumentInputSchema>;
+
 export const DocumentTagsInputSchema = z.object({ id: UuidSchema, tags: DocumentTagsSchema });
+export const DocumentFolderInputSchema = z.object({ id: UuidSchema, folder: DocumentFolderSchema });
+export const DocumentFavoriteInputSchema = z.object({ id: UuidSchema, favorite: z.boolean() });
+export const DocumentTrashedInputSchema = z.object({ id: UuidSchema, trashed: z.boolean() });
 
 /** Tags typed by a person: trimmed, case-insensitively unique, within the API's limits. */
 export function normaliseTags(tags: readonly string[]): string[] {

@@ -20,6 +20,7 @@ export async function GET(request: NextRequest): Promise<Response> {
       limit: query.data.limit,
       cursor: query.data.cursor,
       q: query.data.q,
+      trashed: query.data.trashed,
     }),
   );
 }

@@ -5,6 +5,7 @@ import { DocumentStatusSchema, OcrStatusSchema, TextSourceSchema } from './enums
 export const MAX_TITLE_LENGTH = 200;
 export const MAX_TAGS = 32;
 export const MAX_TAG_LENGTH = 64;
+export const MAX_FOLDER_LENGTH = 80;
 export const MAX_PAGE_COUNT = 10_000;
 /** `clientOcrText` limit: 1 MiB of UTF-8 (§7.3). */
 export const MAX_CLIENT_OCR_TEXT_BYTES = 1_048_576;
@@ -13,11 +14,24 @@ export const DocumentTitleSchema = z.string().trim().min(1).max(MAX_TITLE_LENGTH
 export const DocumentTagsSchema = z
   .array(z.string().trim().min(1).max(MAX_TAG_LENGTH))
   .max(MAX_TAGS);
+/**
+ * The folder a document is filed in, by name; there is one level of folders and
+ * a folder exists as long as something is in it. `null` or an empty name means
+ * "no folder" (phones leave nulls out of their requests, so they send `""`).
+ */
+export const DocumentFolderSchema = z
+  .string()
+  .trim()
+  .max(MAX_FOLDER_LENGTH)
+  .nullable()
+  .transform((name) => (name === null || name === '' ? null : name));
 
 export const DocumentSchema = z.object({
   id: UuidSchema,
   title: z.string(),
   tags: z.array(z.string()),
+  folder: z.string().nullable(),
+  favorite: z.boolean(),
   pageCount: z.number().int().nonnegative(),
   sizeBytes: z.number().int().nonnegative().nullable(),
   contentSha256: z.string().nullable(),
@@ -27,6 +41,12 @@ export const DocumentSchema = z.object({
   capturedAt: IsoDateTimeSchema,
   createdAt: IsoDateTimeSchema,
   updatedAt: IsoDateTimeSchema,
+  /**
+   * When the document was put in the trash; null outside it. A trashed document is
+   * complete and can be restored until the trash retention ends.
+   */
+  trashedAt: IsoDateTimeSchema.nullable(),
+  /** When it was deleted for good. Only `updatedSince` listings and `GET /documents/:id` show it. */
   deletedAt: IsoDateTimeSchema.nullable(),
   /**
    * Last change to the page list or to a page's original; null when the document
@@ -46,6 +66,8 @@ export const CreateDocumentRequestSchema = z.object({
   pageCount: z.number().int().min(1).max(MAX_PAGE_COUNT),
   capturedAt: IsoDateTimeSchema,
   tags: DocumentTagsSchema.optional(),
+  folder: DocumentFolderSchema.optional(),
+  favorite: z.boolean().optional(),
   clientOcrText: z
     .string()
     .refine(
@@ -60,14 +82,19 @@ export const UpdateDocumentRequestSchema = z
   .object({
     title: DocumentTitleSchema.optional(),
     tags: DocumentTagsSchema.optional(),
+    folder: DocumentFolderSchema.optional(),
+    favorite: z.boolean().optional(),
+    /** `true` puts the document in the trash, `false` takes it out again. */
+    trashed: z.boolean().optional(),
   })
-  .refine((value) => value.title !== undefined || value.tags !== undefined, {
-    message: 'Provide a title or tags to change.',
+  .refine((value) => Object.values(value).some((field) => field !== undefined), {
+    message: 'Provide a title, tags, a folder, favorite or trashed to change.',
   });
 export type UpdateDocumentRequest = z.infer<typeof UpdateDocumentRequestSchema>;
 
 /**
- * `GET /documents`. Without `updatedSince` the newest changes come first; with
+ * `GET /documents`. Without `updatedSince` the newest changes come first, and
+ * `trashed` chooses between the library (default) and the trash; with
  * it, changes arrive oldest first (and include deletions) so a device can resume
  * a sync from the last `updatedAt` it has seen. `updatedSince` is inclusive
  * (`updatedAt >= updatedSince`): a change in the same millisecond is never
@@ -76,6 +103,10 @@ export type UpdateDocumentRequest = z.infer<typeof UpdateDocumentRequestSchema>;
 export const ListDocumentsQuerySchema = PageQuerySchema.extend({
   updatedSince: IsoDateTimeSchema.optional(),
   q: z.string().trim().min(1).max(200).optional(),
+  trashed: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
 });
 export type ListDocumentsQuery = z.infer<typeof ListDocumentsQuerySchema>;
 
@@ -115,7 +146,7 @@ export const MAX_PAGE_LIST_BODY_BYTES = 8 * 1024 * 1024;
 const PagePointSchema = z.looseObject({ x: z.number(), y: z.number() });
 
 const MarkupStrokeSchema = z.looseObject({
-  /** `pen` or `highlighter` today; newer tools are accepted. */
+  /** `pen`, `highlighter`, `blackout` or `text` today; newer tools are accepted. */
   tool: z.string().min(1).max(32),
   /** ARGB colour as a number, e.g. 4280180479 (0xFF1E5EFF). */
   color: z.number().int().min(0).max(0xffffffff),

@@ -50,13 +50,14 @@ internal data class ExtractTextUiState(
     val actionError: AppError? = null,
 )
 
-/** A document's recognised text: shown per page, copied, shared or saved as a `.txt` file. */
+/** A document's recognised text: shown per page, read aloud, copied, shared or saved as a `.txt` file. */
 @HiltViewModel
 internal class ExtractTextViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     @ApplicationContext private val context: Context,
     private val exporter: DocumentExporter,
     private val dispatchers: AppDispatchers,
+    private val reader: ReadAloud,
     @ApplicationScope private val applicationScope: CoroutineScope,
 ) : ViewModel() {
 
@@ -64,6 +65,8 @@ internal class ExtractTextViewModel @Inject constructor(
 
     private val mutableState = MutableStateFlow(ExtractTextUiState())
     val state: StateFlow<ExtractTextUiState> = mutableState.asStateFlow()
+
+    val readAloud: StateFlow<ReadAloudState> = reader.state
 
     /** The temporary `.txt` copy made for a share, until it is deleted. */
     private var pendingFile: ExportBundle? = null
@@ -88,6 +91,23 @@ internal class ExtractTextViewModel @Inject constructor(
             mutableState.update { it.copy(content = content) }
         }
     }
+
+    fun onReadAloud() {
+        val ready = state.value.content as? TextContent.Ready ?: return
+        reader.start(speechParts(ready.sections.map { it.text }))
+    }
+
+    fun onPlayPause() {
+        if (reader.state.value.status == ReadAloudStatus.PAUSED) reader.resume() else reader.pause()
+    }
+
+    fun onPauseReading() = reader.pause()
+
+    fun onSkip(by: Int) = reader.skip(by)
+
+    fun onNextSpeed() = reader.nextSpeed()
+
+    fun onStopReading() = reader.stop()
 
     /** The name suggested when saving the text as a file. */
     fun fileName(): String = ExportNames.text((state.value.content as? TextContent.Ready)?.title.orEmpty())
@@ -155,7 +175,10 @@ internal class ExtractTextViewModel @Inject constructor(
         applicationScope.launch { exporter.discard(bundle) }
     }
 
-    override fun onCleared() = discardPending()
+    override fun onCleared() {
+        reader.release()
+        discardPending()
+    }
 
     private companion object {
         const val TAG = "ExtractText"

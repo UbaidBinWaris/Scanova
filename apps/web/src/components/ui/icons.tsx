@@ -43,9 +43,24 @@ export const DownloadIcon = (props: IconProps): ReactNode => (
     <path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" />
   </Icon>
 );
+export const UploadIcon = (props: IconProps): ReactNode => (
+  <Icon {...props}>
+    <path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M5 19h14" />
+  </Icon>
+);
 export const TrashIcon = (props: IconProps): ReactNode => (
   <Icon {...props}>
     <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+  </Icon>
+);
+export const StarIcon = (props: IconProps): ReactNode => (
+  <Icon {...props}>
+    <path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z" />
+  </Icon>
+);
+export const FolderIcon = (props: IconProps): ReactNode => (
+  <Icon {...props}>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
   </Icon>
 );
 export const PencilIcon = (props: IconProps): ReactNode => (

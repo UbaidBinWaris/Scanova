@@ -25,8 +25,10 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.GeneralSecurityException
+import java.time.temporal.ChronoUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -50,6 +52,26 @@ interface DocumentRepository {
 
     suspend fun setTags(id: String, tags: List<String>): AppResult<Unit>
 
+    /** The folders in use, A to Z. A folder exists while a document is in it. */
+    fun observeFolders(): Flow<List<String>>
+
+    /** The documents in the trash, most recently trashed first. */
+    fun observeTrash(): Flow<List<Document>>
+
+    /** Files the document in [folder], or takes it out of its folder when that is blank. */
+    suspend fun setFolder(id: String, folder: String): AppResult<Unit>
+
+    suspend fun setFavorite(id: String, favorite: Boolean): AppResult<Unit>
+
+    /**
+     * Moves the document to the trash, on every device. Nothing is lost: [restore] brings it
+     * back until the trash is emptied, [TRASH_RETENTION_DAYS] later.
+     */
+    suspend fun moveToTrash(id: String): AppResult<Unit>
+
+    suspend fun restore(id: String): AppResult<Unit>
+
+    /** Deletes the document for good: from this phone now, from the account as soon as it is reachable. */
     suspend fun delete(id: String): AppResult<Unit>
 
     /** Queues a document whose upload was rejected for another attempt. */
@@ -86,7 +108,10 @@ interface DocumentRepository {
 
     suspend fun deleteExport(file: File)
 
-    /** Removes temporary share files and unreferenced encrypted files left by an interrupted session. */
+    /**
+     * Removes temporary share files, unreferenced encrypted files left by an interrupted session,
+     * and documents that were in the trash for too long and that no server knows about.
+     */
     suspend fun cleanUpLeftovers()
 }
 
@@ -124,6 +149,31 @@ internal class DocumentRepositoryImpl(
     override suspend fun setTags(id: String, tags: List<String>): AppResult<Unit> {
         val clean = normalizeTags(tags).take(MAX_TAGS).map { it.take(MAX_TAG_LENGTH) }
         return edit(id) { it.copy(tags = encodeTags(clean)) }
+    }
+
+    override fun observeFolders(): Flow<List<String>> = dao.observeFolders().map { distinctFolders(it) }
+
+    override fun observeTrash(): Flow<List<Document>> =
+        dao.observeTrash().map { rows -> rows.map(DocumentEntity::toDomain) }
+
+    override suspend fun setFolder(id: String, folder: String): AppResult<Unit> {
+        val typed = cleanFolderName(folder)
+        // Keep the spelling of a folder that exists already.
+        val name = dao.observeFolders().first().firstOrNull { isSameFolder(it, typed) } ?: typed
+        return edit(id) { it.copy(folder = name) }
+    }
+
+    override suspend fun setFavorite(id: String, favorite: Boolean): AppResult<Unit> =
+        edit(id) { it.copy(favorite = favorite) }
+
+    override suspend fun moveToTrash(id: String): AppResult<Unit> =
+        edit(id) { it.copy(trashedAt = it.trashedAt ?: clock.now().toEpochMilli()) }
+
+    override suspend fun restore(id: String): AppResult<Unit> {
+        val restored = edit(id) { it.copy(trashedAt = null) }
+        // A document that never reached the account is waiting to be sent again.
+        if (restored is AppResult.Success) syncScheduler.requestSync()
+        return restored
     }
 
     private suspend fun edit(id: String, change: (DocumentEntity) -> DocumentEntity): AppResult<Unit> {
@@ -236,7 +286,11 @@ internal class DocumentRepositoryImpl(
         withContext(dispatchers.io) { exports.deleteAll() }
         try {
             // Never while a sync runs: a page restore stores files before the rows that use them.
-            syncRunner.exclusive { documentFiles.sweepOrphans() }
+            syncRunner.exclusive {
+                val expired = clock.now().minus(TRASH_RETENTION_DAYS, ChronoUnit.DAYS).toEpochMilli()
+                dao.getExpiredLocalTrash(expired).forEach { documentFiles.deleteDocument(it) }
+                documentFiles.sweepOrphans()
+            }
         } catch (e: IOException) {
             ScanovaLog.warn(TAG, "orphan_sweep_failed", e)
         }

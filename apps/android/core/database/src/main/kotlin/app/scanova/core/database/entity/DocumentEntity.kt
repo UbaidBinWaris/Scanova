@@ -40,7 +40,7 @@ data class DocumentEntity(
     val remoteCreated: Boolean,
     /** `PUT /documents/:id/file` has succeeded. */
     val fileUploaded: Boolean,
-    /** Title or tags were changed here after the last successful push. */
+    /** Title, tags, folder, favourite or trash were changed here after the last successful push. */
     val metadataDirty: Boolean,
     /** Server-side OCR status (`NONE`, `PENDING`, `DONE`, `FAILED`). */
     val ocrStatus: String,
@@ -76,4 +76,12 @@ data class DocumentEntity(
      */
     @ColumnInfo(defaultValue = "0")
     val analysisVersion: Int = 0,
+    /** The folder the document is filed in; empty for none. A folder exists while a document is in it. */
+    @ColumnInfo(defaultValue = "")
+    val folder: String = "",
+    @ColumnInfo(defaultValue = "0")
+    val favorite: Boolean = false,
+    /** When the document was moved to the trash; null while it is in the library. */
+    @ColumnInfo(defaultValue = "NULL")
+    val trashedAt: Long? = null,
 )

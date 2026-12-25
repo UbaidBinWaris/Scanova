@@ -172,6 +172,8 @@ export interface WebConfig {
   readonly serviceToken: string;
   /** Key material for the encrypted session cookie. */
   readonly cookieSecret: string;
+  /** Largest file the API accepts (`MAX_UPLOAD_BYTES`). */
+  readonly maxUploadBytes: number;
   /** Origin of the member portal, e.g. `https://scanova.example.org`. */
   readonly siteOrigin: string;
   /** Origin of the admin console; null when it is not served (no admin host). */

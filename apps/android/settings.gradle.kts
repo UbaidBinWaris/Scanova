@@ -32,6 +32,7 @@ include(":core:database")
 include(":core:network")
 include(":core:data")
 include(":core:ml")
+include(":core:codes")
 
 include(":feature:pairing")
 include(":feature:auth")

@@ -37,7 +37,16 @@ class MlKitTextEngine @Inject constructor() : TextEngine {
             recognizer.process(InputImage.fromBitmap(image, PageOrientation.normalizeTurn(turn)))
                 .addOnSuccessListener { text ->
                     val lines = text.textBlocks.flatMap { block ->
-                        block.lines.map { line -> RecognizedLine(line.text, line.angle, line.confidence) }
+                        block.lines.map { line ->
+                            RecognizedLine(
+                                text = line.text,
+                                angle = line.angle,
+                                confidence = line.confidence,
+                                words = line.elements.mapNotNull { word ->
+                                    word.boundingBox?.let { RecognizedWord(word.text, it.left, it.top, it.right, it.bottom) }
+                                },
+                            )
+                        }
                     }
                     if (continuation.isActive) continuation.resume(RecognizedText(lines))
                 }

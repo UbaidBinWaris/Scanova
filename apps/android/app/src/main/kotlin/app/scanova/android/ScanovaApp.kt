@@ -12,6 +12,7 @@ import androidx.navigation.NavController
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import app.scanova.android.entry.EntryRequest
 import app.scanova.android.update.UpdateHost
 import app.scanova.core.data.model.AppTool
 import app.scanova.core.designsystem.component.LoadingState
@@ -31,6 +32,7 @@ import app.scanova.feature.scan.navigation.scanGraph
 import app.scanova.feature.settings.navigation.navigateToSettings
 import app.scanova.feature.settings.navigation.settingsScreens
 import app.scanova.feature.tools.navigation.navigateToExtractText
+import app.scanova.feature.tools.navigation.navigateToImport
 import app.scanova.feature.tools.navigation.navigateToSave
 import app.scanova.feature.tools.navigation.navigateToShare
 import app.scanova.feature.tools.navigation.navigateToTool
@@ -103,6 +105,18 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
         if (!state.signedIn) navController.navigate(ServerDestination(code))
     }
 
+    // The share menu, a shortcut or the quick-settings tile.
+    LaunchedEffect(state.pendingRequest) {
+        val request = state.pendingRequest ?: return@LaunchedEffect
+        rootViewModel.onEntryRequestStarted()
+        when (request) {
+            EntryRequest.Scan -> navController.navigateToScan()
+            EntryRequest.ScanIdCard -> navController.navigateToScan(idCard = true)
+            EntryRequest.ChooseFiles -> navController.navigateToTool(AppTool.IMPORT_FILES)
+            is EntryRequest.ImportFiles -> navController.navigateToImport(request.uris)
+        }
+    }
+
     val startTool: (AppTool) -> Unit = { tool ->
         when (tool) {
             AppTool.ID_CARD -> navController.navigateToScan(idCard = true)
@@ -117,7 +131,6 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
             navController = navController,
             onScan = { navController.navigateToScan() },
             onTool = startTool,
-            onShowAllTools = { navController.selectTab(MainTab.TOOLS) },
             onEditDocument = { documentId, pageIndex -> navController.navigateToEditor(documentId, pageIndex) },
             onShareDocuments = { documentIds -> navController.navigateToShare(documentIds) },
             onExtractText = { documentId -> navController.navigateToExtractText(documentId) },
@@ -140,7 +153,7 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
             navController = navController,
             onScan = { idCard -> navController.navigateToScan(idCard) },
             onOpenDocument = { documentId -> navController.navigateToDocument(documentId) },
-            onEditDocument = { documentId -> navController.navigateToEditor(documentId) },
+            onSignDocument = { documentId -> navController.navigateToEditor(documentId, markup = true) },
             onImportPhotos = { pictureUris -> navController.navigateToPhotoImport(pictureUris) },
         )
         settingsScreens(

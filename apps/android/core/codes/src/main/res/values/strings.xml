@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_codes_camera_unavailable">The camera could not be started.</string>
+    <string name="core_codes_permission_title">Camera access is needed</string>
+    <string name="core_codes_permission_allow">Allow camera</string>
+    <string name="core_codes_permission_settings">Open app settings</string>
+</resources>

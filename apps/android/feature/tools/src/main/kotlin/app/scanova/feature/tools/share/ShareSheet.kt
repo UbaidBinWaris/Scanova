@@ -2,6 +2,7 @@ package app.scanova.feature.tools.share
 
 import android.content.ActivityNotFoundException
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
@@ -10,8 +11,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,6 +30,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ViewDay
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.scanova.core.common.result.AppError
 import app.scanova.core.data.export.ExportFormat
 import app.scanova.core.data.export.ImageQuality
+import app.scanova.core.data.export.PdfOptions
 import app.scanova.core.designsystem.component.BannerTone
 import app.scanova.core.designsystem.component.MessageBanner
 import app.scanova.core.designsystem.component.PrimaryButton
@@ -86,7 +93,9 @@ import kotlinx.coroutines.launch
  * The share sheet for one or more documents, or with [SheetPurpose.SAVE] the
  * "Save to device" sheet: the same formats (PDF, JPEG per page, long JPEG,
  * text) and quality, then the system's save dialog. [initialFormat]
- * preselects a format (e.g. "Share as images" from the Tools tab); [onClose]
+ * preselects a format (e.g. "Share as images" from the Tools tab);
+ * [startWithPassword] opens at the PDF password ("Protect PDF");
+ * [startPrinting] goes on to the print screen by itself ("Print"); [onClose]
  * pops the sheet's destination once it has slid away.
  */
 @Composable
@@ -95,6 +104,8 @@ internal fun ShareSheetRoute(
     initialFormat: ExportFormat?,
     onClose: () -> Unit,
     purpose: SheetPurpose = SheetPurpose.SHARE,
+    startWithPassword: Boolean = false,
+    startPrinting: Boolean = false,
     viewModel: ShareViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(Unit) { viewModel.start(documentIds, initialFormat) }
@@ -136,6 +147,21 @@ internal fun ShareSheetRoute(
         }
     }
 
+    val activity = LocalActivity.current
+    var printStarted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.content) {
+        if (startPrinting && !printStarted && state.content == ShareContent.Ready) {
+            printStarted = true
+            viewModel.onPrint()
+        }
+    }
+    LaunchedEffect(state.readyToPrint) {
+        val bundle = state.readyToPrint ?: return@LaunchedEffect
+        viewModel.onPrintLaunched()
+        val adapter = PdfPrintAdapter(bundle.files.single(), state.pageCount, viewModel::onPrintFinished)
+        if (activity == null || !PdfPrintAdapter.print(activity, adapter)) viewModel.onPrintFailed()
+    }
+
     // One "save as" dialog per kind of file, each suggesting the export's own file name.
     val savePdf = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(SaveFileKind.PDF.mimeType),
@@ -167,15 +193,28 @@ internal fun ShareSheetRoute(
         }
     }
 
-    SheetFrame(visibility = visibility, onDismissRequest = close) {
+    val actions: @Composable ColumnScope.() -> Unit = {
+        Actions(
+            state = state,
+            purpose = purpose,
+            onPrint = (viewModel::onPrint).takeIf { state.canPrint && PdfPrintAdapter.isSupported(context) },
+            onShare = viewModel::onShare,
+            onSave = viewModel::onSave,
+            onStop = viewModel::onStop,
+        )
+    }
+    SheetFrame(
+        visibility = visibility,
+        onDismissRequest = close,
+        footer = actions.takeIf { state.content == ShareContent.Ready },
+    ) {
         ShareSheetContent(
             state = state,
             purpose = purpose,
             onFormat = viewModel::onFormat,
             onQuality = viewModel::onQuality,
-            onShare = viewModel::onShare,
-            onSave = viewModel::onSave,
-            onStop = viewModel::onStop,
+            onPdfOptions = viewModel::onPdfOptions,
+            startWithPassword = startWithPassword,
             onRetryLoad = viewModel::onRetryLoad,
             onClose = close,
         )
@@ -188,9 +227,8 @@ private fun ShareSheetContent(
     purpose: SheetPurpose,
     onFormat: (ExportFormat) -> Unit,
     onQuality: (ImageQuality) -> Unit,
-    onShare: () -> Unit,
-    onSave: () -> Unit,
-    onStop: () -> Unit,
+    onPdfOptions: (PdfOptions) -> Unit,
+    startWithPassword: Boolean,
     onRetryLoad: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -240,7 +278,7 @@ private fun ShareSheetContent(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        ShareContent.Ready -> ReadyContent(state, purpose, onFormat, onQuality, onShare, onSave, onStop)
+        ShareContent.Ready -> ReadyContent(state, purpose, onFormat, onQuality, onPdfOptions, startWithPassword)
     }
 }
 
@@ -250,9 +288,8 @@ private fun ReadyContent(
     purpose: SheetPurpose,
     onFormat: (ExportFormat) -> Unit,
     onQuality: (ImageQuality) -> Unit,
-    onShare: () -> Unit,
-    onSave: () -> Unit,
-    onStop: () -> Unit,
+    onPdfOptions: (PdfOptions) -> Unit,
+    startWithPassword: Boolean,
 ) {
     val working = state.working != null
     Label(stringResource(R.string.feature_tools_share_format))
@@ -261,7 +298,10 @@ private fun ReadyContent(
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         ExportFormat.entries.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                modifier = Modifier.height(IntrinsicSize.Min),
+            ) {
                 row.forEach { format ->
                     FormatOption(
                         format = format,
@@ -269,22 +309,21 @@ private fun ReadyContent(
                         available = state.isAvailable(format),
                         enabled = !working,
                         onClick = { onFormat(format) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
             }
         }
     }
 
-    Spacer(Modifier.height(Spacing.xl))
-    val usesImages = state.format == ExportFormat.IMAGES || state.format == ExportFormat.LONG_IMAGE
+    Spacer(Modifier.height(Spacing.lg))
     Label(stringResource(R.string.feature_tools_share_quality))
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
         ImageQuality.entries.forEachIndexed { index, quality ->
             SegmentedButton(
                 selected = state.quality == quality,
                 onClick = { onQuality(quality) },
-                enabled = usesImages && !working,
+                enabled = state.usesQuality && !working,
                 shape = SegmentedButtonDefaults.itemShape(index, ImageQuality.entries.size),
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
@@ -294,14 +333,29 @@ private fun ReadyContent(
     }
     Text(
         text = stringResource(
-            if (usesImages) R.string.feature_tools_share_quality_hint else R.string.feature_tools_share_quality_not_used,
+            when {
+                state.usesQuality -> R.string.feature_tools_share_quality_hint
+                state.format == ExportFormat.TEXT -> R.string.feature_tools_share_quality_not_used
+                else -> R.string.feature_tools_format_needs_android_11
+            },
         ),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = Spacing.sm, start = Spacing.xs),
     )
 
-    Spacer(Modifier.height(Spacing.xl))
+    if (state.format == ExportFormat.PDF) {
+        Spacer(Modifier.height(Spacing.lg))
+        PdfOptionsSection(
+            options = state.pdf,
+            canChangePages = state.canChangePages,
+            enabled = !working,
+            onOptions = onPdfOptions,
+            startWithPassword = startWithPassword,
+        )
+    }
+
+    Spacer(Modifier.height(Spacing.lg))
     state.summary?.let { summary ->
         Text(
             text = stringResource(
@@ -316,62 +370,73 @@ private fun ReadyContent(
     }
     MessageBanner(
         text = stringResource(
-            when (purpose) {
-                SheetPurpose.SHARE -> R.string.feature_tools_share_unencrypted_notice
-                SheetPurpose.SAVE -> R.string.feature_tools_save_unencrypted_notice
+            when {
+                state.isProtected -> R.string.feature_tools_share_password_notice
+                purpose == SheetPurpose.SHARE -> R.string.feature_tools_share_unencrypted_notice
+                else -> R.string.feature_tools_save_unencrypted_notice
             },
         ),
         tone = BannerTone.Info,
     )
+}
 
-    state.error?.let { error ->
-        Spacer(Modifier.height(Spacing.md))
-        MessageBanner(text = shareErrorMessage(error))
-    }
+/** What the sheet does and how it went, always in view: print or save, and below them the main action. */
+@Composable
+private fun Actions(
+    state: ShareUiState,
+    purpose: SheetPurpose,
+    onPrint: (() -> Unit)?,
+    onShare: () -> Unit,
+    onSave: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val working = state.working != null
+    state.error?.let { MessageBanner(text = shareErrorMessage(it)) }
     state.savedCount?.let { count ->
-        Spacer(Modifier.height(Spacing.md))
         MessageBanner(
             text = pluralStringResource(R.plurals.feature_tools_share_saved, count, count),
             tone = BannerTone.Info,
         )
     }
-
-    Spacer(Modifier.height(Spacing.lg))
-    WorkingLine(state)
-    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
-        when {
-            working -> QuietButton(
-                text = stringResource(R.string.feature_tools_action_stop),
-                onClick = onStop,
-                modifier = Modifier.weight(1f),
-            )
-            // Saving is this sheet's one action; sharing has a sheet of its own.
-            purpose == SheetPurpose.SAVE -> Unit
-            else -> SecondaryButton(
+    when {
+        working -> WorkingLine(state, onStop)
+        // Saving is this sheet's one action; sharing has a sheet of its own.
+        purpose == SheetPurpose.SAVE -> Unit
+        else -> Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            if (onPrint != null) {
+                SecondaryButton(
+                    text = stringResource(R.string.feature_tools_share_print),
+                    onClick = onPrint,
+                    icon = Icons.Rounded.Print,
+                    modifier = Modifier.weight(PRINT_WEIGHT),
+                )
+            }
+            SecondaryButton(
                 text = stringResource(R.string.feature_tools_share_save),
                 onClick = onSave,
                 icon = Icons.Rounded.Download,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        when (purpose) {
-            SheetPurpose.SHARE -> PrimaryButton(
-                text = stringResource(R.string.feature_tools_share_action),
-                onClick = onShare,
-                icon = Icons.Rounded.Share,
-                loading = working,
-                enabled = state.isAvailable(state.format),
-                modifier = Modifier.weight(1f),
-            )
-            SheetPurpose.SAVE -> PrimaryButton(
-                text = stringResource(saveActionLabel(state.format)),
-                onClick = onSave,
-                icon = Icons.Rounded.Download,
-                loading = working,
                 enabled = state.isAvailable(state.format),
                 modifier = Modifier.weight(1f),
             )
         }
+    }
+    when (purpose) {
+        SheetPurpose.SHARE -> PrimaryButton(
+            text = stringResource(R.string.feature_tools_share_action),
+            onClick = onShare,
+            icon = Icons.Rounded.Share,
+            loading = working,
+            enabled = state.isAvailable(state.format),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        SheetPurpose.SAVE -> PrimaryButton(
+            text = stringResource(saveActionLabel(state.format)),
+            onClick = onSave,
+            icon = Icons.Rounded.Download,
+            loading = working,
+            enabled = state.isAvailable(state.format),
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -383,24 +448,23 @@ private fun saveActionLabel(format: ExportFormat): Int = when (format) {
     ExportFormat.TEXT -> R.string.feature_tools_save_action_text
 }
 
-/** Progress of the export, in a fixed-height line so the buttons never jump. */
+/** Progress of the export and the way to stop it, in the place of the buttons it replaces. */
 @Composable
-private fun WorkingLine(state: ShareUiState) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(WorkingLineHeight)
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-    ) {
-        if (state.working != null) {
-            val progress = state.progress
+private fun WorkingLine(state: ShareUiState, onStop: () -> Unit) {
+    val progress = state.progress
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
             if (progress.total > 0) {
                 val fraction by animateFloatAsState(progress.fraction, Motion.quick(), label = "shareProgress")
                 LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
             } else {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
-            Spacer(Modifier.height(Spacing.sm))
             Text(
                 text = if (progress.total > 0) {
                     stringResource(R.string.feature_tools_share_preparing_count, progress.done, progress.total)
@@ -411,6 +475,7 @@ private fun WorkingLine(state: ShareUiState) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        QuietButton(text = stringResource(R.string.feature_tools_action_stop), onClick = onStop)
     }
 }
 
@@ -449,11 +514,14 @@ private fun FormatOption(
             modifier = Modifier.padding(Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
                 Surface(
                     shape = MaterialTheme.shapes.medium,
                     color = looks.accent.container(dark),
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(32.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -464,7 +532,14 @@ private fun FormatOption(
                         )
                     }
                 }
-                Spacer(Modifier.weight(1f))
+                Text(
+                    text = stringResource(looks.label),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 if (selected) {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
@@ -475,17 +550,9 @@ private fun FormatOption(
                 }
             }
             Text(
-                text = stringResource(looks.label),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
                 text = stringResource(if (available) looks.description else looks.unavailable),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                minLines = 2,
                 maxLines = 3,
             )
         }
@@ -522,6 +589,7 @@ private fun subtitle(state: ShareUiState): String {
 @Composable
 private fun shareErrorMessage(error: AppError): String = when (error) {
     AppError.Unexpected("share_unavailable") -> stringResource(R.string.feature_tools_share_error_no_app)
+    AppError.Unexpected("print_unavailable") -> stringResource(R.string.feature_tools_share_error_print)
     AppError.Unexpected("save_failed") -> stringResource(R.string.feature_tools_share_error_save)
     AppError.Unexpected("pdf_render_unsupported") -> stringResource(R.string.feature_tools_error_needs_android_11)
     AppError.Unexpected("out_of_memory") -> stringResource(R.string.feature_tools_error_too_large)
@@ -570,8 +638,11 @@ private fun ExportFormat.looks(): FormatLooks = when (this) {
 private fun ImageQuality.label(): Int = when (this) {
     ImageQuality.HIGH -> R.string.feature_tools_quality_high
     ImageQuality.MEDIUM -> R.string.feature_tools_quality_medium
+    ImageQuality.SMALL -> R.string.feature_tools_quality_small
 }
 
 private const val DISABLED_ALPHA = 0.5f
+
+/** "Print" is a shorter word than "Save to device". */
+private const val PRINT_WEIGHT = 0.7f
 private val LoadingHeight = 240.dp
-private val WorkingLineHeight = 40.dp

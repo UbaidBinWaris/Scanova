@@ -45,7 +45,7 @@ data class PageEdit(
     val brightness: Float = 0f,
     /** -1..1; 0 leaves the image as the filter made it. */
     val contrast: Float = 0f,
-    /** Pen and highlighter strokes, drawn on top of the finished page. */
+    /** Pen and highlighter strokes, text and blackouts, drawn on top of the finished page. */
     val markup: List<MarkupStroke> = emptyList(),
     /**
      * Where each part of a curled page lies in the upright original (from the
@@ -145,17 +145,20 @@ data class PageMesh(
 }
 
 /**
- * One freehand stroke. Coordinates are fractions of the *finished* page, so
- * markup survives a re-render at another resolution.
+ * One thing drawn on a page: a freehand stroke, or what its [tool] says.
+ * Coordinates are fractions of the *finished* page, so markup survives a
+ * re-render at another resolution.
  */
 @Serializable
 data class MarkupStroke(
     val tool: MarkupTool,
     /** ARGB colour, e.g. 0xFF1E5EFF. */
     val color: Long,
-    /** Stroke width as a fraction of the page's width. */
+    /** Stroke width as a fraction of the page's width; for text, the height of its letters. */
     val width: Float,
     val points: List<PagePoint>,
+    /** What a [MarkupTool.TEXT] says; lines are separated by "\n". */
+    val text: String? = null,
 )
 
 @Serializable
@@ -164,6 +167,18 @@ enum class MarkupTool {
 
     /** Drawn translucent, under the page's dark strokes. */
     @SerialName("highlighter") HIGHLIGHTER,
+
+    /**
+     * A filled rectangle between two opposite corners, hiding what is below it.
+     *
+     * A tool an app does not know makes the whole recipe unreadable to it, and it
+     * then edits the page's current image. That is wanted here: ignoring a
+     * blackout would bring the hidden words back.
+     */
+    @SerialName("blackout") BLACKOUT,
+
+    /** [MarkupStroke.text] from the first point (top left of the first line) towards the second, which turns with the page. */
+    @SerialName("text") TEXT,
 }
 
 /** Stable [PageEdit.layout] ids, stored in recipes: never renamed or reused. */

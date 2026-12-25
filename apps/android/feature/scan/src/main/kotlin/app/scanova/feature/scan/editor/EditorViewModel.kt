@@ -18,6 +18,8 @@ import app.scanova.core.data.model.PageEdit
 import app.scanova.core.data.model.PageLayouts
 import app.scanova.core.data.model.PagePoint
 import app.scanova.core.data.pdf.PdfWriter
+import app.scanova.core.data.signature.Signature
+import app.scanova.core.data.signature.SignatureStore
 import app.scanova.feature.scan.cleanup.CleanedPages
 import app.scanova.feature.scan.cleanup.PageCleaner
 import app.scanova.feature.scan.filter.ServerCleanup
@@ -31,6 +33,7 @@ import app.scanova.feature.scan.ocr.PageTextRecognizer
 import app.scanova.feature.scan.render.LivePreviewController
 import app.scanova.feature.scan.render.LiveState
 import app.scanova.feature.scan.render.MarkupGeometry
+import app.scanova.feature.scan.render.MarkupPainter
 import app.scanova.feature.scan.render.PageLook
 import app.scanova.feature.scan.render.PageRecipeRenderer
 import app.scanova.feature.scan.render.PreviewMaker
@@ -77,6 +80,13 @@ internal data class EditorPage(
 
     /** "Flatten" applies: the page has its original to flatten from and is not an app-made ID card page. */
     val canFlatten: Boolean get() = source.hasOriginal && edit.layout != PageLayouts.ID_CARD
+
+    /**
+     * Something on the page is blacked out. A new outline would shift the page
+     * below its markup and could uncover it, so crop and "Flatten" wait until
+     * the blackout is removed. Turning the page turns its markup too.
+     */
+    val outlineLocked: Boolean get() = MarkupGeometry.hasBlackout(edit.markup)
 
     val changed: Boolean get() = edit != initialEdit
 
@@ -145,6 +155,14 @@ internal data class EditorUiState(
     val markupWidth: Int = 1,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
+    /** The signature kept on this phone, if any. */
+    val signature: Signature? = null,
+    /** The signature pad is open. */
+    val signing: Boolean = false,
+    /** Text for the page is being typed. */
+    val writing: Boolean = false,
+    /** A signature or text that is being put in its place on the selected page. */
+    val placing: Placing? = null,
     val crop: CropSession? = null,
     /** Pages the curl model is looking at ("Flatten", or a flattened page's new crop). */
     val flatteningPageIds: Set<String> = emptySet(),
@@ -200,6 +218,7 @@ internal class EditorViewModel @Inject constructor(
     private val clock: TimeSource,
     private val curlExaminer: CurlExaminer,
     private val cleaner: PageCleaner,
+    private val signatures: SignatureStore,
     cleanedPages: CleanedPages,
 ) : ViewModel() {
 
@@ -207,7 +226,9 @@ internal class EditorViewModel @Inject constructor(
     private val documentId = destination.documentId
     private val detector = DocumentDetector()
 
-    private val mutableState = MutableStateFlow(EditorUiState())
+    private val mutableState = MutableStateFlow(
+        EditorUiState(tab = if (destination.markup) EditorTab.MARKUP else EditorTab.IMAGES),
+    )
     val state: StateFlow<EditorUiState> = mutableState.asStateFlow()
 
     private var initialOrder: List<String> = emptyList()
@@ -232,6 +253,7 @@ internal class EditorViewModel @Inject constructor(
     init {
         viewModelScope.launch { live.state.collect { liveState -> mutableState.update { it.copy(live = liveState) } } }
         viewModelScope.launch { cleaner.available.collect { available -> mutableState.update { it.copy(cleanupAvailable = available) } } }
+        viewModelScope.launch { signatures.signature.collect { saved -> mutableState.update { it.copy(signature = saved) } } }
         renderWorker = viewModelScope.launch { for (pageId in renderQueue) renderPage(pageId) }
         load()
     }
@@ -271,11 +293,13 @@ internal class EditorViewModel @Inject constructor(
 
     fun onPageSelected(pageId: String) {
         if (mutableState.value.crop != null) return
+        if (pageId != mutableState.value.selected?.id) onPlace()
         mutableState.update { if (it.pages.any { page -> page.id == pageId }) it.copy(selectedPageId = pageId) else it }
         refreshSelection()
     }
 
     fun onTabSelected(tab: EditorTab) {
+        if (tab != mutableState.value.tab) onPlace()
         mutableState.update { it.copy(tab = tab) }
     }
 
@@ -398,7 +422,7 @@ internal class EditorViewModel @Inject constructor(
     fun onCropStart() {
         val page = mutableState.value.selected ?: return
         // Not while the curl model is looking at this page: its answer belongs to the current outline.
-        if (!page.source.hasOriginal || !editable() || page.id in mutableState.value.flatteningPageIds) return
+        if (!page.source.hasOriginal || page.outlineLocked || !editable() || page.id in mutableState.value.flatteningPageIds) return
         viewModelScope.launch {
             val upright = uprightOriginal(page)
             if (upright == null) {
@@ -431,7 +455,7 @@ internal class EditorViewModel @Inject constructor(
      */
     fun onFlattenToggled() {
         val page = mutableState.value.selected ?: return
-        if (!page.canFlatten || !editable() || page.id in mutableState.value.flatteningPageIds) return
+        if (!page.canFlatten || page.outlineLocked || !editable() || page.id in mutableState.value.flatteningPageIds) return
         if (page.edit.flatten != null) {
             changePage(page.id) { it.copy(flatten = null) }
             return
@@ -529,6 +553,7 @@ internal class EditorViewModel @Inject constructor(
     // ── Markup ──────────────────────────────────────────────────────────
 
     fun onMarkupToolSelected(tool: MarkupTool) {
+        onPlace()
         mutableState.update { it.copy(markupTool = tool, markupColor = 0) }
     }
 
@@ -551,6 +576,94 @@ internal class EditorViewModel @Inject constructor(
             points = points,
         )
         changeMarkup { it + stroke }
+    }
+
+    /** The rectangle between two corners is blacked out; a tap covers nothing. */
+    fun onBlackout(from: PagePoint, to: PagePoint) {
+        if (abs(from.x - to.x) < MIN_BLACKOUT || abs(from.y - to.y) < MIN_BLACKOUT) return
+        changeMarkup { it + MarkupStroke(MarkupTool.BLACKOUT, MarkupPalette.BLACKOUT, width = 0f, points = listOf(from, to)) }
+    }
+
+    // ── Signature and text ──────────────────────────────────────────────
+
+    /** "Sign": the kept signature goes onto the page, or the pad opens for a first one. */
+    fun onSign() {
+        if (!editable()) return
+        onPlace()
+        val saved = mutableState.value.signature
+        if (saved == null) onSignaturePadOpened() else startPlacing(PlacedContent.Signed(saved))
+    }
+
+    fun onSignaturePadOpened() {
+        mutableState.update { it.copy(signing = true) }
+    }
+
+    fun onSignaturePadDismissed() {
+        mutableState.update { it.copy(signing = false) }
+    }
+
+    /** A signature was drawn; with [keep] it is there next time, without it none is. */
+    fun onSignatureDrawn(signature: Signature, keep: Boolean) {
+        mutableState.update { it.copy(signing = false) }
+        viewModelScope.launch { if (keep) signatures.save(signature) else signatures.forget() }
+        val placing = mutableState.value.placing
+        if (placing?.content is PlacedContent.Signed) {
+            mutableState.update { it.copy(placing = placing.withContent(PlacedContent.Signed(signature), selectedAspect())) }
+        } else {
+            startPlacing(PlacedContent.Signed(signature))
+        }
+    }
+
+    /** "Text": asks what to write. While text is being placed, changes it. */
+    fun onWrite() {
+        if (!editable()) return
+        if (mutableState.value.placing?.content !is PlacedContent.Written) onPlace()
+        mutableState.update { it.copy(writing = true) }
+    }
+
+    fun onWriteDismissed() {
+        mutableState.update { it.copy(writing = false) }
+    }
+
+    fun onTextWritten(text: String) {
+        mutableState.update { it.copy(writing = false) }
+        val lines = text.lines().joinToString("\n") { it.trimEnd() }.trim('\n')
+        if (lines.isBlank()) return
+        val (width, height) = MarkupPainter.measure(lines)
+        val content = PlacedContent.Written(lines, width, height)
+        val placing = mutableState.value.placing
+        if (placing?.content is PlacedContent.Written) {
+            mutableState.update { it.copy(placing = placing.withContent(content, selectedAspect())) }
+        } else {
+            startPlacing(content)
+        }
+    }
+
+    private fun startPlacing(content: PlacedContent) {
+        val color = MarkupPalette.colors(MarkupTool.PEN).first()
+        mutableState.update { it.copy(placing = Placing.start(content, color, selectedAspect())) }
+    }
+
+    fun onPlacingMoved(dx: Float, dy: Float) = changePlacing { it.moved(dx, dy, selectedAspect()) }
+
+    fun onPlacingScaled(factor: Float) = changePlacing { it.scaled(factor, selectedAspect()) }
+
+    fun onPlacingColor(color: Long) = changePlacing { it.copy(color = color) }
+
+    private fun changePlacing(change: (Placing) -> Placing) {
+        mutableState.update { state -> state.placing?.let { state.copy(placing = change(it)) } ?: state }
+    }
+
+    fun onPlacingCancelled() {
+        mutableState.update { it.copy(placing = null) }
+    }
+
+    /** What is being placed becomes part of the page's markup (and can be undone like a stroke). */
+    fun onPlace() {
+        val placing = mutableState.value.placing ?: return
+        val markup = placing.toMarkup(selectedAspect())
+        mutableState.update { it.copy(placing = null) }
+        changeMarkup { it + markup }
     }
 
     fun onUndo() {
@@ -595,6 +708,10 @@ internal class EditorViewModel @Inject constructor(
             onCropCancel()
             return
         }
+        if (state.placing != null) {
+            onPlacingCancelled()
+            return
+        }
         if (state.hasChanges) {
             mutableState.update { it.copy(confirmingDiscard = true) }
         } else {
@@ -627,6 +744,7 @@ internal class EditorViewModel @Inject constructor(
         if (current.crop != null) {
             onCropApply()
         }
+        onPlace()
         if (mutableState.value.flatteningPageIds.isNotEmpty()) {
             // The curl model is still deciding a page's flattening: save once it has answered, not without it.
             mutableState.update { it.copy(finishing = true) }
@@ -743,7 +861,10 @@ internal class EditorViewModel @Inject constructor(
         val target = page.renderEdit
         val bytes = loadSourceBytes(page) ?: return false
         // Text depends on what is on the page: read it again only when the geometry changed.
-        val readText = edit.geometryKey != page.initialEdit.geometryKey
+        // or something was written on it or blacked out.
+        val written = edit.markup.filter(MarkupGeometry::changesText)
+        val readText = edit.geometryKey != page.initialEdit.geometryKey ||
+            written != page.initialEdit.markup.filter(MarkupGeometry::changesText)
         // Server clean-up: the page's cleaned layer for this geometry, asked of the server first when none is kept.
         val wantsCleanup = ServerCleanup.isCleanup(target.filter)
         val cleaned = if (wantsCleanup) {
@@ -759,7 +880,14 @@ internal class EditorViewModel @Inject constructor(
                     rendered = renderer.render(source, target, PageFinisher.PAGE_LONG_EDGE, keepFlat = readText, cleaned = cleaned)
                     source.recycle()
                     val image = rendered.page
-                    val text = if (readText) rendered.flat?.let { textRecognizer.recognize(it) } else null
+                    val text = if (readText) {
+                        rendered.flat?.let { flat ->
+                            renderer.drawMarkup(flat, written)
+                            textRecognizer.recognize(flat)
+                        }
+                    } else {
+                        null
+                    }
                     RenderOutput(
                         jpeg = Bitmaps.toJpeg(image, PageFinisher.PAGE_JPEG_QUALITY),
                         width = image.width,
@@ -790,7 +918,12 @@ internal class EditorViewModel @Inject constructor(
                 image = handle,
                 width = output.width,
                 height = output.height,
-                ocrText = output.text?.takeIf { it.isNotBlank() } ?: page.source.ocrText,
+                ocrText = when {
+                    !output.text.isNullOrBlank() -> output.text
+                    // The page's old text still has the words that are covered now: better none than those.
+                    readText && MarkupGeometry.hasBlackout(edit.markup) -> ""
+                    else -> page.source.ocrText
+                },
                 // A recipe only means something next to an original it can be replayed on.
                 edit = if (page.source.hasOriginal) edit else null,
             )
@@ -859,6 +992,9 @@ internal class EditorViewModel @Inject constructor(
         const val RENDER_SOURCE_LONG_EDGE = 4096
         const val MIN_RENDER_SOURCE_LONG_EDGE = 1600
         const val CROP_LONG_EDGE = 1600
+
+        /** Smallest side of a blackout, as a share of the page: less is a tap. */
+        const val MIN_BLACKOUT = 0.004f
     }
 }
 

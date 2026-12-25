@@ -1,5 +1,6 @@
 package app.scanova.feature.scan.editor
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
@@ -7,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,34 +17,32 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.RotateLeft
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
-import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Highlight
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -60,11 +60,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.scanova.core.data.model.MarkupStroke
@@ -100,6 +102,9 @@ internal fun EditorPager(
     onPageSelected: (String) -> Unit,
     onPreviewNeeded: (String) -> Unit,
     onStroke: (List<PagePoint>) -> Unit,
+    onBlackout: (PagePoint, PagePoint) -> Unit,
+    onPlacingMoved: (Float, Float) -> Unit,
+    onPlacingScaled: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val pages = state.pages
@@ -164,13 +169,18 @@ internal fun EditorPager(
                     if (image != null) PageImage(bitmap = image, contentDescription = description, modifier = Modifier.fillMaxSize())
                 }
                 if (layers != null && drawing && page.id == state.selectedPageId) {
-                    MarkupInput(
-                        tool = state.markupTool,
-                        color = MarkupPalette.colors(state.markupTool)[state.markupColor],
-                        width = MarkupPalette.widths(state.markupTool)[state.markupWidth],
-                        onStroke = onStroke,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    val placing = state.placing
+                    when {
+                        placing != null -> PlacingOverlay(placing, onPlacingMoved, onPlacingScaled, Modifier.fillMaxSize())
+                        state.markupTool == MarkupTool.BLACKOUT -> BlackoutInput(onBlackout, Modifier.fillMaxSize())
+                        else -> MarkupInput(
+                            tool = state.markupTool,
+                            color = MarkupPalette.colors(state.markupTool)[state.markupColor],
+                            width = MarkupPalette.widths(state.markupTool)[state.markupWidth],
+                            onStroke = onStroke,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
             if (pages.size > 1) {
@@ -228,105 +238,146 @@ private fun MarkupInput(
     }
 }
 
-private fun pagePoint(position: Offset, size: IntSize): PagePoint =
+internal fun pagePoint(position: Offset, size: IntSize): PagePoint =
     MarkupGeometry.toPage(
         Point2(position.x.toDouble(), position.y.toDouble()),
         RectD(0.0, 0.0, size.width.toDouble(), size.height.toDouble()),
     )
 
-/** Pen or highlighter, colour, width, and undo / redo / clear. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** What can be put on the page: pen, highlighter, signature, text, blackout; and how the chosen one draws. */
 @Composable
 internal fun MarkupTools(
     tool: MarkupTool,
     colorIndex: Int,
     widthIndex: Int,
-    canUndo: Boolean,
-    canRedo: Boolean,
     canClear: Boolean,
     enabled: Boolean,
     onTool: (MarkupTool) -> Unit,
     onColor: (Int) -> Unit,
     onWidth: (Int) -> Unit,
-    onUndo: () -> Unit,
-    onRedo: () -> Unit,
+    onSign: () -> Unit,
+    onWrite: () -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            .padding(vertical = Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val tools = MarkupTool.entries
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
-                tools.forEachIndexed { index, entry ->
-                    SegmentedButton(
-                        selected = tool == entry,
-                        onClick = { onTool(entry) },
-                        enabled = enabled,
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = tools.size),
-                        icon = {
-                            Icon(
-                                if (entry == MarkupTool.PEN) Icons.Rounded.Draw else Icons.Rounded.Highlight,
-                                contentDescription = null,
-                                modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
-                            )
-                        },
-                        label = {
-                            Text(
-                                stringResource(if (entry == MarkupTool.PEN) R.string.feature_scan_markup_pen else R.string.feature_scan_markup_highlighter),
-                                maxLines = 1,
-                            )
-                        },
-                    )
-                }
-            }
-            IconButton(onClick = onUndo, enabled = enabled && canUndo) {
-                Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = stringResource(R.string.feature_scan_markup_undo))
-            }
-            IconButton(onClick = onRedo, enabled = enabled && canRedo) {
-                Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = stringResource(R.string.feature_scan_markup_redo))
-            }
-            IconButton(onClick = onClear, enabled = enabled && canClear) {
-                Icon(Icons.Rounded.DeleteSweep, contentDescription = stringResource(R.string.feature_scan_markup_clear))
-            }
+        ToolRow {
+            DrawingTool(MarkupTool.PEN, Icons.Rounded.Draw, R.string.feature_scan_markup_pen, tool, enabled, onTool)
+            DrawingTool(MarkupTool.HIGHLIGHTER, Icons.Rounded.Highlight, R.string.feature_scan_markup_highlighter, tool, enabled, onTool)
+            ToolButton(
+                icon = Icons.Rounded.Gesture,
+                label = stringResource(R.string.feature_scan_markup_sign),
+                description = stringResource(R.string.feature_scan_markup_sign_description),
+                enabled = enabled,
+                onClick = onSign,
+            )
+            ToolButton(
+                icon = Icons.Rounded.TextFields,
+                label = stringResource(R.string.feature_scan_markup_text),
+                description = stringResource(R.string.feature_scan_markup_text_description),
+                enabled = enabled,
+                onClick = onWrite,
+            )
+            DrawingTool(MarkupTool.BLACKOUT, Icons.Rounded.VisibilityOff, R.string.feature_scan_markup_blackout, tool, enabled, onTool)
+            ToolButton(
+                icon = Icons.Rounded.DeleteSweep,
+                label = stringResource(R.string.feature_scan_markup_clear_short),
+                description = stringResource(R.string.feature_scan_markup_clear),
+                enabled = enabled && canClear,
+                destructive = true,
+                onClick = onClear,
+            )
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = MinTouchTarget),
         ) {
-            Row(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                MarkupPalette.colors(tool).forEachIndexed { index, color ->
-                    ColorSwatch(
-                        color = Color(color.toInt()),
-                        name = stringResource(MarkupPalette.colorNames(tool)[index]),
-                        selected = index == colorIndex,
-                        enabled = enabled,
-                        onClick = { onColor(index) },
-                    )
-                }
-            }
-            VerticalDivider(modifier = Modifier.height(DIVIDER_HEIGHT).padding(horizontal = Spacing.xs))
-            Row(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                MarkupPalette.widthNames.forEachIndexed { index, name ->
-                    WidthSwatch(
-                        level = index,
-                        name = stringResource(name),
-                        selected = index == widthIndex,
-                        enabled = enabled,
-                        onClick = { onWidth(index) },
-                    )
-                }
+            if (tool == MarkupTool.BLACKOUT) {
+                Text(
+                    text = stringResource(R.string.feature_scan_markup_blackout_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = Spacing.lg),
+                )
+            } else {
+                InkChoices(tool, colorIndex, widthIndex, enabled, onColor, onWidth)
             }
         }
     }
 }
 
 @Composable
-private fun ColorSwatch(color: Color, name: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun DrawingTool(
+    tool: MarkupTool,
+    icon: ImageVector,
+    @StringRes label: Int,
+    chosen: MarkupTool,
+    enabled: Boolean,
+    onTool: (MarkupTool) -> Unit,
+) {
+    ToolButton(
+        icon = icon,
+        label = stringResource(label),
+        description = stringResource(label),
+        enabled = enabled,
+        toggled = tool == chosen,
+        onClick = { onTool(tool) },
+    )
+}
+
+/** Colour and width of the pen or highlighter. */
+@Composable
+private fun InkChoices(
+    tool: MarkupTool,
+    colorIndex: Int,
+    widthIndex: Int,
+    enabled: Boolean,
+    onColor: (Int) -> Unit,
+    onWidth: (Int) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        modifier = Modifier
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = Spacing.sm),
+    ) {
+        Row(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            MarkupPalette.colors(tool).forEachIndexed { index, color ->
+                ColorSwatch(
+                    color = Color(color.toInt()),
+                    name = stringResource(MarkupPalette.colorNames(tool)[index]),
+                    selected = index == colorIndex,
+                    enabled = enabled,
+                    onClick = { onColor(index) },
+                )
+            }
+        }
+        VerticalDivider(modifier = Modifier.height(DIVIDER_HEIGHT).padding(horizontal = Spacing.xs))
+        Row(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            MarkupPalette.widthNames.forEachIndexed { index, name ->
+                WidthSwatch(
+                    level = index,
+                    name = stringResource(name),
+                    selected = index == widthIndex,
+                    enabled = enabled,
+                    onClick = { onWidth(index) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ColorSwatch(color: Color, name: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val ring by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
         Motion.quick(),
@@ -398,6 +449,8 @@ internal fun EditorPageTools(
     flattened: Boolean = false,
     /** The curl model is looking at this page: crop and flatten wait for its answer. */
     flattening: Boolean = false,
+    /** Something is blacked out: crop and flatten would move the page below it. */
+    outlineLocked: Boolean = false,
     onFlatten: () -> Unit = {},
 ) {
     Column(modifier = modifier.padding(vertical = Spacing.sm)) {
@@ -406,11 +459,11 @@ internal fun EditorPageTools(
                 icon = Icons.Rounded.Crop,
                 label = stringResource(R.string.feature_scan_tool_crop),
                 description = stringResource(R.string.feature_scan_review_adjust, number),
-                enabled = enabled && hasOriginal && !flattening,
+                enabled = enabled && hasOriginal && !flattening && !outlineLocked,
                 onClick = onCrop,
             )
             if (canFlatten) {
-                FlattenTool(number = number, flattened = flattened, enabled = enabled && !flattening, onFlatten = onFlatten)
+                FlattenTool(number = number, flattened = flattened, enabled = enabled && !flattening && !outlineLocked, onFlatten = onFlatten)
             }
             ToolButton(
                 icon = Icons.AutoMirrored.Rounded.RotateLeft,
@@ -451,9 +504,9 @@ internal fun EditorPageTools(
                 onClick = onDelete,
             )
         }
-        if (!hasOriginal) {
+        if (!hasOriginal || outlineLocked) {
             Text(
-                text = stringResource(R.string.feature_scan_editor_no_original),
+                text = stringResource(if (hasOriginal) R.string.feature_scan_editor_blackout_locks else R.string.feature_scan_editor_no_original),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier

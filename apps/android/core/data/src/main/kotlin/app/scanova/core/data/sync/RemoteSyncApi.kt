@@ -8,6 +8,7 @@ import app.scanova.core.network.api.DocumentDto
 import app.scanova.core.network.api.DocumentPageDto
 import app.scanova.core.network.api.DocumentPagesDto
 import app.scanova.core.network.api.PageInputDto
+import app.scanova.core.network.api.UpdateDocumentRequest
 import java.io.InputStream
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -23,10 +24,12 @@ internal class RemoteSyncApi(
         remote.createDocument(
             CreateDocumentRequest(
                 id = document.id,
-                title = document.title,
+                title = document.metadata.title,
                 pageCount = document.pageCount,
                 capturedAt = document.capturedAtIso,
-                tags = document.tags.takeIf { it.isNotEmpty() },
+                tags = document.metadata.tags.takeIf { it.isNotEmpty() },
+                folder = document.metadata.folder.takeIf { it.isNotEmpty() },
+                favorite = document.metadata.favorite.takeIf { it },
                 clientOcrText = clientOcrText,
             ),
         ).map { it.toRemote() }
@@ -38,8 +41,18 @@ internal class RemoteSyncApi(
         open: () -> InputStream,
     ): AppResult<RemoteDocument> = remote.uploadFile(id, sha256Hex, length, open).map { it.toRemote() }
 
-    override suspend fun updateMetadata(id: String, title: String, tags: List<String>): AppResult<RemoteDocument> =
-        remote.updateDocument(id, title, tags).map { it.toRemote() }
+    override suspend fun updateMetadata(id: String, metadata: SyncMetadata): AppResult<RemoteDocument> =
+        remote.updateDocument(
+            id,
+            UpdateDocumentRequest(
+                title = metadata.title,
+                tags = metadata.tags,
+                // Empty, not left out: that is how a document leaves its folder.
+                folder = metadata.folder,
+                favorite = metadata.favorite,
+                trashed = metadata.trashed,
+            ),
+        ).map { it.toRemote() }
 
     override suspend fun delete(id: String): AppResult<Unit> = remote.deleteDocument(id).map { }
 
@@ -97,6 +110,7 @@ internal class RemoteSyncApi(
         createdAtIso = createdAt,
         updatedAtIso = updatedAt,
         deleted = deletedAt != null,
+        organisation = favorite?.let { RemoteOrganisation(folder.orEmpty(), it, trashedAt) },
         pagesUpdatedAtIso = pagesUpdatedAt,
     )
 

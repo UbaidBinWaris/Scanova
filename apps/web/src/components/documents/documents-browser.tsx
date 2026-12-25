@@ -2,17 +2,24 @@
 
 import { DocumentListSchema, type Document } from '@scanova/contracts/documents';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Badge } from '@/components/ui/badge';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { Alert, EmptyState, PageHeader, Skeleton } from '@/components/ui/feedback';
 import { Input, Select } from '@/components/ui/field';
-import { DocumentIcon, DownloadIcon, SearchIcon } from '@/components/ui/icons';
-import { LocalTime } from '@/components/ui/local-time';
+import { DocumentIcon, DownloadIcon, SearchIcon, StarIcon, TrashIcon } from '@/components/ui/icons';
 import { fetchEnvelope } from '@/lib/client-api';
 import { formatBytes, pluralize } from '@/lib/format';
+import {
+  ALL_DOCUMENTS,
+  filterByView,
+  isSameView,
+  libraryViewParams,
+  listFolders,
+  parseLibraryView,
+  type Folder,
+  type LibraryView,
+} from '@/lib/library';
 import {
   DOCUMENT_SORTS,
   isDocumentSort,
@@ -20,19 +27,30 @@ import {
   sortNeedsAllDocuments,
   type DocumentSort,
 } from '@/lib/sorting';
-import { OcrBadge } from './ocr-badge';
+import { DocumentRow } from './document-row';
+import { DropZone } from './drop-zone';
+import { LibraryViews } from './library-views';
+import { UploadButton } from './upload-button';
+import { UploadList } from './upload-list';
+import { useUploads } from './uploads-provider';
 
-/** Documents per API page; the API allows up to 200. */
-const API_PAGE = 100;
+/** Documents per API page: the most the API allows, as the whole list is loaded. */
+const API_PAGE = 200;
 /** Rows added by "Show more". */
 const STEP = 50;
-/** Sorting other than by last change loads at most this many documents. */
-const MAX_FOR_SORT = 5000;
+/**
+ * Folders, favourites and sorting need the whole list (names are encrypted at rest, so only
+ * the browser can group them). It is loaded in the background, up to this many documents.
+ */
+const MAX_LOADED = 5000;
 
-function listUrl(q: string, cursor: string | null): string {
+function listUrl(q: string, trashed: boolean, cursor: string | null): string {
   const params = new URLSearchParams({ limit: String(API_PAGE) });
   if (q !== '') {
     params.set('q', q);
+  }
+  if (trashed) {
+    params.set('trashed', 'true');
   }
   if (cursor !== null) {
     params.set('cursor', cursor);
@@ -52,11 +70,15 @@ export function DocumentsBrowser(): ReactNode {
   const [sort, setSort] = useState<DocumentSort>(
     isDocumentSort(initialSort) ? initialSort : 'recent',
   );
+  const [view, setView] = useState<LibraryView>(() =>
+    parseLibraryView({ view: searchParams.get('view'), folder: searchParams.get('folder') }),
+  );
   const [visible, setVisible] = useState(STEP);
   const searchRef = useRef<HTMLInputElement>(null);
+  const uploads = useUploads();
 
-  const updateUrl = (nextQ: string, nextSort: DocumentSort): void => {
-    const params = new URLSearchParams();
+  const updateUrl = (nextQ: string, nextSort: DocumentSort, nextView: LibraryView = view): void => {
+    const params = new URLSearchParams(libraryViewParams(nextView));
     if (nextQ !== '') {
       params.set('q', nextQ);
     }
@@ -78,10 +100,11 @@ export function DocumentsBrowser(): ReactNode {
     };
   }, [text]);
 
+  const inTrash = view.kind === 'trash';
   const query = useInfiniteQuery({
-    queryKey: ['documents', q],
+    queryKey: ['documents', inTrash ? 'trash' : 'library', q],
     queryFn: ({ pageParam, signal }) =>
-      fetchEnvelope(listUrl(q, pageParam), DocumentListSchema, 'site', signal),
+      fetchEnvelope(listUrl(q, inTrash, pageParam), DocumentListSchema, 'site', signal),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
   });
@@ -95,25 +118,48 @@ export function DocumentsBrowser(): ReactNode {
         .filter((document) => document.status === 'READY' && document.deletedAt === null),
     [data],
   );
-  const needsAll = sortNeedsAllDocuments(sort);
+  // Stops at an error (shown below with "Try again") instead of asking over and over.
+  const loadingMore = hasNextPage && !query.isError && loaded.length < MAX_LOADED;
+  const needsAll =
+    sortNeedsAllDocuments(sort) || view.kind === 'folder' || view.kind === 'favorites';
 
   useEffect(() => {
-    if (needsAll && hasNextPage && !isFetchingNextPage && loaded.length < MAX_FOR_SORT) {
+    if (loadingMore && !isFetchingNextPage) {
       void fetchNextPage();
     }
-  }, [needsAll, hasNextPage, isFetchingNextPage, loaded.length, fetchNextPage]);
+  }, [loadingMore, isFetchingNextPage, fetchNextPage]);
 
-  const sorted = useMemo(() => sortDocuments(loaded, sort), [loaded, sort]);
+  // The row of folders stays as it was while a search or the trash is on screen.
+  const current = useMemo(
+    () => (inTrash || q !== '' || data === undefined ? null : listFolders(loaded)),
+    [inTrash, q, data, loaded],
+  );
+  const [folders, setFolders] = useState<readonly Folder[]>([]);
+  if (current !== null && current !== folders) {
+    setFolders(current);
+  }
+
+  const sorted = useMemo(
+    () => sortDocuments(filterByView(loaded, view), sort),
+    [loaded, view, sort],
+  );
   const shown = sorted.slice(0, visible);
-  const loadingAll = needsAll && hasNextPage && loaded.length < MAX_FOR_SORT;
-  const canShowMore = visible < sorted.length || (!needsAll && hasNextPage);
+  const loadingAll = needsAll && loadingMore;
 
-  const showMore = (): void => {
-    if (visible >= sorted.length && hasNextPage) {
-      void fetchNextPage();
-    }
-    setVisible((count) => count + STEP);
+  const openView = (next: LibraryView): void => {
+    setView(next);
+    setVisible(STEP);
+    updateUrl(q, sort, next);
   };
+
+  /** New files go into the folder that is open. What is in the trash or a favourite is up to the person. */
+  const folder = view.kind === 'folder' ? view.name : null;
+  const upload = (files: File[]): void => {
+    if (files.length > 0) {
+      uploads.queue.add(files, folder);
+    }
+  };
+  const uploadHint = `PDFs and pictures, up to ${formatBytes(uploads.maxBytes)} each.`;
 
   const countLabel = query.isPending
     ? 'Loading…'
@@ -121,7 +167,31 @@ export function DocumentsBrowser(): ReactNode {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Documents" description={<span aria-live="polite">{countLabel}</span>} />
+      <PageHeader
+        title={view.kind === 'folder' ? view.name : VIEW_TITLES[view.kind]}
+        description={<span aria-live="polite">{countLabel}</span>}
+        actions={<UploadButton onFiles={upload} />}
+      />
+      <DropZone
+        title={
+          folder === null ? 'Drop files to upload them' : `Drop files to add them to ${folder}`
+        }
+        hint={uploadHint}
+        onFiles={upload}
+      />
+      <UploadList />
+
+      <LibraryViews
+        view={view}
+        // A folder opened from a link shows up even before the list has reached one of its documents.
+        folders={
+          view.kind === 'folder' &&
+          !folders.some((folder) => isSameView({ kind: 'folder', name: folder.name }, view))
+            ? [{ name: view.name, count: sorted.length }, ...folders]
+            : folders
+        }
+        onChange={openView}
+      />
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
         <div className="flex flex-1 flex-col gap-1.5">
@@ -192,14 +262,23 @@ export function DocumentsBrowser(): ReactNode {
             Try again
           </Button>
         </div>
-      ) : sorted.length === 0 && !hasNextPage ? (
-        q === '' ? (
+      ) : sorted.length === 0 && loadingMore ? (
+        <ListSkeleton />
+      ) : sorted.length === 0 ? (
+        q === '' && view.kind !== 'all' ? (
+          <EmptyView
+            view={view}
+            onShowAll={() => {
+              openView(ALL_DOCUMENTS);
+            }}
+          />
+        ) : q === '' ? (
           <EmptyState
             icon={<DocumentIcon />}
             title="No documents yet"
-            description="Scan with the Scanova app on your phone and sign in there: your documents are backed up and appear here."
+            description={`Upload files from this computer, or drop them anywhere on this page. ${uploadHint} Scans from the Scanova app on your phone appear here too, once you sign in there.`}
             action={
-              <a href="/" className={buttonClasses('primary')}>
+              <a href="/" className={buttonClasses('secondary')}>
                 <DownloadIcon width={18} height={18} />
                 Get the Android app
               </a>
@@ -229,17 +308,32 @@ export function DocumentsBrowser(): ReactNode {
         <>
           {loadingAll ? (
             <Alert tone="info">
-              Loading all documents to sort them ({pluralize(loaded.length, 'document')} so far)…
+              Loading all documents ({pluralize(loaded.length, 'document')} so far)…
             </Alert>
           ) : null}
           <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
             {shown.map((document) => (
-              <DocumentRow key={document.id} document={document} />
+              <DocumentRow
+                key={document.id}
+                document={document}
+                showFolder={view.kind !== 'folder'}
+              />
             ))}
           </ul>
-          {canShowMore ? (
+          {inTrash ? (
+            <p className="text-xs text-muted-foreground">
+              Documents are deleted for good after a while in the trash. Restore what you want to
+              keep.
+            </p>
+          ) : null}
+          {visible < sorted.length ? (
             <div className="flex justify-center">
-              <Button variant="secondary" pending={isFetchingNextPage} onClick={showMore}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setVisible((count) => count + STEP);
+                }}
+              >
                 Show more
               </Button>
             </div>
@@ -250,46 +344,42 @@ export function DocumentsBrowser(): ReactNode {
   );
 }
 
-function DocumentRow({ document }: { document: Document }): ReactNode {
-  const extraTags = document.tags.length - 3;
+const VIEW_TITLES = { all: 'Documents', favorites: 'Favourites', trash: 'Trash' } as const;
+
+/** What an empty folder, favourites list or trash says; always with a way on. */
+function EmptyView({ view, onShowAll }: { view: LibraryView; onShowAll: () => void }): ReactNode {
+  const action = (
+    <Button variant="secondary" onClick={onShowAll}>
+      Show all documents
+    </Button>
+  );
+  if (view.kind === 'trash') {
+    return (
+      <EmptyState
+        icon={<TrashIcon />}
+        title="The trash is empty"
+        description="Documents you move to the trash wait here, so you can change your mind."
+        action={action}
+      />
+    );
+  }
+  if (view.kind === 'favorites') {
+    return (
+      <EmptyState
+        icon={<StarIcon />}
+        title="No favourites yet"
+        description="Mark a document with the star and it is always one click away."
+        action={action}
+      />
+    );
+  }
   return (
-    <li>
-      <Link
-        href={`/app/documents/${document.id}`}
-        className="flex items-center gap-4 px-4 py-4 transition-colors hover:bg-surface-low focus-visible:bg-surface-low"
-      >
-        <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded bg-primary-container text-primary-on-container sm:flex">
-          <DocumentIcon />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="truncate text-sm font-medium" dir="auto">
-            {document.title}
-          </span>
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            <span>{pluralize(document.pageCount, 'page')}</span>
-            <span aria-hidden="true">·</span>
-            <span>{formatBytes(document.sizeBytes)}</span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Changed <LocalTime iso={document.updatedAt} mode="date" />
-            </span>
-          </span>
-          {document.tags.length > 0 ? (
-            <span className="flex flex-wrap gap-1">
-              {document.tags.slice(0, 3).map((tag) => (
-                <Badge key={tag}>
-                  <span dir="auto">{tag}</span>
-                </Badge>
-              ))}
-              {extraTags > 0 ? <Badge>+{extraTags}</Badge> : null}
-            </span>
-          ) : null}
-        </span>
-        <span className="hidden shrink-0 md:block">
-          <OcrBadge status={document.ocrStatus} />
-        </span>
-      </Link>
-    </li>
+    <EmptyState
+      icon={<DocumentIcon />}
+      title="Nothing in this folder"
+      description="Open a document and choose Move to file it here."
+      action={action}
+    />
   );
 }
 

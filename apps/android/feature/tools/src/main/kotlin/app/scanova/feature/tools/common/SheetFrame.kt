@@ -8,12 +8,14 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -71,13 +74,15 @@ internal fun rememberSheetVisibility(): SheetVisibility = remember { SheetVisibi
 /**
  * A modal bottom sheet inside a navigation dialog: a dimmed scrim (tap to
  * dismiss) and a rounded sheet that slides up, scrolls when taller than the
- * screen and keeps clear of the system bars.
+ * screen and keeps clear of the system bars. [footer] stays in view below the
+ * scrolling [content]: the place for the sheet's main action.
  */
 @Composable
 internal fun SheetFrame(
     visibility: SheetVisibility,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // The frame draws its own scrim, animated with the sheet.
@@ -118,12 +123,27 @@ internal fun SheetFrame(
                 Column(
                     modifier = Modifier
                         .navigationBarsPadding()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = Spacing.xl)
-                        .padding(bottom = Spacing.lg),
+                        // The keyboard makes the sheet shorter; its content scrolls to the field being typed in.
+                        .imePadding(),
                 ) {
-                    DragHandle(Modifier.align(Alignment.CenterHorizontally))
-                    content()
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = Spacing.xl)
+                            .padding(bottom = Spacing.lg),
+                    ) {
+                        DragHandle(Modifier.align(Alignment.CenterHorizontally))
+                        content()
+                    }
+                    if (footer != null) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Column(
+                            modifier = Modifier.padding(horizontal = Spacing.xl, vertical = Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            content = footer,
+                        )
+                    }
                 }
             }
         }

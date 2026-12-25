@@ -31,10 +31,12 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ElectricBolt
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.rounded.RequestQuote
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -70,7 +72,9 @@ import app.scanova.core.data.model.Document
 import app.scanova.core.designsystem.component.BadgeTone
 import app.scanova.core.designsystem.component.StatusBadge
 import app.scanova.core.designsystem.component.raisedCardColor
+import app.scanova.core.designsystem.theme.Accent
 import app.scanova.core.designsystem.theme.Motion
+import app.scanova.core.designsystem.theme.ScanovaThemeInfo
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.core.designsystem.theme.pressScale
 import app.scanova.core.ml.insight.DocumentType
@@ -96,6 +100,8 @@ internal fun DocumentListItem(
     modifier: Modifier = Modifier,
     selection: ItemSelection = ItemSelection.NONE,
     onLongClick: (() -> Unit)? = null,
+    /** Off inside a folder, where every row would repeat its name. */
+    showFolder: Boolean = true,
 ) {
     DocumentSurface(selection = selection, onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth()) {
         Row(
@@ -113,13 +119,16 @@ internal fun DocumentListItem(
                     .border(hairline(), MaterialTheme.shapes.small),
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                Text(
-                    text = document.title,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                TitleLine(document) { titleModifier ->
+                    Text(
+                        text = document.title,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = titleModifier,
+                    )
+                }
                 Text(
                     text = documentDetails(document),
                     style = MaterialTheme.typography.bodySmall,
@@ -129,13 +138,15 @@ internal fun DocumentListItem(
                 )
                 val type = documentType(document)
                 val syncKind = syncBadgeKind(document, signedIn)
-                if (type != null || syncKind != null) {
+                val folder = document.folder.takeIf { showFolder && it.isNotEmpty() }
+                if (type != null || syncKind != null || folder != null) {
                     // Wraps on a narrow screen instead of cutting the second badge off.
                     FlowRow(
                         modifier = Modifier.padding(top = Spacing.xs),
                         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                     ) {
+                        if (folder != null) FolderBadge(folder)
                         if (type != null) TypeBadge(type)
                         SyncBadge(syncKind)
                     }
@@ -190,13 +201,16 @@ internal fun DocumentGridItem(
                 modifier = Modifier.padding(Spacing.md),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
-                Text(
-                    text = document.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                TitleLine(document) { titleModifier ->
+                    Text(
+                        text = document.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = titleModifier,
+                    )
+                }
                 // The type leads the details line, so every cell in a row keeps the same height.
                 val details = documentDetails(document)
                 val type = documentType(document)
@@ -210,6 +224,28 @@ internal fun DocumentGridItem(
             }
         }
     }
+}
+
+/** A document's title, with a star after it when it is a favourite. */
+@Composable
+private fun TitleLine(document: Document, title: @Composable (Modifier) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        title(Modifier.weight(1f, fill = false))
+        if (document.favorite) {
+            Icon(
+                imageVector = Icons.Rounded.Star,
+                contentDescription = stringResource(R.string.feature_documents_favorite),
+                tint = Accent.AMBER.content(ScanovaThemeInfo.isDark),
+                modifier = Modifier.size(StarSize),
+            )
+        }
+    }
+}
+
+/** The folder a document is filed in. */
+@Composable
+internal fun FolderBadge(folder: String, modifier: Modifier = Modifier) {
+    StatusBadge(label = folder, icon = Icons.Rounded.Folder, tone = BadgeTone.Neutral, modifier = modifier)
 }
 
 /**
@@ -261,7 +297,7 @@ private fun typeIcon(type: DocumentType): ImageVector = when (type) {
  * as a checkbox (tap toggles), says whether it is picked, and is tinted when it is.
  */
 @Composable
-private fun DocumentSurface(
+internal fun DocumentSurface(
     selection: ItemSelection,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
@@ -506,3 +542,4 @@ private const val CELL_COVER_RATIO = 4f / 5f
 private val ThumbnailWidth = 48.dp
 private val ThumbnailHeight = 64.dp
 private val SelectionMarkSize = 24.dp
+private val StarSize = 18.dp

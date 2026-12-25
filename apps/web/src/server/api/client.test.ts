@@ -1,13 +1,15 @@
 import { DocumentSchema } from '@scanova/contracts/documents';
 import { SuccessSchema } from '@scanova/contracts/common';
 import { describe, expect, it, vi } from 'vitest';
-import { ApiClient, SERVICE_TOKEN_HEADER } from './client';
+import { ApiClient, CHECKSUM_HEADER, SERVICE_TOKEN_HEADER } from './client';
 
 const SERVICE_TOKEN = 'service-token-0123456789abcdef0123456789';
 const DOCUMENT = {
   id: '6f1d7c1e-2f3a-4b5c-8d9e-0a1b2c3d4e5f',
   title: 'Invoice',
   tags: [],
+  folder: null,
+  favorite: false,
   pageCount: 1,
   sizeBytes: 1024,
   contentSha256: null,
@@ -17,6 +19,7 @@ const DOCUMENT = {
   capturedAt: '2026-11-16T12:00:00.000Z',
   createdAt: '2026-11-16T12:00:00.000Z',
   updatedAt: '2026-11-16T12:00:00.000Z',
+  trashedAt: null,
   deletedAt: null,
   pagesUpdatedAt: null,
 };
@@ -186,5 +189,28 @@ describe('ApiClient', () => {
       code: 'NOT_FOUND',
       status: 404,
     });
+  });
+
+  it('streams an upload with its size and checksum, and reads the answer like any other', async () => {
+    const { calls, fetch } = recordingFetch(ok(DOCUMENT));
+    const body = new Blob(['%PDF-1.7']).stream();
+    const result = await client(fetch).upload(
+      { accessToken: 'a.b.c' },
+      `/api/v1/documents/${DOCUMENT.id}/file`,
+      { body, contentType: 'application/pdf', sizeBytes: 8, sha256Hex: 'a'.repeat(64) },
+      DocumentSchema,
+    );
+    expect(result).toMatchObject({ ok: true, data: { id: DOCUMENT.id } });
+    const init = calls[0]?.init as RequestInit & { duplex?: string };
+    const headers = new Headers(init.headers);
+    expect(init.method).toBe('PUT');
+    expect(init.body).toBe(body);
+    expect(init.duplex).toBe('half');
+    // No limit on how long a large file may take.
+    expect(init.signal).toBeNull();
+    expect(headers.get('content-type')).toBe('application/pdf');
+    expect(headers.get('content-length')).toBe('8');
+    expect(headers.get(CHECKSUM_HEADER)).toBe('a'.repeat(64));
+    expect(headers.get('authorization')).toBe('Bearer a.b.c');
   });
 });

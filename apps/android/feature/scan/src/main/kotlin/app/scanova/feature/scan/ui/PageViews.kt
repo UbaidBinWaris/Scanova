@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -56,6 +58,7 @@ import app.scanova.feature.scan.filter.Adjustments
 import app.scanova.feature.scan.geometry.Point2
 import app.scanova.feature.scan.render.LiveLayers
 import app.scanova.feature.scan.render.MarkupGeometry
+import app.scanova.feature.scan.render.MarkupPainter
 import app.scanova.feature.scan.render.PageLook
 import kotlin.math.roundToInt
 
@@ -134,6 +137,10 @@ internal fun DrawScope.drawMarkup(strokes: List<MarkupStroke>) {
     val height = size.height
     for (stroke in strokes) {
         if (stroke.points.isEmpty()) continue
+        if (MarkupPainter.handles(stroke)) {
+            drawIntoCanvas { MarkupPainter.draw(it.nativeCanvas, stroke, width, height) }
+            continue
+        }
         val path = Path()
         MarkupGeometry.trace(
             points = stroke.points.map { Point2(it.x.toDouble() * width, it.y.toDouble() * height) },

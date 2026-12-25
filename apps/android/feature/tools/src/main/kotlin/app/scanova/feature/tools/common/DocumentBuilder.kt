@@ -60,7 +60,8 @@ internal class DocumentBuilder @Inject constructor(
 
     /** The MIME type of a picked file, from its provider (or its name). */
     suspend fun mimeType(uri: Uri, name: String?): String? = withContext(dispatchers.io) {
-        val reported = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+        // "octet-stream" is how some apps say they do not know; the name is the better witness then.
+        val reported = runCatching { context.contentResolver.getType(uri) }.getOrNull()?.takeIf { it != UNKNOWN_MIME }
         reported ?: when {
             name == null -> null
             name.endsWith(".pdf", ignoreCase = true) -> PDF_MIME
@@ -287,6 +288,7 @@ internal class DocumentBuilder @Inject constructor(
     }
 
     companion object {
+        private const val UNKNOWN_MIME = "application/octet-stream"
         const val PDF_MIME = "application/pdf"
 
         /** A picture whose provider did not say which kind (only its name tells). */

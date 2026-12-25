@@ -22,13 +22,14 @@ import {
   DocumentPagesSchema,
   DocumentSchema,
   DocumentTextSchema,
+  type CreateDocumentRequest,
   type Document,
   type DocumentPages,
   type DocumentText,
   type UpdateDocumentRequest,
 } from '@scanova/contracts/documents';
 import { SessionListSchema, type Session } from '@scanova/contracts/me';
-import type { ApiClient, ApiFailure, ApiResult, CallContext } from './client';
+import type { ApiClient, ApiFailure, ApiResult, CallContext, FileUpload } from './client';
 
 const CLIENT = '/api/v1';
 const WEB = '/internal/web/v1';
@@ -121,11 +122,16 @@ export function scanovaApi(client: ApiClient) {
     documents: {
       list(
         context: CallContext,
-        options: PageOptions & { q?: string | undefined },
+        options: PageOptions & { q?: string | undefined; trashed?: boolean | undefined },
       ): Promise<ApiResult<Document[]>> {
         return client.request(context, {
           path: `${CLIENT}/documents`,
-          query: { limit: options.limit, cursor: options.cursor, q: options.q },
+          query: {
+            limit: options.limit,
+            cursor: options.cursor,
+            q: options.q,
+            trashed: options.trashed === true ? 'true' : undefined,
+          },
           schema: DocumentListSchema,
         });
       },
@@ -134,6 +140,18 @@ export function scanovaApi(client: ApiClient) {
           path: `${CLIENT}/documents/${id}`,
           schema: DocumentSchema,
         });
+      },
+      /** Announces a document; it shows up in lists once its file has arrived. */
+      create(context: CallContext, body: CreateDocumentRequest): Promise<ApiResult<Document>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${CLIENT}/documents`,
+          body,
+          schema: DocumentSchema,
+        });
+      },
+      upload(context: CallContext, id: string, file: FileUpload): Promise<ApiResult<Document>> {
+        return client.upload(context, `${CLIENT}/documents/${id}/file`, file, DocumentSchema);
       },
       update(
         context: CallContext,

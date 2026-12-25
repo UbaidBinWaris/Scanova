@@ -51,6 +51,17 @@ export interface ApiClientOptions {
 }
 
 export const SERVICE_TOKEN_HEADER = 'x-scanova-service-token';
+/** SHA-256 of an uploaded file; the API compares it with the bytes that arrive. */
+export const CHECKSUM_HEADER = 'x-content-sha256';
+
+export interface FileUpload {
+  readonly body: ReadableStream<Uint8Array>;
+  readonly contentType: string;
+  readonly sizeBytes: number;
+  readonly sha256Hex: string;
+  /** Ends the upload, e.g. when the browser hangs up. */
+  readonly signal?: AbortSignal;
+}
 
 /**
  * Exactly the shape the edge would forward plus the internal prefixes: ids are
@@ -91,17 +102,27 @@ export class ApiClient {
     context: CallContext,
     request: ApiRequest<Schema>,
   ): Promise<ApiResult<z.output<Schema>>> {
-    const response = await this.send(context, request.method ?? 'GET', request.path, {
-      query: request.query,
-      body: request.body,
-    });
+    return this.answer(
+      await this.send(context, request.method ?? 'GET', request.path, {
+        query: request.query,
+        body: request.body,
+      }),
+      request.schema,
+    );
+  }
+
+  /** The enveloped answer, checked against the operation's schema. */
+  private async answer<Schema extends z.ZodType>(
+    response: Response | ApiFailure,
+    schema: Schema,
+  ): Promise<ApiResult<z.output<Schema>>> {
     if (!(response instanceof Response)) {
       return response;
     }
     const json = await readJson(response);
     if (response.ok) {
       const envelope = SuccessEnvelopeShape.safeParse(json);
-      const data = envelope.success ? request.schema.safeParse(envelope.data.data) : null;
+      const data = envelope.success ? schema.safeParse(envelope.data.data) : null;
       return envelope.success && data?.success === true
         ? {
             ok: true,
@@ -134,6 +155,19 @@ export class ApiClient {
     return toFailure(response, await readJson(response));
   }
 
+  /** Sends a file as it arrives, without holding it in memory. How long that takes is the sender's business. */
+  public async upload<Schema extends z.ZodType>(
+    context: CallContext,
+    path: string,
+    file: FileUpload,
+    schema: Schema,
+  ): Promise<ApiResult<z.output<Schema>>> {
+    return this.answer(
+      await this.send(context, 'PUT', path, { file, signal: file.signal, streaming: true }),
+      schema,
+    );
+  }
+
   private async send(
     context: CallContext,
     method: HttpMethod,
@@ -141,6 +175,7 @@ export class ApiClient {
     options: {
       query?: Readonly<Record<string, string | number | undefined>> | undefined;
       body?: unknown;
+      file?: FileUpload;
       signal?: AbortSignal | undefined;
       streaming?: boolean;
     },
@@ -157,6 +192,11 @@ export class ApiClient {
     const headers = new Headers({ accept: 'application/json' });
     if (options.body !== undefined) {
       headers.set('content-type', 'application/json');
+    }
+    if (options.file !== undefined) {
+      headers.set('content-type', options.file.contentType);
+      headers.set('content-length', String(options.file.sizeBytes));
+      headers.set(CHECKSUM_HEADER, options.file.sha256Hex);
     }
     if (context.accessToken !== undefined && context.accessToken !== null) {
       headers.set('authorization', `Bearer ${context.accessToken}`);
@@ -175,7 +215,9 @@ export class ApiClient {
       return await this.fetchImpl(url, {
         method,
         headers,
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        ...(options.file === undefined
+          ? { body: options.body === undefined ? undefined : JSON.stringify(options.body) }
+          : { body: options.file.body, duplex: 'half' }),
         cache: 'no-store',
         redirect: 'error',
         signal: options.streaming === true ? (options.signal ?? null) : signal,

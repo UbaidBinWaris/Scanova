@@ -149,6 +149,10 @@ internal class PageRecipeRenderer @Inject constructor(private val filters: Filte
         val darken = PorterDuffXfermode(PorterDuff.Mode.DARKEN)
         for (stroke in strokes) {
             if (stroke.points.isEmpty()) continue
+            if (MarkupPainter.handles(stroke)) {
+                MarkupPainter.draw(canvas, stroke, width, height)
+                continue
+            }
             paint.color = stroke.color.toInt()
             paint.strokeWidth = MarkupGeometry.widthPx(stroke.width, width)
             paint.xfermode = if (MarkupGeometry.isHighlighter(stroke)) darken else null

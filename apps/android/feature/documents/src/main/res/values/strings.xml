@@ -4,20 +4,17 @@
     <string name="feature_documents_app_name">Scanova</string>
     <string name="feature_documents_recent_title">Recent documents</string>
     <string name="feature_documents_see_all">See all</string>
+    <string name="feature_documents_folders_title">Folders</string>
     <plurals name="feature_documents_search_count">
         <item quantity="one">%1$d document found</item>
         <item quantity="other">%1$d documents found</item>
     </plurals>
 
     <!-- Quick actions on Home. Short: they sit under an icon, four to a row. -->
-    <string name="feature_documents_action_scan">Scan</string>
     <string name="feature_documents_action_import_images">Import images</string>
     <string name="feature_documents_action_import_files">Import files</string>
     <string name="feature_documents_action_id_card">ID card</string>
-    <string name="feature_documents_action_extract_text">Extract text</string>
-    <string name="feature_documents_action_merge_pdf">Merge PDF</string>
-    <string name="feature_documents_action_split_pdf">Split PDF</string>
-    <string name="feature_documents_action_all_tools">All tools</string>
+    <string name="feature_documents_action_sign_pdf">Sign PDF</string>
 
     <!-- The backup chip at the top of Home. Short: it shares a line with the app\'s name. -->
     <string name="feature_documents_chip_back_up">Back up</string>
@@ -66,12 +63,12 @@
     <string name="feature_documents_select_all">Select all</string>
     <string name="feature_documents_deselect_all">Deselect all</string>
     <plurals name="feature_documents_delete_many_title">
-        <item quantity="one">Delete %1$d document?</item>
-        <item quantity="other">Delete %1$d documents?</item>
+        <item quantity="one">Delete %1$d document forever?</item>
+        <item quantity="other">Delete %1$d documents forever?</item>
     </plurals>
-    <plurals name="feature_documents_delete_failed">
-        <item quantity="one">%1$d document could not be deleted. Try again.</item>
-        <item quantity="other">%1$d documents could not be deleted. Try again.</item>
+    <plurals name="feature_documents_action_failed">
+        <item quantity="one">%1$d document could not be changed. Try again.</item>
+        <item quantity="other">%1$d documents could not be changed. Try again.</item>
     </plurals>
 
     <!-- Search and lists, shared by Home and Files -->
@@ -105,8 +102,13 @@
     <string name="feature_documents_viewer_page_description">Page %1$d of %2$d</string>
     <!-- Under the page on screen: %1$d is the page number, %2$d how many pages there are. -->
     <string name="feature_documents_viewer_page_short">%1$d / %2$d</string>
+    <!-- Read out by screen readers: what a tap on the page does, and the zoom actions. -->
+    <string name="feature_documents_page_only">Show only the page</string>
+    <string name="feature_documents_page_only_leave">Show the document’s actions</string>
+    <string name="feature_documents_zoom_in">Zoom in</string>
+    <string name="feature_documents_zoom_out">Zoom out</string>
     <string name="feature_documents_viewer_page_failed">This page could not be shown.</string>
-    <string name="feature_documents_viewer_preview_unsupported">This document was scanned on another device. This version of Android cannot show it without writing an unencrypted copy to storage, which Scanova never does. Use “Share” or “Save a copy” to open it in another app.</string>
+    <string name="feature_documents_viewer_preview_unsupported">This document was scanned on another device. This version of Android cannot show it without writing an unencrypted copy to storage, which Scanova never does. Use “Share” or “Save to device” to open it in another app.</string>
     <!-- %1$s is a date, %2$s the page count phrase, %3$s a file size such as "1.2 MB". -->
     <string name="feature_documents_viewer_details">%1$s · %2$s · %3$s</string>
     <!-- The four actions at the bottom of the viewer. Short: four share one row. -->
@@ -119,7 +121,6 @@
     <string name="feature_documents_edit_tags">Edit tags</string>
     <!-- Saves a plaintext copy as PDF, JPEG, long JPEG or text, wherever the user chooses. -->
     <string name="feature_documents_save_to_device">Save to device</string>
-    <string name="feature_documents_delete">Delete</string>
     <string name="feature_documents_retry_upload">Try backup again</string>
     <string name="feature_documents_backup_failed_title">This document is not backed up</string>
     <string name="feature_documents_backup_retry">Try again</string>
@@ -131,14 +132,65 @@
     <string name="feature_documents_tags_title">Tags</string>
     <string name="feature_documents_tags_label">Tags, separated by commas</string>
     <string name="feature_documents_tags_hint">For example: tax, 2026, insurance</string>
-    <string name="feature_documents_delete_title">Delete this document?</string>
+    <!-- Folders and favourites -->
+    <string name="feature_documents_view_all">All</string>
+    <string name="feature_documents_view_favorites">Favourites</string>
+    <string name="feature_documents_view_trash">Trash</string>
+    <string name="feature_documents_show_all">Show all documents</string>
+    <string name="feature_documents_favorite">Favourite</string>
+    <string name="feature_documents_favorite_add">Add to favourites</string>
+    <string name="feature_documents_favorite_remove">Remove from favourites</string>
+    <string name="feature_documents_favorites_empty_title">No favourites yet</string>
+    <string name="feature_documents_favorites_empty_body">Open a document and tap the star. The ones you need most are then always one tap away.</string>
+    <string name="feature_documents_move_to_folder">Move to folder</string>
+    <string name="feature_documents_folder_title">Move to folder</string>
+    <string name="feature_documents_folder_none">No folder</string>
+    <string name="feature_documents_folder_new">New folder</string>
+    <string name="feature_documents_folder_new_hint">For example: Taxes, Car, School</string>
+    <string name="feature_documents_folder_create">Create and move</string>
+    <string name="feature_documents_folder_empty_title">Nothing in this folder</string>
+    <string name="feature_documents_folder_empty_body">Pick documents with a long press and choose “Move to folder” to file them here.</string>
+    <!-- %2$s is the folder\'s name, written by the user. -->
+    <plurals name="feature_documents_moved">
+        <item quantity="one">%1$d document moved to “%2$s”</item>
+        <item quantity="other">%1$d documents moved to “%2$s”</item>
+    </plurals>
+    <plurals name="feature_documents_moved_out">
+        <item quantity="one">%1$d document taken out of its folder</item>
+        <item quantity="other">%1$d documents taken out of their folder</item>
+    </plurals>
+
+    <!-- Trash -->
+    <string name="feature_documents_move_to_trash">Move to trash</string>
+    <string name="feature_documents_trash_title">Move to the trash?</string>
+    <!-- %1$d is a number of days. -->
+    <string name="feature_documents_trash_body">You can bring it back from Files, under Trash, for %1$d days. After that it is deleted for good.</string>
+    <plurals name="feature_documents_trashed">
+        <item quantity="one">%1$d document moved to the trash</item>
+        <item quantity="other">%1$d documents moved to the trash</item>
+    </plurals>
+    <string name="feature_documents_undo">Undo</string>
+    <string name="feature_documents_restore">Restore</string>
+    <plurals name="feature_documents_restored">
+        <item quantity="one">%1$d document restored</item>
+        <item quantity="other">%1$d documents restored</item>
+    </plurals>
+    <!-- Under a document in the trash, followed by its page count. -->
+    <plurals name="feature_documents_trash_days_left">
+        <item quantity="one">%1$d day left</item>
+        <item quantity="other">%1$d days left</item>
+    </plurals>
+    <string name="feature_documents_trash_last_day">Last day</string>
+    <string name="feature_documents_trash_empty">Empty trash</string>
+    <string name="feature_documents_trash_empty_title">The trash is empty</string>
+    <string name="feature_documents_trash_empty_body">Documents you move to the trash wait here, so you can change your mind.</string>
+    <string name="feature_documents_delete_forever">Delete forever</string>
     <plurals name="feature_documents_delete_body_local">
         <item quantity="one">It is removed from this phone. This cannot be undone.</item>
         <item quantity="other">They are removed from this phone. This cannot be undone.</item>
     </plurals>
     <plurals name="feature_documents_delete_body_backup">
-        <item quantity="one">It is removed from this phone now, and from your backup as soon as the phone is online. Your account keeps it in the trash for a limited time.</item>
-        <item quantity="other">They are removed from this phone now, and from your backup as soon as the phone is online. Your account keeps them in the trash for a limited time.</item>
+        <item quantity="one">It is removed from this phone now, and from your account and other devices as soon as the phone is online. This cannot be undone.</item>
+        <item quantity="other">They are removed from this phone now, and from your account and other devices as soon as the phone is online. This cannot be undone.</item>
     </plurals>
-    <string name="feature_documents_delete_confirm">Delete</string>
 </resources>

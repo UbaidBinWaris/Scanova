@@ -10,15 +10,18 @@ export const MAX_SEARCH_TOKENS_PER_DOCUMENT = 20_000;
 export interface DocumentMetadata {
   readonly title: string;
   readonly tags: readonly string[];
+  /** Null: not in a folder. */
+  readonly folder: string | null;
 }
 
 export interface SealedDocumentMetadata {
   readonly titleEnc: Buffer<ArrayBuffer>;
   readonly tagsEnc: Buffer<ArrayBuffer>;
+  readonly folderEnc: Buffer<ArrayBuffer> | null;
 }
 
 /**
- * Encrypts a document's title and tags under `HKDF(DOCUMENT key, "scanova/v1/field")`.
+ * Encrypts a document's title, tags and folder name under `HKDF(DOCUMENT key, "scanova/v1/field")`.
  * The derived key exists only for the duration of the call.
  */
 export function sealDocumentMetadata(
@@ -35,6 +38,10 @@ export function sealDocumentMetadata(
         FIELDS.documentTags(documentId),
         JSON.stringify(metadata.tags),
       ),
+      folderEnc:
+        metadata.folder === null
+          ? null
+          : encryptField(fieldKey, FIELDS.documentFolder(documentId), metadata.folder),
     };
   } finally {
     fieldKey.fill(0);
@@ -44,8 +51,12 @@ export function sealDocumentMetadata(
 export function openDocumentMetadata(
   documentKey: Uint8Array,
   documentId: string,
-  sealed: { readonly titleEnc: Uint8Array; readonly tagsEnc: Uint8Array },
-): { title: string; tags: string[] } {
+  sealed: {
+    readonly titleEnc: Uint8Array;
+    readonly tagsEnc: Uint8Array;
+    readonly folderEnc: Uint8Array | null;
+  },
+): { title: string; tags: string[]; folder: string | null } {
   const fieldKey = deriveFieldKey(documentKey);
   try {
     const tags: unknown = JSON.parse(
@@ -57,6 +68,10 @@ export function openDocumentMetadata(
     return {
       title: decryptFieldToString(fieldKey, FIELDS.documentTitle(documentId), sealed.titleEnc),
       tags,
+      folder:
+        sealed.folderEnc === null
+          ? null
+          : decryptFieldToString(fieldKey, FIELDS.documentFolder(documentId), sealed.folderEnc),
     };
   } finally {
     fieldKey.fill(0);

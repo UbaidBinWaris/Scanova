@@ -11,6 +11,9 @@ import app.scanova.feature.scan.R
  * darker of page and colour: text shows through it.
  */
 internal object MarkupPalette {
+    /** Blackouts are always the same solid black. */
+    const val BLACKOUT = 0xFF000000L
+
     private val penColors = listOf(0xFF1A1C22L, 0xFF1E5EFFL, 0xFFD32F2FL, 0xFF1B7F3BL)
     private val highlighterColors = listOf(0xFFFFE34DL, 0xFF8CF29EL, 0xFFFFA8D6L, 0xFF8CD8FFL)
 

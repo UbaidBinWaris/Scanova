@@ -30,4 +30,16 @@ enum class AppTool {
 
     /** Split a document into several, or take some pages out. */
     SPLIT_PDF,
+
+    /** Put a signature (or text, or a blackout) on a page. */
+    SIGN_PDF,
+
+    /** Share a document as a PDF that asks for a password. */
+    PROTECT_PDF,
+
+    /** Print a document. */
+    PRINT,
+
+    /** Read a QR code or barcode with the camera. */
+    READ_CODE,
 }

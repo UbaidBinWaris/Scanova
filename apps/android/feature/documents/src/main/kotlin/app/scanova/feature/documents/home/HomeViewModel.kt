@@ -11,6 +11,8 @@ import app.scanova.feature.documents.common.BackupSummary
 import app.scanova.feature.documents.common.ConnectivityObserver
 import app.scanova.feature.documents.common.DocumentThumbnails
 import app.scanova.feature.documents.common.backupSummary
+import app.scanova.feature.documents.files.LibraryRequests
+import app.scanova.feature.documents.files.LibraryView
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,6 +38,8 @@ internal data class HomeUiState(
     val loadFailed: Boolean = false,
     /** The newest few documents. */
     val recent: List<Document> = emptyList(),
+    val favorites: List<Document> = emptyList(),
+    val folders: List<FolderSummary> = emptyList(),
     val documentCount: Int = 0,
     val query: String = "",
     val searchAnswer: SearchAnswer? = null,
@@ -49,13 +53,14 @@ internal data class HomeUiState(
     val isEmptyLibrary: Boolean get() = !isLoading && !loadFailed && documentCount == 0
 }
 
-/** State holder for Home: recent documents, search, and the backup chip. */
+/** State holder for Home: favourites, folders and recent documents, search, and the backup chip. */
 @HiltViewModel
 internal class HomeViewModel @Inject constructor(
     private val documentRepository: DocumentRepository,
     private val backupRepository: BackupRepository,
     private val connectivity: ConnectivityObserver,
     private val thumbnails: DocumentThumbnails,
+    private val libraryRequests: LibraryRequests,
 ) : ViewModel() {
 
     private val query = MutableStateFlow("")
@@ -92,6 +97,8 @@ internal class HomeViewModel @Inject constructor(
                             isLoading = false,
                             loadFailed = false,
                             recent = recentDocuments(documents),
+                            favorites = favoriteDocuments(documents),
+                            folders = folderSummaries(documents),
                             documentCount = documents.size,
                         )
                     }
@@ -138,6 +145,9 @@ internal class HomeViewModel @Inject constructor(
         query.value = value
         mutableState.update { it.copy(query = value) }
     }
+
+    /** The Files tab, opened next, shows this part of the library. */
+    fun onOpenLibrary(view: LibraryView) = libraryRequests.show(view)
 
     fun onRetryLoad() {
         mutableState.update { it.copy(isLoading = true, loadFailed = false) }

@@ -46,15 +46,14 @@ from its registry on every run, so a newly published rule can fail a push that c
   Prisma's long-standing bot account while its runtime packages keep provenance. The tarball was
   checked against the registry signature and against 7.9.0 (identical install script and file
   list). Exact version only; the next release is checked again.
-- **`minimatch` override**: typescript-eslint pins a vulnerable `minimatch` range with no fixed 10.x;
-  the override moves it to 11.0.8 (the version ESLint itself uses) until typescript-eslint updates.
-- **`picomatch` GHSA-fc5q-39xc-vjpf** (ReDoS through repeated extglobs, published 2026-10-19):
-  there is no fixed release (npm's newest is 4.0.7; the advisory names no patched version), so it
-  cannot be overridden away. Only build and lint tooling reaches it (typescript-eslint → tinyglobby;
-  micromatch for 2.x), always with this repository's own glob patterns; it is in no runtime image
-  and not in the app. Accepted in `pnpm-workspace.yaml` (`auditConfig.ignoreGhsas`) and
-  `osv-scanner.toml` (until 2026-12-18, when CI fails again and it is looked at). Remove both once a
-  fixed `picomatch` is released.
+- **npm overrides** (`pnpm-workspace.yaml`, each with its advisory): `minimatch` 11.0.22, because
+  typescript-eslint pins a range with no fixed 10.x; `cross-spawn` 7.1.2, which only ESLint reaches;
+  `effect` 3.22.6 and `mysql2` 3.26.7, which the Prisma CLI pins (only the migration step runs it).
+  Remove an entry once the parent has moved past it.
+- **Pillow GHSA-rr9w-vmjp-9cg9** (a crash in `ImageMath`, published 2026-12-22): there is no fixed
+  release yet (PyPI's newest is 13.0.0). `apps/ai-image` never uses `ImageMath`; it only decodes,
+  resizes and encodes page photos. Accepted in `osv-scanner.toml` until 2027-02-28, when CI fails
+  again and it is looked at. Remove it once a fixed Pillow is released.
 - **Guava constraint** (Android): ML Kit and Media3 bring Guava 33.3.1; the app forces 33.7.2.
 - **Runtime images** install Debian's pending security updates at build time and drop npm and
   corepack: the services run `node` only, and npm's bundled libraries were the source of most image
@@ -72,7 +71,7 @@ export PATH="$PWD/.security-tools/bin:$PATH"
 
 gitleaks git --redact --log-opts="--all" .
 pnpm install --frozen-lockfile && pnpm audit --prod
-osv-scanner scan source --recursive .
+osv-scanner scan source --config osv-scanner.toml --recursive .
 tools/security/android-deps-osv.sh
 actionlint && uvx zizmor==1.32.0 --min-severity medium .github/workflows
 git ls-files -z '*.sh' | xargs -0 shellcheck -x -S warning

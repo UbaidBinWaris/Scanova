@@ -55,6 +55,8 @@ describe('creating documents', () => {
       id,
       title: 'Electricity bill',
       tags: ['bills'],
+      folder: null,
+      favorite: false,
       pageCount: 2,
       sizeBytes: null,
       contentSha256: null,
@@ -62,6 +64,7 @@ describe('creating documents', () => {
       ocrStatus: 'NONE',
       hasSearchablePdf: false,
       capturedAt: '2026-11-15T09:30:00.000Z',
+      trashedAt: null,
       deletedAt: null,
     });
 
@@ -398,6 +401,87 @@ describe('metadata, text, search and sync', () => {
     } while (cursor !== null);
     expect(pages).toBe(3);
     expect(seen).toEqual([...ids].reverse());
+  });
+
+  it('files documents in folders and marks favourites, on create and afterwards', async () => {
+    const hana = await createMember(api);
+    const id = randomUUID();
+    const created = await hana.client.post<Document>('/api/v1/documents', {
+      id,
+      title: 'Lease',
+      pageCount: 1,
+      capturedAt: '2026-12-25T10:00:00.000Z',
+      folder: '  Home  ',
+      favorite: true,
+    });
+    expect(created.status).toBe(201);
+    expect(created.body!.data).toMatchObject({ folder: 'Home', favorite: true });
+    // The folder's name is content: only ciphertext is stored.
+    const row = await mainDb().document.findUniqueOrThrow({ where: { publicId: id } });
+    expect(Buffer.from(row.folderEnc!).includes(Buffer.from('Home'))).toBe(false);
+
+    // Changing the title leaves the folder and the star alone, and the other way round.
+    const renamed = await hana.client.patch<Document>(`/api/v1/documents/${id}`, {
+      title: 'Lease 2026',
+    });
+    expect(renamed.body!.data).toMatchObject({
+      title: 'Lease 2026',
+      folder: 'Home',
+      favorite: true,
+    });
+    const moved = await hana.client.patch<Document>(`/api/v1/documents/${id}`, {
+      folder: 'Flat',
+      favorite: false,
+    });
+    expect(moved.body!.data).toMatchObject({
+      title: 'Lease 2026',
+      folder: 'Flat',
+      favorite: false,
+    });
+    // Phones cannot send null, so an empty name takes the document out of its folder too.
+    for (const none of ['', null]) {
+      await hana.client.patch(`/api/v1/documents/${id}`, { folder: 'Flat' });
+      const loose = await hana.client.patch<Document>(`/api/v1/documents/${id}`, { folder: none });
+      expect(loose.body!.data.folder).toBeNull();
+    }
+    expect((await hana.client.patch(`/api/v1/documents/${id}`, {})).status).toBe(400);
+    expect(
+      (await hana.client.patch(`/api/v1/documents/${id}`, { folder: 'x'.repeat(81) })).status,
+    ).toBe(400);
+  });
+
+  it('puts documents in the trash and restores them complete', async () => {
+    const ines = await createMember(api);
+    const before = new Date(Date.now() - 1000).toISOString();
+    const kept = await createDocument(ines, { title: 'Kept', file: null });
+    const { id } = await createDocument(ines, { title: 'Oops' });
+    const titles = async (query: string): Promise<string[]> =>
+      (await ines.client.get<Document[]>(`/api/v1/documents${query}`)).body!.data.map(
+        (document) => document.title,
+      );
+
+    const trashed = await ines.client.patch<Document>(`/api/v1/documents/${id}`, { trashed: true });
+    expect(trashed.body!.data.trashedAt).not.toBeNull();
+    expect(trashed.body!.data.deletedAt).toBeNull();
+    // Trashing again (a retry) does not restart the clock.
+    const again = await ines.client.patch<Document>(`/api/v1/documents/${id}`, { trashed: true });
+    expect(again.body!.data.trashedAt).toBe(trashed.body!.data.trashedAt);
+
+    expect(await titles('')).toEqual(['Kept']);
+    expect(await titles('?q=oops')).toEqual([]);
+    expect(await titles('?trashed=true')).toEqual(['Oops']);
+    // Devices sync the trash like any other change.
+    expect(await titles(`?updatedSince=${encodeURIComponent(before)}`)).toEqual(['Kept', 'Oops']);
+
+    const restored = await ines.client.patch<Document>(`/api/v1/documents/${id}`, {
+      trashed: false,
+    });
+    expect(restored.body!.data.trashedAt).toBeNull();
+    expect((await titles('')).sort()).toEqual(['Kept', 'Oops']);
+    expect((await ines.client.get(`/api/v1/documents/${id}/file`)).status).toBe(200);
+    expect(kept.id).not.toBe(id);
+    // Somebody else's document cannot be trashed.
+    expect((await bob.client.patch(`/api/v1/documents/${id}`, { trashed: true })).status).toBe(404);
   });
 
   it('soft-deletes, hides deleted documents from the list and reports them to a sync', async () => {

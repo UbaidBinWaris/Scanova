@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Alert, Skeleton } from '@/components/ui/feedback';
+import { FolderIcon } from '@/components/ui/icons';
 import { LocalTime } from '@/components/ui/local-time';
 import { fetchEnvelope } from '@/lib/client-api';
 import { cn } from '@/lib/cn';
@@ -43,6 +44,13 @@ export function DocumentDetails({
             </span>
             <OcrBadge status={document.ocrStatus} />
           </p>
+          {document.folder !== null ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <FolderIcon width={16} height={16} />
+              <span className="sr-only">Folder</span>
+              <span dir="auto">{document.folder}</span>
+            </p>
+          ) : null}
           {document.tags.length > 0 ? (
             <ul className="flex flex-wrap gap-1" aria-label="Tags">
               {document.tags.map((tag) => (
@@ -57,6 +65,15 @@ export function DocumentDetails({
         </div>
         <DocumentActions document={document} />
       </div>
+
+      {document.trashedAt !== null ? (
+        <Alert tone="info" title="In the trash">
+          <p>
+            Moved there on <LocalTime iso={document.trashedAt} mode="date" />. Restore it to keep
+            it: the trash is emptied automatically.
+          </p>
+        </Alert>
+      ) : null}
 
       <div role="tablist" aria-label="Document view" className="flex gap-1 border-b border-border">
         {(

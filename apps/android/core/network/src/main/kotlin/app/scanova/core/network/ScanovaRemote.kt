@@ -112,8 +112,8 @@ class ScanovaRemote internal constructor(
     suspend fun createDocument(request: CreateDocumentRequest): AppResult<DocumentDto> =
         withApi { api -> executor.data { api.createDocument(request) } }
 
-    suspend fun updateDocument(id: String, title: String?, tags: List<String>?): AppResult<DocumentDto> =
-        withApi { api -> executor.data { api.updateDocument(id, UpdateDocumentRequest(title, tags)) } }
+    suspend fun updateDocument(id: String, change: UpdateDocumentRequest): AppResult<DocumentDto> =
+        withApi { api -> executor.data { api.updateDocument(id, change) } }
 
     suspend fun deleteDocument(id: String): AppResult<SuccessDto> =
         withApi { api -> executor.data { api.deleteDocument(id) } }

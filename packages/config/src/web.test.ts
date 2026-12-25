@@ -32,6 +32,7 @@ describe('web config', () => {
         SCANOVA_SITE_HOST: 'scanova.example.org',
         SCANOVA_ADMIN_HOST: 'admin.scanova.example.org',
         WEB_API_URL: 'http://api:3000/',
+        MAX_UPLOAD_BYTES: '5000000',
       }),
     );
     expect(config).toEqual({
@@ -39,6 +40,7 @@ describe('web config', () => {
       apiUrl: 'http://api:3000',
       serviceToken: SECRETS.WEB_SERVICE_TOKEN,
       cookieSecret: SECRETS.WEB_COOKIE_SECRET,
+      maxUploadBytes: 5_000_000,
       siteOrigin: 'https://scanova.example.org',
       adminOrigin: 'https://admin.scanova.example.org',
     });

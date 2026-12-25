@@ -2,9 +2,11 @@ package app.scanova.feature.tools.importer
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
 import app.scanova.core.common.util.TimeSource
 import app.scanova.feature.tools.R
 import app.scanova.feature.tools.common.CreatedDocument
@@ -14,6 +16,7 @@ import app.scanova.feature.tools.common.ToolException
 import app.scanova.feature.tools.common.WorkProgress
 import app.scanova.feature.tools.common.formatDate
 import app.scanova.feature.tools.common.toToolError
+import app.scanova.feature.tools.navigation.ToolFlowDestination
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -59,7 +62,7 @@ internal data class ImportUiState(
 )
 
 /**
- * Imports files from the system file picker. Each PDF becomes a document of
+ * Imports files from the system file picker, or shared by another app. Each PDF becomes a document of
  * its own, titled after its file; pictures are handed to the scanner's photo
  * import (they become pages of one scan, found and trimmed like camera
  * photos). A file that cannot be read is skipped and reported; nothing
@@ -73,12 +76,23 @@ internal class ImportViewModel @Inject constructor(
     private val clock: TimeSource,
 ) : ViewModel() {
 
+    /** Files shared from another app; empty: the user picks them here. */
+    private val handedOver: List<String> = savedStateHandle.toRoute<ToolFlowDestination>().files
+
     private val mutableState = MutableStateFlow(
-        ImportUiState(launchPicker = savedStateHandle.get<Boolean>(KEY_PICKER_SHOWN) != true),
+        ImportUiState(launchPicker = handedOver.isEmpty() && savedStateHandle.get<Boolean>(KEY_PICKER_SHOWN) != true),
     )
     val state: StateFlow<ImportUiState> = mutableState.asStateFlow()
 
     private var job: Job? = null
+
+    init {
+        // Once: after a process restart the same files would be imported a second time.
+        if (handedOver.isNotEmpty() && savedStateHandle.get<Boolean>(KEY_HANDOVER_STARTED) != true) {
+            savedStateHandle[KEY_HANDOVER_STARTED] = true
+            onPicked(handedOver.map(String::toUri))
+        }
+    }
 
     /** The picker is open; after a process restart its result still arrives, so it is not opened again. */
     fun onPickerLaunched() {
@@ -173,6 +187,7 @@ internal class ImportViewModel @Inject constructor(
 
     private companion object {
         const val KEY_PICKER_SHOWN = "picker_shown"
+        const val KEY_HANDOVER_STARTED = "handover_started"
     }
 }
 

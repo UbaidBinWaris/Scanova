@@ -39,9 +39,12 @@ internal data class CropDestination(val pageId: String)
 @Serializable
 internal data object ReviewDestination
 
-/** Edit a saved document's pages (crop, rotate, filters, markup, order), starting at [pageIndex]. */
+/**
+ * Edit a saved document's pages (crop, rotate, filters, markup, order), starting
+ * at [pageIndex]; [markup] starts with the pens, signature and text ("Sign PDF").
+ */
 @Serializable
-data class EditorDestination(val documentId: String, val pageIndex: Int = 0)
+data class EditorDestination(val documentId: String, val pageIndex: Int = 0, val markup: Boolean = false)
 
 fun NavController.navigateToScan(idCard: Boolean = false) = navigate(ScanGraph(idCard))
 
@@ -54,8 +57,8 @@ fun NavController.navigateToScan(idCard: Boolean = false) = navigate(ScanGraph(i
 fun NavController.navigateToPhotoImport(pictureUris: List<String> = emptyList()) =
     navigate(PhotoImportDestination(pictureUris))
 
-fun NavController.navigateToEditor(documentId: String, pageIndex: Int = 0) =
-    navigate(EditorDestination(documentId, pageIndex))
+fun NavController.navigateToEditor(documentId: String, pageIndex: Int = 0, markup: Boolean = false) =
+    navigate(EditorDestination(documentId, pageIndex, markup))
 
 /**
  * @param onDocumentSaved called with the new document's id when the scan was saved.
