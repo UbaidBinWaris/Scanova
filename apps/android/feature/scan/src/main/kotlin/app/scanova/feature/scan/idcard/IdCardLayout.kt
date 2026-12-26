@@ -1,5 +1,6 @@
 package app.scanova.feature.scan.idcard
 
+import app.scanova.feature.scan.geometry.CaptureGuide
 import app.scanova.feature.scan.geometry.PixelSize
 import app.scanova.feature.scan.geometry.Point2
 import app.scanova.feature.scan.geometry.Quad
@@ -70,24 +71,8 @@ internal object IdCardLayout {
      * upright frame whose width / height is [frameAspect]: a landscape card,
      * centred.
      */
-    fun guide(frameAspect: Double): Quad {
-        val aspect = frameAspect.takeIf { it.isFinite() && it > 0.0 } ?: (3.0 / 4.0)
-        var widthFraction = GUIDE_WIDTH_FRACTION
-        // Card height as a fraction of the frame height.
-        var heightFraction = widthFraction * aspect / CARD_ASPECT
-        if (heightFraction > GUIDE_MAX_HEIGHT_FRACTION) {
-            widthFraction *= GUIDE_MAX_HEIGHT_FRACTION / heightFraction
-            heightFraction = GUIDE_MAX_HEIGHT_FRACTION
-        }
-        val left = (1.0 - widthFraction) / 2.0
-        val top = (1.0 - heightFraction) / 2.0
-        return Quad(
-            Point2(left, top),
-            Point2(left + widthFraction, top),
-            Point2(left + widthFraction, top + heightFraction),
-            Point2(left, top + heightFraction),
-        )
-    }
+    fun guide(frameAspect: Double): Quad =
+        CaptureGuide.centred(frameAspect, CARD_ASPECT, GUIDE_WIDTH_FRACTION, GUIDE_MAX_HEIGHT_FRACTION)
 
     /**
      * Whether a detected outline is the card in the guide rather than

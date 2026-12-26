@@ -7,12 +7,15 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.IntentCompat
 import app.scanova.android.MainActivity
+import app.scanova.feature.scan.session.CameraMode
 
-/** Something the app was asked to do from outside: the share menu, a home-screen shortcut, the quick-settings tile or a reminder. */
+/**
+ * Something the app was asked to do from outside: the share menu, a home-screen
+ * shortcut or the widget, the quick-settings tile or a reminder.
+ */
 sealed interface EntryRequest {
-    data object Scan : EntryRequest
-
-    data object ScanIdCard : EntryRequest
+    /** Open the camera for [mode]. */
+    data class Scan(val mode: CameraMode) : EntryRequest
 
     /** Import files the user will pick. */
     data object ChooseFiles : EntryRequest
@@ -33,10 +36,15 @@ sealed interface EntryRequest {
 internal object EntryIntents {
     const val ACTION_SCAN = "app.scanova.android.action.SCAN"
     const val ACTION_SCAN_ID_CARD = "app.scanova.android.action.SCAN_ID_CARD"
+    const val ACTION_SCAN_BOOK = "app.scanova.android.action.SCAN_BOOK"
     const val ACTION_CHOOSE_FILES = "app.scanova.android.action.CHOOSE_FILES"
     private const val ACTION_IMPORT = "app.scanova.android.action.IMPORT"
     private const val ACTION_OPEN_DOCUMENT = "app.scanova.android.action.OPEN_DOCUMENT"
     private const val DOCUMENT_SCHEME = "scanova-document"
+
+    /** Knocks on [EntryActivity] with [action], from a part of Scanova that has no window of its own. */
+    fun entry(context: Context, action: String): Intent =
+        Intent(context, EntryActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /** The files in a "share" sent by another app. */
     fun sharedFiles(context: Context, intent: Intent): List<Uri> {
@@ -94,8 +102,9 @@ internal object EntryIntents {
 
     /** What [intent] asks of the app, or null when it is an ordinary start. */
     fun request(context: Context, intent: Intent?): EntryRequest? = when (intent?.action) {
-        ACTION_SCAN -> EntryRequest.Scan
-        ACTION_SCAN_ID_CARD -> EntryRequest.ScanIdCard
+        ACTION_SCAN -> EntryRequest.Scan(CameraMode.DOCUMENT)
+        ACTION_SCAN_ID_CARD -> EntryRequest.Scan(CameraMode.ID_CARD)
+        ACTION_SCAN_BOOK -> EntryRequest.Scan(CameraMode.BOOK)
         ACTION_CHOOSE_FILES -> EntryRequest.ChooseFiles
         ACTION_IMPORT -> {
             val clip = intent.clipData

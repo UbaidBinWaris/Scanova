@@ -22,6 +22,12 @@ enum class AppTool {
     /** Scan both sides of an ID card onto one page. */
     ID_CARD,
 
+    /** Scan an open book: both pages from one photo. */
+    SCAN_BOOK,
+
+    /** Scan a whiteboard, with the look made for it. */
+    SCAN_WHITEBOARD,
+
     /** Copy, share or export the text of a document. */
     EXTRACT_TEXT,
 

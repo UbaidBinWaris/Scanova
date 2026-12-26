@@ -74,8 +74,10 @@ import app.scanova.feature.scan.session.PhotoGlare
 import app.scanova.feature.scan.ui.EditingTab
 import app.scanova.feature.scan.ui.EditingTabs
 import app.scanova.feature.scan.ui.LookPanel
+import app.scanova.feature.scan.ui.PageBesideTools
 import app.scanova.feature.scan.ui.PageThumbStrip
 import app.scanova.feature.scan.ui.StripPage
+import app.scanova.feature.scan.ui.toolsFitBeside
 
 @Composable
 internal fun ReviewRoute(
@@ -97,6 +99,15 @@ internal fun ReviewRoute(
     val leave = { if (!state.isSaving) viewModel.onDiscardRequested() }
     BackHandler(enabled = !state.isSaving, onBack = leave)
 
+    val beside = toolsFitBeside()
+    val tabs: @Composable () -> Unit = {
+        EditingTabs(
+            tabs = REVIEW_TABS,
+            selected = state.tab.ordinal,
+            enabled = !state.isSaving,
+            onSelect = { viewModel.onTabSelected(ReviewTab.entries[it]) },
+        )
+    }
     Scaffold(
         topBar = {
             ReviewTopBar(
@@ -109,16 +120,7 @@ internal fun ReviewRoute(
                 onSave = viewModel::onSave,
             )
         },
-        bottomBar = {
-            if (state.pages.isNotEmpty()) {
-                EditingTabs(
-                    tabs = REVIEW_TABS,
-                    selected = state.tab.ordinal,
-                    enabled = !state.isSaving,
-                    onSelect = { viewModel.onTabSelected(ReviewTab.entries[it]) },
-                )
-            }
-        },
+        bottomBar = { if (state.pages.isNotEmpty() && !beside) tabs() },
     ) { padding ->
         if (state.pages.isEmpty()) {
             EmptyState(
@@ -140,6 +142,7 @@ internal fun ReviewRoute(
                     viewModel.onCropOpened(pageId)
                     onAdjustPage(pageId)
                 },
+                tabs = tabs.takeIf { beside },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
@@ -271,6 +274,7 @@ private fun ReviewTopBar(
     }
 }
 
+/** [tabs]: the tabs' own place in the panel beside the page; null when they are the bar under everything. */
 @Composable
 private fun ReviewContent(
     state: ReviewUiState,
@@ -278,14 +282,63 @@ private fun ReviewContent(
     onAddPage: () -> Unit,
     onAddPhotos: () -> Unit,
     onAdjustPage: (pageId: String) -> Unit,
+    tabs: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
+) {
+    val editable = !state.isSaving
+    val page: @Composable (Modifier) -> Unit = {
+        ReviewPager(
+            state = state,
+            onPageSelected = viewModel::onPageSelected,
+            onPreviewNeeded = viewModel::onPreviewNeeded,
+            modifier = it,
+        )
+    }
+    val strip: @Composable () -> Unit = {
+        PageThumbStrip(
+            pages = state.pages.map { StripPage(it.id, it.thumbnail, it.processing) },
+            selectedIndex = state.selectedIndex,
+            enabled = editable,
+            onSelect = viewModel::onPageSelected,
+            onMove = viewModel::onMovePage,
+            onAddPage = onAddPage,
+            onAddPhotos = onAddPhotos,
+            modifier = Modifier.padding(vertical = Spacing.xs),
+        )
+    }
+    if (tabs != null) {
+        PageBesideTools(page = page, modifier = modifier, tabs = tabs, strip = strip) {
+            ReviewNotes(state, viewModel, onAddPage, onAdjustPage)
+            ReviewTools(state, viewModel, onAddPage, onAdjustPage)
+        }
+    } else {
+        Column(modifier = modifier) {
+            ReviewNotes(state, viewModel, onAddPage, onAdjustPage)
+            page(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(top = Spacing.sm),
+            )
+            strip()
+            ReviewTools(state, viewModel, onAddPage, onAdjustPage)
+            Spacer(Modifier.height(Spacing.xs))
+        }
+    }
+}
+
+/** What the user should know about the scan or the selected page. */
+@Composable
+private fun ReviewNotes(
+    state: ReviewUiState,
+    viewModel: ReviewViewModel,
+    onAddPage: () -> Unit,
+    onAdjustPage: (pageId: String) -> Unit,
 ) {
     val selected = state.selected ?: return
     val number = state.selectedIndex + 1
-    val total = state.pages.size
     val editable = !state.isSaving
-
-    Column(modifier = modifier) {
+    Column {
         AnimatedVisibility(
             visible = state.problem != null,
             enter = fadeIn(Motion.enter()) + expandVertically(Motion.enter()),
@@ -334,65 +387,59 @@ private fun ReviewContent(
                 modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
             )
         }
-        ReviewPager(
-            state = state,
-            onPageSelected = viewModel::onPageSelected,
-            onPreviewNeeded = viewModel::onPreviewNeeded,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(top = Spacing.sm),
-        )
-        PageThumbStrip(
-            pages = state.pages.map { StripPage(it.id, it.thumbnail, it.processing) },
-            selectedIndex = state.selectedIndex,
-            enabled = editable,
-            onSelect = viewModel::onPageSelected,
-            onMove = viewModel::onMovePage,
-            onAddPage = onAddPage,
-            onAddPhotos = onAddPhotos,
-            modifier = Modifier.padding(vertical = Spacing.xs),
-        )
-        AnimatedContent(
-            targetState = state.tab,
-            transitionSpec = { fadeIn(Motion.enter()) togetherWith fadeOut(Motion.exit()) },
-            label = "reviewTab",
-        ) { tab ->
-            when (tab) {
-                ReviewTab.FILTERS -> LookPanel(
-                    look = selected.look,
-                    thumbnails = state.live.thumbnails.takeIf { state.live.layers?.pageId == selected.id }.orEmpty(),
-                    mode = state.lookMode,
-                    enabled = editable,
-                    canApplyToAll = total > 1,
-                    cleanupAvailable = state.cleanupAvailable,
-                    onModeChange = viewModel::onLookModeChange,
-                    onFilterSelected = viewModel::onFilterSelected,
-                    onLookChange = viewModel::onLookChange,
-                    onLookChangeFinished = viewModel::onLookChangeFinished,
-                    onApplyToAll = viewModel::onApplyLookToAll,
-                    modifier = Modifier.padding(bottom = Spacing.sm),
-                )
-                ReviewTab.PAGE -> ReviewPageTools(
-                    number = number,
-                    total = total,
-                    enabled = editable,
-                    onCrop = { onAdjustPage(selected.id) },
-                    onRotateLeft = { viewModel.onRotate(-1) },
-                    onRotateRight = { viewModel.onRotate(1) },
-                    onRetake = {
-                        viewModel.onRetakePage(selected.id)
-                        onAddPage()
-                    },
-                    onMoveEarlier = { viewModel.onMovePage(selected.id, -1) },
-                    onMoveLater = { viewModel.onMovePage(selected.id, 1) },
-                    onDelete = { viewModel.onDeleteRequested(selected.id) },
-                    flattened = selected.flattened.takeIf { selected.canFlatten },
-                    onFlatten = viewModel::onFlattenToggled,
-                )
-            }
+    }
+}
+
+/** The tools of the tab that is open, for the selected page. */
+@Composable
+private fun ReviewTools(
+    state: ReviewUiState,
+    viewModel: ReviewViewModel,
+    onAddPage: () -> Unit,
+    onAdjustPage: (pageId: String) -> Unit,
+) {
+    val selected = state.selected ?: return
+    val number = state.selectedIndex + 1
+    val total = state.pages.size
+    val editable = !state.isSaving
+    AnimatedContent(
+        targetState = state.tab,
+        transitionSpec = { fadeIn(Motion.enter()) togetherWith fadeOut(Motion.exit()) },
+        label = "reviewTab",
+    ) { tab ->
+        when (tab) {
+            ReviewTab.FILTERS -> LookPanel(
+                look = selected.look,
+                thumbnails = state.live.thumbnails.takeIf { state.live.layers?.pageId == selected.id }.orEmpty(),
+                mode = state.lookMode,
+                enabled = editable,
+                canApplyToAll = total > 1,
+                cleanupAvailable = state.cleanupAvailable,
+                onModeChange = viewModel::onLookModeChange,
+                onFilterSelected = viewModel::onFilterSelected,
+                onLookChange = viewModel::onLookChange,
+                onLookChangeFinished = viewModel::onLookChangeFinished,
+                onApplyToAll = viewModel::onApplyLookToAll,
+                modifier = Modifier.padding(bottom = Spacing.sm),
+            )
+            ReviewTab.PAGE -> ReviewPageTools(
+                number = number,
+                total = total,
+                enabled = editable,
+                onCrop = { onAdjustPage(selected.id) },
+                onRotateLeft = { viewModel.onRotate(-1) },
+                onRotateRight = { viewModel.onRotate(1) },
+                onRetake = {
+                    viewModel.onRetakePage(selected.id)
+                    onAddPage()
+                },
+                onMoveEarlier = { viewModel.onMovePage(selected.id, -1) },
+                onMoveLater = { viewModel.onMovePage(selected.id, 1) },
+                onDelete = { viewModel.onDeleteRequested(selected.id) },
+                flattened = selected.flattened.takeIf { selected.canFlatten },
+                onFlatten = viewModel::onFlattenToggled,
+            )
         }
-        Spacer(Modifier.height(Spacing.xs))
     }
 }
 

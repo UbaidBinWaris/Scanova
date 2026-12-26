@@ -426,19 +426,21 @@ ensure_approle_env() { # ROLE ROLE_ID_VAR SECRET_ID_VAR
 	changed "issued a new secret-id for AppRole $role ($secret_var)"
 }
 
-ensure_operator_approle() {
-	local role_id token
-	ensure_approle "$BAO_ROLE_OPERATOR" "$BAO_POLICY_BREAK_GLASS" 10m 10m
-	role_id="$(bao_root read -field=role_id "auth/approle/role/$BAO_ROLE_OPERATOR/role-id")"
-	if [[ -s "$OPERATOR_FILE" && "$(jq -r .role_id "$OPERATOR_FILE")" == "$role_id" ]] &&
-		token="$(bao_approle_login "$role_id" "$(jq -r .secret_id "$OPERATOR_FILE")")"; then
+# An AppRole that only the scripts here use: its credentials are in a file under
+# infra/.state, not in .env.
+ensure_approle_file() { # ROLE POLICY FILE
+	local role="$1" file="$3" role_id token
+	ensure_approle "$role" "$2" 10m 10m
+	role_id="$(bao_root read -field=role_id "auth/approle/role/$role/role-id")"
+	if [[ -s "$file" && "$(jq -r .role_id "$file")" == "$role_id" ]] &&
+		token="$(bao_approle_login "$role_id" "$(jq -r .secret_id "$file")")"; then
 		bao_revoke_self "$token"
 		return 0
 	fi
-	ROLE_ID="$role_id" SECRET_ID="$(bao_new_secret_id "$BAO_ROLE_OPERATOR")" \
-		jq -n '{role_id: env.ROLE_ID, secret_id: env.SECRET_ID}' >"$OPERATOR_FILE"
-	chmod 600 "$OPERATOR_FILE"
-	changed "stored the operator AppRole in $OPERATOR_FILE"
+	ROLE_ID="$role_id" SECRET_ID="$(bao_new_secret_id "$role")" \
+		jq -n '{role_id: env.ROLE_ID, secret_id: env.SECRET_ID}' >"$file"
+	chmod 600 "$file"
+	changed "stored the AppRole $role in $file"
 }
 
 # Revokes every root token except the one in use. There should be none; this
@@ -467,7 +469,7 @@ configure_openbao() {
 		changed "enabled the AppRole auth method"
 	fi
 	ensure_policy "$BAO_POLICY_BREAK_GLASS" "$(<"$INFRA_DIR/openbao/policies/break-glass.hcl")"
-	ensure_operator_approle
+	ensure_approle_file "$BAO_ROLE_OPERATOR" "$BAO_POLICY_BREAK_GLASS" "$OPERATOR_FILE"
 
 	if ! bao_root secrets list -format=json | jq -e --arg m "$mount/" 'has($m)' >/dev/null; then
 		bao_root secrets enable -path="$mount" transit >/dev/null
@@ -491,6 +493,9 @@ configure_openbao() {
 	ensure_approle "$BAO_ROLE_WORKER" "$BAO_POLICY_WORKER" 1h 24h
 	ensure_approle_env "$BAO_ROLE_API" BAO_API_ROLE_ID BAO_API_SECRET_ID
 	ensure_approle_env "$BAO_ROLE_WORKER" BAO_WORKER_ROLE_ID BAO_WORKER_SECRET_ID
+
+	ensure_policy "$BAO_POLICY_BACKUP" "$(<"$INFRA_DIR/openbao/policies/backup.hcl")"
+	ensure_approle_file "$BAO_ROLE_BACKUP" "$BAO_POLICY_BACKUP" "$BACKUP_FILE"
 
 	revoke_stray_root_tokens
 }

@@ -6,4 +6,12 @@
     <color name="launcher_background">#0A7259</color>
     <color name="launcher_background_light">#13886B</color>
     <color name="launcher_fold">#B8EBD6</color>
+    <!-- Home-screen widget: the app's own colours, light (values-night: dark). -->
+    <color name="widget_surface">#FFFFFF</color>
+    <color name="widget_primary">#0A7259</color>
+    <color name="widget_primary_pressed">#33FFFFFF</color>
+    <color name="widget_on_primary">#FFFFFF</color>
+    <color name="widget_button">#DCEBE4</color>
+    <color name="widget_button_pressed">#290E2A20</color>
+    <color name="widget_on_button">#0E2A20</color>
 </resources>

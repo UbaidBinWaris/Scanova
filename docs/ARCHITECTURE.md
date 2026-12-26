@@ -303,10 +303,11 @@ backups of `scanova_keys`, and in OpenBao's retained old master-key versions
 backups only once (a) those backups have expired and (b) the master-key versions
 that wrapped the deleted keys are trimmed. Planned: an operator trim step after
 the backup retention window. Until then, keep `scanova_keys` backups short-lived
-and stored apart from main-database backups. The dumps that `deploy.sh` keeps on the
-server (the last 7 deploys, both databases) are such copies: they hold titles, notes and
-recognised text of accounts deleted since, never PDFs or photos, which exist only in the
-object storage and are purged there.
+and stored apart from main-database backups. The server's own backups
+(`infra/scripts/backup.sh`, every night and before each deploy) are such copies. They
+are removed after 7 days, except the newest three. Until then they hold titles, notes
+and recognised text of accounts deleted since, never PDFs or photos, which exist only in
+the object storage and are purged there.
 
 Rotation jobs are resumable and idempotent: each wrapped key records the version
 of the key above it, a job processes rows in `KEY_REWRAP_BATCH_SIZE` batches, and a
@@ -731,8 +732,9 @@ through a forced-command deploy key, with automatic rollback.
 OpenBao policies: `api` may encrypt, decrypt, re-wrap, generate data keys, sign
 and read key metadata. `worker` may additionally rotate keys and change only
 `min_decryption_version` / `min_encryption_version` (`allowed_parameters`).
-Neither may export or delete a key. A third AppRole, `scanova-operator`, can only
-submit recovery shares (OpenBao 2.7 disables unauthenticated root generation).
+Neither may export or delete a key. Two more AppRoles serve the operator's scripts:
+`scanova-operator` can only submit recovery shares (OpenBao 2.7 disables
+unauthenticated root generation), and `scanova-backup` can only save a snapshot (§5.4).
 
 - The root token is never written to disk and is revoked when bootstrap ends.
 - Recovery shares (2 of 3) are written to `infra/.state/openbao/recovery/`.
@@ -754,7 +756,7 @@ Gradle with a version catalog and convention plugins:
 ```
 apps/android/
 ├── build-logic/            # convention plugins shared by all modules
-├── app/                    # main shell (bottom bar, tabs), navigation wiring, DI, theme entry point
+├── app/                    # main shell (tabs, bottom or side bar), widget, navigation wiring, DI, theme entry point
 ├── core/
 │   ├── common/             # result types, dispatchers, small utilities
 │   ├── designsystem/       # light/dark theme, motion tokens, accents, shared components
@@ -766,7 +768,7 @@ apps/android/
 └── feature/
     ├── pairing/            # connect to another server (QR or manual)
     ├── auth/               # welcome, sign in, sign up, password change, recovery code, delete account
-    ├── scan/               # camera, ID card, edge detection, filters, review, page editor
+    ├── scan/               # camera, ID card, book, whiteboard, edge detection, filters, review, page editor
     ├── documents/          # Home, Files, search, filter, viewer, find in a document, notes, reminders
     ├── tools/              # Tools tab, share sheet, print, extract text, read aloud, code reader, import, merge, split
     └── settings/           # Me tab, settings, save everything, sessions, server, app lock
@@ -788,12 +790,30 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   phone's setting (Me → Appearance); switching cross-fades every colour. Tabs restore
   their saved state, so Home does not pass Files a view as a route argument: it asks for
   one through `LibraryRequests`.
+- **Wide windows** (`WindowSize`). What counts is the size of the window, not the kind of
+  device, so a phone on its side, a tablet and half a screen follow the same rules:
+  - From 600 dp the bottom bar becomes a bar at the side, with Scan on top.
+  - From 840 dp, unless the window is low, Home and Files show the document beside the list
+    (`ListAndDocument`): tapping another one swaps it, and full screen gives it the whole window.
+    Which document and page are open is kept with the list (`OpenBeside`), so turning the device
+    moves the document between its own screen and the place beside the list, at the same page.
+    A document left open on a tab that is not on screen stays there and never jumps to the front.
+  - In a window wider than high the camera keeps the full height for the picture, with its
+    settings on the left and the modes and the shutter on the right.
+  - Review, crop and the editor put the page beside its tools in a window that is wider than
+    high and at least 600 dp wide (`PageBesideTools`); otherwise the tools are below the page.
 - **Entry from outside.** Pictures and PDFs shared or opened from other apps, the
-  launcher icon's shortcuts and the quick-settings tile all go through the invisible
+  launcher icon's shortcuts, the widget and the quick-settings tile all go through the invisible
   `EntryActivity`, which accepts only `content://` addresses that are not Scanova's own
   and hands them to `MainActivity`. A share becomes an import like any other. A request, and
   the tap on a reminder, always arrives as a second intent after an ordinary start: Android
   remembers the first intent of a task and would replay it later, for example after an update.
+  A scan asked for from outside takes the place of a camera or review that is already open, and
+  the pages and the title of that scan are kept (`ScanSession`), so cameras never pile up.
+- **Widget** (`ScanWidgetProvider`). Scan, ID card, Book and Import on the home screen, from one
+  cell (only Scan) to two rows; Me → Add to home screen offers it. The home screen is visible to
+  everyone who holds the phone, so the widget has buttons only and shows no document. It is plain
+  `RemoteViews`, is never refreshed on a timer, and follows the phone's light or dark setting.
 - **Filter.** Files narrows the part of the library on screen by one tag and by when a
   document was scanned (last 7 or 30 days, this or last year, or two chosen days). A document
   type is a tag (below), so filtering by type is filtering by tag. The website offers the same.
@@ -873,8 +893,19 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   by non-local means when present), evens out light, shadows and colour casts,
   cleans up reflections, brings back ink they washed out and turns paper pure
   white without touching ink colours (`DocumentEnhancer`; reference
-  implementation and synthetic evaluation in `feature/scan/eval/`). ID card mode captures
-  front and back and places both at true size on one A4 page.
+  implementation and synthetic evaluation in `feature/scan/eval/`).
+- **Camera modes** (`CameraMode`). Document is the pipeline above. The others:
+  - *ID card* captures front and back and places both at true size on one A4 page.
+  - *Book* makes two pages of one photo of an open book. The book is fitted into a guide;
+    `FoldFinder` looks for the shadow of the fold near the middle, and without a clear one the
+    middle is used. Each page is cut from the full photo, not from the reduced copy a scan renders
+    from, so small print keeps its sharpness. That cut becomes the page's original: from then on
+    both are ordinary pages, each with its own crop, look, flattening and retake. The left page
+    always comes first.
+  - *Whiteboard* keeps the board in one piece (never flattened, never turned by its text, and the
+    whole photo when no edges are found) and gives it a look of its own, the filter `whiteboard`:
+    grey haze and wiped-out traces go white, reflections are evened out, and the pens keep their
+    colours. A page's look never carries over to a board in the same scan, nor the other way round.
 - **Pages are never edited destructively.** Each page keeps three things: its
   **original** (the camera's raw JPEG or the imported file, never re-encoded), its
   **recipe** (`PageEdit`: source rotation, crop outline, rotation, filter and
@@ -886,7 +917,7 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   (`DocumentEditor`, under the sync lock), which rebuilds the PDF and queues the
   document for backup again. A page whose original is not on the phone, or whose
   recipe is unknown, is edited from its current image instead and keeps its
-  original untouched. Filters have stable ids (14 today; ids are never renamed or
+  original untouched. Filters have stable ids (16 today; ids are never renamed or
   reused), so recipes stay valid across versions and on the server.
 - **Markup.** Pen, highlighter, text and blackout are strokes in the recipe, drawn by the
   same renderer. Text is two points along its first line, with `width` as the letter

@@ -1,6 +1,7 @@
 package app.scanova.feature.scan.session
 
 import android.graphics.Bitmap
+import androidx.annotation.Keep
 import app.scanova.core.data.model.PageEdit
 import app.scanova.core.data.model.PageLayouts
 import app.scanova.core.data.model.PageMesh
@@ -18,8 +19,26 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** What the camera is scanning. */
-enum class CameraMode { DOCUMENT, ID_CARD }
+/**
+ * What the camera is scanning.
+ *
+ * Kept from minification: it is an argument of a type-safe navigation route,
+ * which finds its serializer by reflection in release builds.
+ */
+@Keep
+enum class CameraMode {
+    /** Pages, one photo each. */
+    DOCUMENT,
+
+    /** Both sides of a card, on one page. */
+    ID_CARD,
+
+    /** An open book: one photo, two pages. The pages themselves are [DOCUMENT] pages. */
+    BOOK,
+
+    /** A whiteboard: flat, and cleaned with a look of its own. */
+    WHITEBOARD,
+}
 
 /**
  * A glare spot in a page's photo: print under it is not in the picture, so
@@ -77,7 +96,7 @@ data class DraftPage(
     /** Glare found in the camera photo when it was taken (camera pages only). */
     val photoGlare: PhotoGlare = PhotoGlare.NONE,
 ) {
-    /** Pages of documents can be flattened; ID card pages are laid out by the app. */
+    /** Pages of documents can be flattened; ID card pages are laid out by the app, and a whiteboard does not curl. */
     val canFlatten: Boolean get() = mode == CameraMode.DOCUMENT
 
     /**
@@ -153,6 +172,22 @@ class ScanSession @Inject constructor() {
     @Volatile
     var lastMode: CameraMode? = null
 
+    /** The title the user gave this scan; null while it goes by the proposed one. */
+    @Volatile
+    var title: String? = null
+
+    /**
+     * The camera opens: the mode it opens in. A scan started afresh gets the
+     * mode [requested], also when it finds pages of a scan still under way. When
+     * [adding] from the review it goes on in the mode last used, and a retake
+     * uses the page's own; a retake is an exception and changes nothing for the next pages.
+     */
+    fun open(requested: CameraMode, adding: Boolean): CameraMode {
+        if (!adding) replaceTargetId = null
+        replaceTargetId?.let(::page)?.let { return it.mode }
+        return (lastMode?.takeIf { adding } ?: requested).also { lastMode = it }
+    }
+
     fun page(id: String): DraftPage? = mutablePages.value.firstOrNull { it.id == id }
 
     /** Adds [page] at the end, or in place of the page it replaces. Returns the id of a replaced page. */
@@ -201,6 +236,7 @@ class ScanSession @Inject constructor() {
     fun clear(): List<String> {
         replaceTargetId = null
         lastMode = null
+        title = null
         val ids = mutablePages.value.map { it.id }
         mutablePages.value = emptyList()
         return ids

@@ -1,9 +1,23 @@
 package app.scanova.feature.documents.navigation
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import androidx.navigation.toRoute
 import app.scanova.core.data.model.AppTool
+import app.scanova.core.designsystem.theme.fitsTwoPanes
+import app.scanova.core.designsystem.theme.windowSize
+import app.scanova.feature.documents.beside.BesideDocument
+import app.scanova.feature.documents.beside.ListAndDocument
+import app.scanova.feature.documents.beside.OpenBeside
 import app.scanova.feature.documents.files.FilesRoute
 import app.scanova.feature.documents.home.HomeRoute
 import app.scanova.feature.documents.viewer.ViewerRoute
@@ -17,11 +31,11 @@ data object HomeDestination
 @Serializable
 data object FilesDestination
 
-/** One document. [find]: words to show in it, when it was opened from a search. */
+/** One document. [find]: words to show in it, when it was opened from a search. [page]: where to start, counted from 0. */
 @Serializable
-data class ViewerDestination(val documentId: String, val find: String = "")
+data class ViewerDestination(val documentId: String, val find: String = "", val page: Int = 0)
 
-fun NavController.navigateToDocument(documentId: String, find: String = "") = navigate(ViewerDestination(documentId, find))
+fun NavController.navigateToDocument(documentId: String) = navigate(ViewerDestination(documentId))
 
 /** Switches to the Files tab the way the bottom bar does, so each tab keeps its own back stack. */
 private fun NavController.showFilesTab() = navigate(FilesDestination) {
@@ -42,6 +56,7 @@ private fun NavController.showFilesTab() = navigate(FilesDestination) {
  * @param onExtractText shows a document's text to copy or share.
  * @param onSaveDocuments opens "Save to device" (PDF, JPEG, long JPEG or text) for one or more documents.
  * @param onSignIn opens sign-in (Home's "Back up" chip).
+ * @param onFullScreenChange a document beside its list was given the whole window, or gave it back.
  * @param onOpenSettings, onCreateAccount are kept for the app's wiring; the Me tab now
  *   offers both, so these screens no longer need them.
  */
@@ -57,32 +72,98 @@ fun NavGraphBuilder.documentsScreens(
     onSignIn: () -> Unit,
     onCreateAccount: () -> Unit,
     onSaveDocuments: (documentIds: List<String>) -> Unit = {},
+    onFullScreenChange: (Boolean) -> Unit = {},
 ) {
-    composable<HomeDestination> {
-        HomeRoute(
-            onScan = onScan,
-            onTool = onTool,
-            onOpenDocument = navController::navigateToDocument,
-            onShowFiles = navController::showFilesTab,
-            onSignIn = onSignIn,
-        )
-    }
-    composable<FilesDestination> {
-        FilesRoute(
-            onScan = onScan,
-            onImport = { onTool(AppTool.IMPORT_IMAGES) },
-            onOpenDocument = navController::navigateToDocument,
-            onShareDocuments = { ids -> if (ids.isNotEmpty()) onShareDocuments(ids) },
-            onSaveDocuments = { ids -> if (ids.isNotEmpty()) onSaveDocuments(ids) },
-        )
-    }
-    composable<ViewerDestination> {
+    val documentBeside: @Composable (ViewerDestination, BesideDocument) -> Unit = { destination, beside ->
         ViewerRoute(
-            onBack = { navController.popBackStack() },
-            onEditDocument = onEditDocument,
-            onShareDocument = { documentId -> onShareDocuments(listOf(documentId)) },
-            onExtractText = onExtractText,
-            onSaveDocument = { documentId -> onSaveDocuments(listOf(documentId)) },
+            destination = destination,
+            onBack = beside.onClose,
+            onEditDocument = { documentId, pageIndex ->
+                beside.onWorkingOnIt()
+                onEditDocument(documentId, pageIndex)
+            },
+            onShareDocument = { documentId ->
+                beside.onWorkingOnIt()
+                onShareDocuments(listOf(documentId))
+            },
+            onExtractText = { documentId ->
+                beside.onWorkingOnIt()
+                onExtractText(documentId)
+            },
+            onSaveDocument = { documentId ->
+                beside.onWorkingOnIt()
+                onSaveDocuments(listOf(documentId))
+            },
+            onPageShown = beside.onPageShown,
+            beside = beside,
         )
+    }
+    composable<HomeDestination> { entry ->
+        ListAndDocument(
+            beside = remember(entry) { OpenBeside(entry.savedStateHandle) },
+            onOpenAlone = navController::navigate,
+            onFullScreenChange = onFullScreenChange,
+            alwaysTwoPanes = false,
+            document = documentBeside,
+        ) { beside ->
+            HomeRoute(
+                onScan = onScan,
+                onTool = onTool,
+                beside = beside,
+                onShowFiles = navController::showFilesTab,
+                onSignIn = onSignIn,
+            )
+        }
+    }
+    composable<FilesDestination> { entry ->
+        var emptyLibrary by remember { mutableStateOf(false) }
+        ListAndDocument(
+            beside = remember(entry) { OpenBeside(entry.savedStateHandle) },
+            onOpenAlone = navController::navigate,
+            onFullScreenChange = onFullScreenChange,
+            // With no documents at all there is nothing to choose from either.
+            alwaysTwoPanes = !emptyLibrary,
+            document = documentBeside,
+        ) { beside ->
+            FilesRoute(
+                onScan = onScan,
+                onImport = { onTool(AppTool.IMPORT_IMAGES) },
+                beside = beside,
+                onEmptyLibraryChange = { emptyLibrary = it },
+                onShareDocuments = { ids -> if (ids.isNotEmpty()) onShareDocuments(ids) },
+                onSaveDocuments = { ids -> if (ids.isNotEmpty()) onSaveDocuments(ids) },
+            )
+        }
+    }
+    composable<ViewerDestination> { entry ->
+        val destination = entry.toRoute<ViewerDestination>()
+        val list = remember(entry) { navController.listUnder(entry) }
+        if (list != null && windowSize().fitsTwoPanes) {
+            // On top of a list with room beside it (a scan just saved, a tablet just turned): shown there.
+            LaunchedEffect(entry) {
+                OpenBeside(list.savedStateHandle).open(destination.copy(page = entry.savedStateHandle[PAGE_SHOWN] ?: destination.page))
+                if (navController.currentBackStackEntry == entry) navController.popBackStack()
+            }
+        } else {
+            ViewerRoute(
+                destination = destination,
+                onBack = { navController.popBackStack() },
+                onEditDocument = onEditDocument,
+                onShareDocument = { documentId -> onShareDocuments(listOf(documentId)) },
+                onExtractText = onExtractText,
+                onSaveDocument = { documentId -> onSaveDocuments(listOf(documentId)) },
+                onPageShown = { page -> entry.savedStateHandle[PAGE_SHOWN] = page },
+            )
+        }
     }
 }
+
+/** The list of documents (Home or Files) that [viewer] was opened on top of, if it was. */
+private fun NavController.listUnder(viewer: NavBackStackEntry): NavBackStackEntry? =
+    previousBackStackEntry?.takeIf {
+        currentBackStackEntry == viewer &&
+            (it.destination.hasRoute<HomeDestination>() || it.destination.hasRoute<FilesDestination>())
+    }
+
+/** The page that is being read in a [ViewerDestination]. */
+private const val PAGE_SHOWN = "page_shown"

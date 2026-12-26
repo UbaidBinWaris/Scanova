@@ -19,6 +19,10 @@ internal enum class EnhanceStyle(
     val black: Double,
     /** Tone gamma after levels: > 1 deepens mid-tones (ink edges). */
     val gamma: Double,
+    /** Faint ink is brought back wherever it is, or only where a reflection washed it out. */
+    val deepensFaintInk: Boolean = true,
+    /** How far below the paper's white still becomes white: 0 keeps faint marks. */
+    val whiteDrop: Double = 0.0,
 ) {
     /** Clean and natural: white paper, true ink. */
     NATURAL(black = 0.05, gamma = 1.04),
@@ -28,6 +32,12 @@ internal enum class EnhanceStyle(
 
     /** Only light and noise fixed: no extra depth. */
     EVEN(black = 0.0, gamma = 1.0),
+
+    /**
+     * A whiteboard: what it has faintly on it is wiped-off writing, which goes;
+     * only under a reflection is faint writing real writing.
+     */
+    BOARD(black = 0.03, gamma = 1.20, deepensFaintInk = false, whiteDrop = 0.18),
 }
 
 /**
@@ -72,6 +82,8 @@ internal enum class EnhanceStyle(
  *    faint tint left by a shadow stays faint instead of turning orange.
  * 5. **Tone.** Paper within about three noise spreads of white becomes pure
  *    white (no grain left), ink keeps its depth.
+ *    A whiteboard ([EnhanceStyle.BOARD]) turns steps 4 and 5 round: faint marks
+ *    are wiped-off writing and become white, except under a reflection.
  * 6. **Specks.** Small, faint, isolated dots (sensor specks, paper texture,
  *    sparkle around a reflection) are removed; strokes are larger or darker.
  *
@@ -122,14 +134,15 @@ internal object DocumentEnhancer {
         val change = mats.new()
         Core.subtract(gray, Scalar(paper.level.toDouble()), change)
         Core.subtract(gain, Scalar(1.0), gain)
+        if (!style.deepensFaintInk) Core.multiply(gain, glare, gain)
         Core.multiply(change, gain, change)
         for (channel in normalised) Core.add(channel, change, channel)
 
         // 5. Tone: white point lowered inside reflections, so their washed-out paper is paper.
         val white = paper.whitePoint.toDouble()
         val range = mats.new()
-        Core.multiply(glare, Scalar(-GLARE_WHITE_DROP), range)
-        Core.add(range, Scalar(white - style.black), range)
+        Core.multiply(glare, Scalar(style.whiteDrop - GLARE_WHITE_DROP), range)
+        Core.add(range, Scalar(white - style.whiteDrop - style.black), range)
         for (channel in normalised) {
             Core.subtract(channel, Scalar(style.black), channel)
             Core.divide(channel, range, channel)

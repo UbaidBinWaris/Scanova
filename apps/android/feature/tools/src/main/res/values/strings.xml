@@ -3,11 +3,14 @@
     <!-- Tools tab -->
     <string name="feature_tools_title">Tools</string>
     <string name="feature_tools_intro">Scan, sign, protect and share your documents.</string>
-    <string name="feature_tools_group_add">Scan and import</string>
+    <string name="feature_tools_group_scan">Scan</string>
+    <string name="feature_tools_group_read">Import and read</string>
     <string name="feature_tools_group_pdf">PDF</string>
-    <string name="feature_tools_group_use">Read and share</string>
+    <string name="feature_tools_group_share">Share and print</string>
     <string name="feature_tools_scan_document">Scan document</string>
     <string name="feature_tools_id_card">ID card</string>
+    <string name="feature_tools_scan_book">Open book</string>
+    <string name="feature_tools_scan_whiteboard">Whiteboard</string>
     <string name="feature_tools_import_images">Import images</string>
     <string name="feature_tools_import_files">Import files</string>
     <string name="feature_tools_sign">Sign PDF</string>

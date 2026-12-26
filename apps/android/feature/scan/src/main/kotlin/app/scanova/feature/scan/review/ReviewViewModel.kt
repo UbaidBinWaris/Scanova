@@ -71,7 +71,7 @@ internal data class ReviewPage(
     val glare: PhotoGlare = PhotoGlare.NONE,
     /** The "glare hides part of this page" note shows: there is [glare] and the user has not chosen to keep the page. */
     val glareNote: Boolean = false,
-    /** A document page, which the "Flatten" tool applies to (not an ID card). */
+    /** A document page, which the "Flatten" tool applies to (not an ID card or a whiteboard). */
     val canFlatten: Boolean = false,
     /** Flattened along the curl model's mesh, automatically or by choice. */
     val flattened: Boolean = false,
@@ -80,13 +80,13 @@ internal data class ReviewPage(
 )
 
 /**
- * When the review says "no page edges found" on a page: a document page
- * (not an ID card) whose photo showed no page edges, until the user has
+ * When the review says "no page edges found" on a page: a page (not an ID
+ * card, which the app lays out) whose photo showed no page edges, until the user has
  * opened its crop or its outline has changed. Afterwards the page is theirs.
  */
 internal object EdgeHint {
     fun shows(mode: CameraMode, detectedOutline: Quad?, outline: Quad?, firstOutline: Quad?, cropOpened: Boolean): Boolean =
-        mode == CameraMode.DOCUMENT && detectedOutline == null && !cropOpened && outline == firstOutline
+        mode != CameraMode.ID_CARD && detectedOutline == null && !cropOpened && outline == firstOutline
 }
 
 /** A page at preview size, decoded for finished thumbnail [version]. */
@@ -141,7 +141,7 @@ internal class ReviewViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val capturedAt = clock.now()
-    private var titleEditedByUser = false
+    private var chosenTitle: String? = session.title
 
     /** Page images being decoded for preview, by the version they belong to. */
     private val loadingPreviews = mutableSetOf<Bitmap>()
@@ -220,7 +220,7 @@ internal class ReviewViewModel @Inject constructor(
                 selectedPageId = selected,
                 previews = current.previews.filterKeys { it in ids },
                 // Until the user types a title, keep proposing one from the first page.
-                title = if (titleEditedByUser) current.title else suggestedTitle(drafts),
+                title = chosenTitle ?: suggestedTitle(drafts),
                 problem = when {
                     flattenFailed -> ReviewProblem.FLATTEN_FAILED
                     cleanupFailed -> ReviewProblem.CLEANUP_FAILED
@@ -251,7 +251,8 @@ internal class ReviewViewModel @Inject constructor(
             mutableState.update { it.copy(titleMissing = true) }
             return
         }
-        titleEditedByUser = true
+        chosenTitle = title
+        session.title = title
         mutableState.update { it.copy(title = title, titleMissing = false, editingTitle = false) }
     }
 
@@ -485,11 +486,14 @@ internal class ReviewViewModel @Inject constructor(
     }
 
     private fun suggestedTitle(pages: List<DraftPage>): String {
-        val fromText = pages.firstOrNull()?.finished?.ocrText?.let(TitleSuggester::suggest)
+        val first = pages.firstOrNull()
+        val isBoard = first?.mode == CameraMode.WHITEBOARD
+        // Text recognition reads print: what it makes of handwriting on a board is no title.
+        val fromText = if (isBoard) null else first?.finished?.ocrText?.let(TitleSuggester::suggest)
         if (fromText != null) return fromText
         val formatted = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
             .format(capturedAt.atZone(ZoneId.systemDefault()))
-        return context.getString(R.string.feature_scan_default_title, formatted)
+        return context.getString(if (isBoard) R.string.feature_scan_default_title_whiteboard else R.string.feature_scan_default_title, formatted)
     }
 
     private fun DraftPage.toReviewPage(processing: Boolean, failed: Boolean): ReviewPage {

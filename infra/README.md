@@ -17,6 +17,7 @@ it implements is in [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) (§2, §4,
 | `scripts/smoke-test.sh` | Proves the stack works and is locked down, without the app. |
 | `scripts/rotate-credentials.sh` | Rotates the S3 key, the database passwords and the AppRole secret-ids. |
 | `scripts/compose.sh` | `docker compose` with the root `.env` and the right files selected. |
+| `scripts/backup.sh`, `scripts/restore.sh` | Databases, vault and keys: save them, and bring them back (§4). |
 | `scripts/reset.sh` | Development teardown. Destroys all data and keys. |
 | `.state/` | Created by bootstrap, git-ignored: CA, certificates, unseal key, recovery key shares. |
 
@@ -192,18 +193,41 @@ Two sets, stored in different places. A set alone must be useless.
   OpenBao, so the OpenBao snapshot and the unseal key complete the chain:
   data → key database → OpenBao volume → unseal key.
 
+`scripts/backup.sh` makes both sets while the stack is in use:
+
+| Folder | Holds |
+|---|---|
+| `main/<time>/` | `main.dump`, `vault.snap` (the OpenBao snapshot) |
+| `keys/<time>/` | `keys.dump`, `env` (the `.env` file), `state.tar.gz` (`infra/.state`) |
+
+It saves the main database first and the vault last, reads every file back, and
+writes checksums. The vault snapshot uses a login of its own that can do nothing
+else (`openbao/policies/backup.hcl`; `bootstrap.sh` creates it). Backups older
+than 7 days are removed, but never the newest three. On the server a timer runs
+it every night (`deploy/backup-setup.sh`) and each deploy runs it first.
+
+**Not in it: the stored files** (the PDFs and photos, as ciphertext). They are in
+the S3 service, which needs a backup of its own.
+
+**On the server the backups are on the same disk as the data.** They help after a
+mistake, a bad update or a damaged database. They do not help when the disk
+breaks or the machine is stolen. For that, copy both folders somewhere else, to
+two different places.
+
 ```sh
-# Dumps, as the superuser on the unix socket inside the container.
-infra/scripts/compose.sh exec -T postgres pg_dump -U postgres -Fc scanova      > scanova-main.dump
-infra/scripts/compose.sh exec -T postgres pg_dump -U postgres -Fc scanova_keys > scanova-keys.dump
+infra/scripts/restore.sh --list             # what is there
+infra/scripts/restore.sh latest             # asks first; everything written since is lost
+infra/scripts/restore.sh --dir DIR latest   # on a new machine: DIR holds main/ and keys/
 ```
 
-An OpenBao Raft snapshot needs a root token (`bao operator raft snapshot
-save`); take it during a maintenance window with the recovery key shares at
-hand, or back up the stopped `scanova_openbao_data` volume instead.
+On a new machine it brings back `.env`, the unseal key and the certificates first,
+so an unpacked release and the two folders are all it needs. The apps start with
+the next deploy. On the server, run it as the deploy user:
+`sudo -u scanova -H bash -c 'cd /opt/scanova/current && infra/scripts/restore.sh latest'`.
 
-Restore test: on a spare machine, restore both sets, run `bootstrap.sh`, then
-`smoke-test.sh --no-rotate`.
+Last tested on 2026-12-26 with a throwaway stack: damaged data, logins rotated
+after the backup, and an empty machine. The schema came back identical, a value
+encrypted before the backup could be decrypted, and `smoke-test.sh` passed.
 
 ## 5. Rotation
 

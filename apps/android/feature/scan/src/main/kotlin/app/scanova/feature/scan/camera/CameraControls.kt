@@ -18,14 +18,15 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -33,10 +34,16 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.AutoFixOff
 import androidx.compose.material.icons.rounded.Badge
@@ -84,6 +91,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -115,7 +123,6 @@ import app.scanova.core.designsystem.theme.pressScale
 import app.scanova.feature.scan.R
 import app.scanova.feature.scan.geometry.FrameMapping
 import app.scanova.feature.scan.geometry.Quad
-import app.scanova.feature.scan.idcard.IdCardLayout
 import app.scanova.feature.scan.session.CameraMode
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -131,6 +138,10 @@ internal enum class Guidance(@param:StringRes val textRes: Int, val icon: ImageV
     ID_FRONT(R.string.feature_scan_camera_hint_id_front, Icons.Rounded.Badge),
     ID_BACK(R.string.feature_scan_camera_hint_id_back, Icons.Rounded.FlipCameraAndroid),
     ID_READY(R.string.feature_scan_camera_hint_id_ready, Icons.Rounded.CheckCircle),
+    BOOK(R.string.feature_scan_camera_hint_book, Icons.AutoMirrored.Rounded.MenuBook),
+    BOOK_READY(R.string.feature_scan_camera_hint_book_ready, Icons.Rounded.CheckCircle),
+    BOARD(R.string.feature_scan_camera_hint_board, Icons.Rounded.CenterFocusWeak),
+    BOARD_READY(R.string.feature_scan_camera_hint_board_ready, Icons.Rounded.CheckCircle),
     GLARE(R.string.feature_scan_camera_hint_glare, Icons.Rounded.LightMode),
     GLARE_FLASH(R.string.feature_scan_camera_hint_glare_flash, Icons.Rounded.FlashOff),
     FLASH_GLARE_IN_PHOTO(R.string.feature_scan_camera_hint_photo_flash_glare, Icons.Rounded.FlashOff),
@@ -151,6 +162,17 @@ internal fun CameraUiState.guidance(): Guidance {
             idSide == IdSide.BACK -> Guidance.ID_BACK
             else -> Guidance.ID_FRONT
         }
+        mode == CameraMode.BOOK -> when {
+            found == null -> Guidance.BOOK
+            autoCapture -> Guidance.HOLD_STEADY
+            else -> Guidance.BOOK_READY
+        }
+        // A board across the room is as close as it gets: no "move closer".
+        mode == CameraMode.WHITEBOARD -> when {
+            found == null -> Guidance.BOARD
+            autoCapture -> Guidance.HOLD_STEADY
+            else -> Guidance.BOARD_READY
+        }
         found == null -> Guidance.SEARCHING
         found.area() < COMFORTABLE_PAGE_AREA -> Guidance.MOVE_CLOSER
         autoCapture -> Guidance.HOLD_STEADY
@@ -164,8 +186,9 @@ internal fun CameraUiState.guidance(): Guidance {
  * announced; a change is also confirmed in words ([NoticePill]).
  */
 @Composable
-internal fun CameraTopBar(
+internal fun CameraSettingsBar(
     state: CameraUiState,
+    sideways: Boolean,
     onClose: () -> Unit,
     onFlash: () -> Unit,
     onGrid: () -> Unit,
@@ -176,13 +199,7 @@ internal fun CameraTopBar(
 ) {
     val on = stringResource(R.string.feature_scan_state_on)
     val off = stringResource(R.string.feature_scan_state_off)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = TOP_BAR_HEIGHT)
-            .padding(horizontal = Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val close = @Composable {
         IconButton(onClick = onClose) {
             Icon(
                 imageVector = Icons.Rounded.Close,
@@ -191,8 +208,8 @@ internal fun CameraTopBar(
                 ),
             )
         }
-        // The settings share the rest of the row, but do not drift apart on a wide screen.
-        Spacer(Modifier.weight(SPARE_WIDTH_SHARE))
+    }
+    val settings = @Composable { each: Modifier ->
         if (state.flashAvailable) {
             CameraSetting(
                 icon = when (state.flash) {
@@ -206,6 +223,7 @@ internal fun CameraTopBar(
                 state = stringResource(state.flash.labelRes()),
                 active = state.flash != FlashMode.OFF,
                 onClick = onFlash,
+                modifier = each,
             )
         }
         CameraSetting(
@@ -215,6 +233,7 @@ internal fun CameraTopBar(
             state = if (state.grid) on else off,
             active = state.grid,
             onClick = onGrid,
+            modifier = each,
         )
         CameraSetting(
             icon = if (state.hd) Icons.Rounded.Hd else Icons.Rounded.Sd,
@@ -224,6 +243,7 @@ internal fun CameraTopBar(
             active = state.hd,
             enabled = !state.isCapturing,
             onClick = onHd,
+            modifier = each,
         )
         CameraSetting(
             icon = if (state.autoCapture) Icons.Rounded.MotionPhotosAuto else Icons.Rounded.MotionPhotosOff,
@@ -232,6 +252,7 @@ internal fun CameraTopBar(
             state = if (state.autoCapture) on else off,
             active = state.autoCapture,
             onClick = onAutoCapture,
+            modifier = each,
         )
         CameraSetting(
             icon = if (state.autoEnhance) Icons.Rounded.AutoFixHigh else Icons.Rounded.AutoFixOff,
@@ -240,23 +261,51 @@ internal fun CameraTopBar(
             state = if (state.autoEnhance) on else off,
             active = state.autoEnhance,
             onClick = onAutoEnhance,
+            modifier = each,
         )
+    }
+    if (sideways) {
+        Column(
+            modifier = modifier
+                .fillMaxHeight()
+                .width(SIDE_WIDTH)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            close()
+            settings(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(min = TOP_BAR_HEIGHT)
+                .padding(horizontal = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            close()
+            // The settings share the rest of the row, but do not drift apart on a wide screen.
+            Spacer(Modifier.weight(SPARE_WIDTH_SHARE))
+            settings(Modifier.weight(1f))
+        }
     }
 }
 
 /**
- * One setting in the camera's top bar: active settings are tinted and sit on a soft disc.
+ * One setting of the camera: active settings are tinted and sit on a soft disc.
  *
  * @param name what screen readers say; [label] is its short form under the icon.
  */
 @Composable
-private fun RowScope.CameraSetting(
+private fun CameraSetting(
     icon: ImageVector,
     name: String,
     label: String,
     state: String,
     active: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
     val tint by animateColorAsState(
@@ -270,8 +319,7 @@ private fun RowScope.CameraSetting(
     val color = if (enabled) tint else tint.copy(alpha = DISABLED_ALPHA)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .weight(1f)
+        modifier = modifier
             .heightIn(min = MinTouchTarget)
             .pressScale(interaction)
             .clip(MaterialTheme.shapes.medium)
@@ -382,21 +430,53 @@ internal fun PreviewPill(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Document | ID card, under the preview, like the modes of a camera app. */
+/**
+ * Document | ID card | Book | Whiteboard, under the preview, like the modes of
+ * a camera app; below each other beside it when the phone is held [sideways].
+ * With large text the row scrolls; the chosen mode is always in view.
+ */
 @Composable
-internal fun ModeSwitcher(mode: CameraMode, enabled: Boolean, onSelect: (CameraMode) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ModeTab(R.string.feature_scan_camera_mode_document, mode == CameraMode.DOCUMENT, enabled) { onSelect(CameraMode.DOCUMENT) }
-        ModeTab(R.string.feature_scan_camera_mode_id_card, mode == CameraMode.ID_CARD, enabled) { onSelect(CameraMode.ID_CARD) }
+internal fun ModeSwitcher(
+    mode: CameraMode,
+    enabled: Boolean,
+    onSelect: (CameraMode) -> Unit,
+    sideways: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val tabs = @Composable {
+        CameraMode.entries.forEach { entry ->
+            ModeTab(entry.labelRes(), selected = mode == entry, enabled = enabled, onClick = { onSelect(entry) })
+        }
     }
+    if (sideways) {
+        Column(
+            modifier = modifier
+                .verticalScroll(rememberScrollState())
+                .selectableGroup(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) { tabs() }
+    } else {
+        Row(
+            modifier = modifier
+                .horizontalScroll(rememberScrollState())
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) { tabs() }
+    }
+}
+
+@StringRes
+private fun CameraMode.labelRes(): Int = when (this) {
+    CameraMode.DOCUMENT -> R.string.feature_scan_camera_mode_document
+    CameraMode.ID_CARD -> R.string.feature_scan_camera_mode_id_card
+    CameraMode.BOOK -> R.string.feature_scan_camera_mode_book
+    CameraMode.WHITEBOARD -> R.string.feature_scan_camera_mode_whiteboard
 }
 
 @Composable
 private fun ModeTab(@StringRes label: Int, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val intoView = remember { BringIntoViewRequester() }
+    LaunchedEffect(selected) { if (selected) intoView.bringIntoView() }
     val color by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         animationSpec = Motion.quick(),
@@ -406,6 +486,7 @@ private fun ModeTab(@StringRes label: Int, selected: Boolean, enabled: Boolean, 
     val accent = MaterialTheme.colorScheme.primary
     Column(
         modifier = Modifier
+            .bringIntoViewRequester(intoView)
             .clip(MaterialTheme.shapes.medium)
             .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick)
             .heightIn(min = MinTouchTarget)
@@ -418,6 +499,7 @@ private fun ModeTab(@StringRes label: Int, selected: Boolean, enabled: Boolean, 
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = color,
+            maxLines = 1,
         )
         Box(
             modifier = Modifier
@@ -451,19 +533,28 @@ internal fun GridOverlay(frameAspect: Float, modifier: Modifier = Modifier) {
 }
 
 /**
- * The card-shaped frame of ID card mode: everything around it is dimmed and
- * its corners light up in the accent colour once a card sits in it.
+ * The frame a card or an open book is fitted into: everything around it is
+ * dimmed and its corners light up in the accent colour once the card or book
+ * sits in it. For a book, a line down the middle shows where its fold belongs.
+ *
+ * @param guideFor the frame, in fractions of a picture of the given width / height.
  */
 @Composable
-internal fun IdCardGuide(frameAspect: Float, cardFound: Boolean, modifier: Modifier = Modifier) {
+internal fun ShapeGuide(
+    frameAspect: Float,
+    found: Boolean,
+    guideFor: (frameAspect: Double) -> Quad,
+    modifier: Modifier = Modifier,
+    foldLine: Boolean = false,
+) {
     val accent = MaterialTheme.colorScheme.primary
     val plain = MaterialTheme.colorScheme.onSurface
     val scrim = MaterialTheme.colorScheme.scrim
-    val color by animateColorAsState(if (cardFound) accent else plain, Motion.quick(), label = "guideColor")
+    val color by animateColorAsState(if (found) accent else plain, Motion.quick(), label = "guideColor")
     Canvas(modifier = modifier.clearAndSetSemantics { }) {
         val drawn = FrameMapping.fitInside(frameAspect.toDouble(), 1.0, size.width.toDouble(), size.height.toDouble())
         if (drawn.width <= 0.0) return@Canvas
-        val guide = IdCardLayout.guide(frameAspect.toDouble())
+        val guide = guideFor(frameAspect.toDouble())
         val left = (drawn.left + guide.topLeft.x * drawn.width).toFloat()
         val top = (drawn.top + guide.topLeft.y * drawn.height).toFloat()
         val right = (drawn.left + guide.bottomRight.x * drawn.width).toFloat()
@@ -477,6 +568,24 @@ internal fun IdCardGuide(frameAspect: Float, cardFound: Boolean, modifier: Modif
         }
         drawPath(outside, scrim.copy(alpha = GUIDE_DIM_ALPHA))
         drawPath(card, plain.copy(alpha = GUIDE_EDGE_ALPHA), style = Stroke(width = 1.5.dp.toPx()))
+        if (foldLine) {
+            val middle = (left + right) / 2f
+            val dash = FOLD_DASH.toPx()
+            drawLine(
+                // A dark line under the light one, so it shows on white pages too.
+                color = scrim.copy(alpha = GUIDE_DIM_ALPHA),
+                start = Offset(middle, top),
+                end = Offset(middle, bottom),
+                strokeWidth = 4.dp.toPx(),
+            )
+            drawLine(
+                color = color,
+                start = Offset(middle, top),
+                end = Offset(middle, bottom),
+                strokeWidth = 2.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)),
+            )
+        }
         // Corner brackets.
         val arm = (right - left) * BRACKET_FRACTION
         val width = 4.dp.toPx()
@@ -844,6 +953,7 @@ internal fun FlyingPageOverlay(flying: FlyingPage?, from: Rect?, to: Rect?, onDo
 }
 
 private val TOP_BAR_HEIGHT = 64.dp
+private val SIDE_WIDTH = 72.dp
 private val SHUTTER_SIZE = 80.dp
 private val STACK_SIZE = 64.dp
 private val STACK_PAGE_WIDTH = 40.dp
@@ -854,6 +964,7 @@ private val HINT_ICON_SIZE = 18.dp
 private val SETTING_DISC_SIZE = 32.dp
 private val MODE_DOT_SIZE = 4.dp
 private val GUIDE_RADIUS = 12.dp
+private val FOLD_DASH = 8.dp
 private val ID_THUMB_WIDTH = 40.dp
 private val ID_THUMB_HEIGHT = 26.dp
 

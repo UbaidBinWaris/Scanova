@@ -59,8 +59,10 @@ import app.scanova.feature.scan.ui.CropCanvas
 import app.scanova.feature.scan.ui.EditingTab
 import app.scanova.feature.scan.ui.EditingTabs
 import app.scanova.feature.scan.ui.LookPanel
+import app.scanova.feature.scan.ui.PageBesideTools
 import app.scanova.feature.scan.ui.PageThumbStrip
 import app.scanova.feature.scan.ui.StripPage
+import app.scanova.feature.scan.ui.toolsFitBeside
 import kotlinx.coroutines.delay
 
 /**
@@ -79,6 +81,23 @@ internal fun EditorRoute(onDone: () -> Unit, viewModel: EditorViewModel = hiltVi
     BackHandler(enabled = !state.saving && !state.done, onBack = viewModel::onCancel)
 
     val cropping = state.crop != null
+    val beside = toolsFitBeside()
+    val tabs: @Composable () -> Unit = {
+        EditingTabs(
+            tabs = EDITOR_TABS,
+            selected = state.tab.ordinal,
+            enabled = !state.saving,
+            onSelect = { viewModel.onTabSelected(EditorTab.entries[it]) },
+        )
+    }
+    val cropButtons: @Composable (Modifier) -> Unit = {
+        CropButtons(
+            detecting = state.crop?.detecting == true,
+            onAutoDetect = viewModel::onCropAutoDetect,
+            onWholePage = viewModel::onCropWholePage,
+            modifier = it,
+        )
+    }
     Scaffold(
         topBar = {
             EditorTopBar(
@@ -102,20 +121,17 @@ internal fun EditorRoute(onDone: () -> Unit, viewModel: EditorViewModel = hiltVi
             )
         },
         bottomBar = {
-            if (!state.loading && state.pages.isNotEmpty()) {
+            if (!state.loading && state.pages.isNotEmpty() && !beside) {
                 if (cropping) {
-                    CropBar(
-                        detecting = state.crop?.detecting == true,
-                        onAutoDetect = viewModel::onCropAutoDetect,
-                        onWholePage = viewModel::onCropWholePage,
-                    )
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                        cropButtons(
+                            Modifier
+                                .navigationBarsPadding()
+                                .padding(Spacing.lg),
+                        )
+                    }
                 } else {
-                    EditingTabs(
-                        tabs = EDITOR_TABS,
-                        selected = state.tab.ordinal,
-                        enabled = !state.saving,
-                        onSelect = { viewModel.onTabSelected(EditorTab.entries[it]) },
-                    )
+                    tabs()
                 }
             }
         },
@@ -132,8 +148,8 @@ internal fun EditorRoute(onDone: () -> Unit, viewModel: EditorViewModel = hiltVi
                 onRetry = onDone,
                 modifier = modifier,
             )
-            cropping -> CropContent(state = state, viewModel = viewModel, modifier = modifier)
-            else -> EditorContent(state = state, viewModel = viewModel, modifier = modifier)
+            cropping -> CropContent(state = state, viewModel = viewModel, buttons = cropButtons.takeIf { beside }, modifier = modifier)
+            else -> EditorContent(state = state, viewModel = viewModel, tabs = tabs.takeIf { beside }, modifier = modifier)
         }
     }
 
@@ -230,11 +246,14 @@ private fun EditorTopBar(
     }
 }
 
+/** [tabs]: the tabs' own place in the panel beside the page; null when they are the bar under everything. */
 @Composable
-private fun EditorContent(state: EditorUiState, viewModel: EditorViewModel, modifier: Modifier = Modifier) {
-    val selected = state.selected ?: return
-    val number = state.selectedIndex + 1
-    val total = state.pages.size
+private fun EditorContent(
+    state: EditorUiState,
+    viewModel: EditorViewModel,
+    tabs: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     val editable = !state.saving
     // A preview that could not be made is mentioned for a moment; save problems stay until the next try.
     LaunchedEffect(state.problem) {
@@ -243,8 +262,7 @@ private fun EditorContent(state: EditorUiState, viewModel: EditorViewModel, modi
             viewModel.onProblemShown()
         }
     }
-    Column(modifier = modifier) {
-        ProblemBanner(problem = state.problem)
+    val page: @Composable (Modifier) -> Unit = {
         EditorPager(
             state = state,
             onPageSelected = viewModel::onPageSelected,
@@ -253,23 +271,10 @@ private fun EditorContent(state: EditorUiState, viewModel: EditorViewModel, modi
             onBlackout = viewModel::onBlackout,
             onPlacingMoved = viewModel::onPlacingMoved,
             onPlacingScaled = viewModel::onPlacingScaled,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(top = Spacing.sm),
+            modifier = it,
         )
-        val placing = state.placing
-        if (placing != null) {
-            // In the place of the strip and the tools: first this, then the rest.
-            PlacingBar(
-                placing = placing,
-                onColor = viewModel::onPlacingColor,
-                onChange = if (placing.content is PlacedContent.Signed) viewModel::onSignaturePadOpened else viewModel::onWrite,
-                onCancel = viewModel::onPlacingCancelled,
-                onPlace = viewModel::onPlace,
-            )
-            return@Column
-        }
+    }
+    val strip: @Composable () -> Unit = {
         PageThumbStrip(
             pages = state.pages.map { StripPage(it.id, it.thumbnail, it.id in state.rendering) },
             selectedIndex = state.selectedIndex,
@@ -278,57 +283,99 @@ private fun EditorContent(state: EditorUiState, viewModel: EditorViewModel, modi
             onMove = viewModel::onMovePage,
             modifier = Modifier.padding(vertical = Spacing.xs),
         )
-        AnimatedContent(
-            targetState = state.tab,
-            transitionSpec = { fadeIn(Motion.enter()) togetherWith fadeOut(Motion.exit()) },
-            label = "editorTab",
-        ) { tab ->
-            when (tab) {
-                EditorTab.IMAGES -> LookPanel(
-                    look = selected.edit.look,
-                    thumbnails = state.live.thumbnails.takeIf { state.live.layers?.pageId == selected.id }.orEmpty(),
-                    mode = state.lookMode,
-                    enabled = editable,
-                    canApplyToAll = total > 1,
-                    cleanupAvailable = state.cleanupAvailable,
-                    onModeChange = viewModel::onLookModeChange,
-                    onFilterSelected = viewModel::onFilterSelected,
-                    onLookChange = viewModel::onLookChange,
-                    onLookChangeFinished = viewModel::onLookChangeFinished,
-                    onApplyToAll = viewModel::onApplyLookToAll,
-                    modifier = Modifier.padding(bottom = Spacing.sm),
-                )
-                EditorTab.MARKUP -> MarkupTools(
-                    tool = state.markupTool,
-                    colorIndex = state.markupColor,
-                    widthIndex = state.markupWidth,
-                    canClear = selected.edit.markup.isNotEmpty(),
-                    enabled = editable,
-                    onTool = viewModel::onMarkupToolSelected,
-                    onColor = viewModel::onMarkupColorSelected,
-                    onWidth = viewModel::onMarkupWidthSelected,
-                    onSign = viewModel::onSign,
-                    onWrite = viewModel::onWrite,
-                    onClear = viewModel::onClearMarkup,
-                )
-                EditorTab.PAGE -> EditorPageTools(
-                    number = number,
-                    total = total,
-                    hasOriginal = selected.source.hasOriginal,
-                    enabled = editable,
-                    onCrop = viewModel::onCropStart,
-                    onRotateLeft = { viewModel.onRotate(-1) },
-                    onRotateRight = { viewModel.onRotate(1) },
-                    onMoveEarlier = { viewModel.onMovePage(selected.id, -1) },
-                    onMoveLater = { viewModel.onMovePage(selected.id, 1) },
-                    onDelete = { viewModel.onDeleteRequested(selected.id) },
-                    canFlatten = selected.canFlatten && PageFlattener.canRun,
-                    flattened = selected.edit.flatten?.isValid == true,
-                    flattening = selected.id in state.flatteningPageIds,
-                    outlineLocked = selected.outlineLocked,
-                    onFlatten = viewModel::onFlattenToggled,
-                )
-            }
+    }
+    // While something is being placed, its bar stands in for the strip and the tools: first this, then the rest.
+    val placing = state.placing
+    val tools: @Composable () -> Unit = {
+        if (placing != null) {
+            PlacingBar(
+                placing = placing,
+                onColor = viewModel::onPlacingColor,
+                onChange = if (placing.content is PlacedContent.Signed) viewModel::onSignaturePadOpened else viewModel::onWrite,
+                onCancel = viewModel::onPlacingCancelled,
+                onPlace = viewModel::onPlace,
+            )
+        } else {
+            EditorTools(state = state, viewModel = viewModel)
+        }
+    }
+    if (tabs != null) {
+        PageBesideTools(page = page, modifier = modifier, tabs = tabs, strip = strip.takeIf { placing == null }) {
+            ProblemBanner(problem = state.problem)
+            tools()
+        }
+    } else {
+        Column(modifier = modifier) {
+            ProblemBanner(problem = state.problem)
+            page(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(top = Spacing.sm),
+            )
+            if (placing == null) strip()
+            tools()
+        }
+    }
+}
+
+/** The tools of the tab that is open, for the selected page. */
+@Composable
+private fun EditorTools(state: EditorUiState, viewModel: EditorViewModel) {
+    val selected = state.selected ?: return
+    val number = state.selectedIndex + 1
+    val total = state.pages.size
+    val editable = !state.saving
+    AnimatedContent(
+        targetState = state.tab,
+        transitionSpec = { fadeIn(Motion.enter()) togetherWith fadeOut(Motion.exit()) },
+        label = "editorTab",
+    ) { tab ->
+        when (tab) {
+            EditorTab.IMAGES -> LookPanel(
+                look = selected.edit.look,
+                thumbnails = state.live.thumbnails.takeIf { state.live.layers?.pageId == selected.id }.orEmpty(),
+                mode = state.lookMode,
+                enabled = editable,
+                canApplyToAll = total > 1,
+                cleanupAvailable = state.cleanupAvailable,
+                onModeChange = viewModel::onLookModeChange,
+                onFilterSelected = viewModel::onFilterSelected,
+                onLookChange = viewModel::onLookChange,
+                onLookChangeFinished = viewModel::onLookChangeFinished,
+                onApplyToAll = viewModel::onApplyLookToAll,
+                modifier = Modifier.padding(bottom = Spacing.sm),
+            )
+            EditorTab.MARKUP -> MarkupTools(
+                tool = state.markupTool,
+                colorIndex = state.markupColor,
+                widthIndex = state.markupWidth,
+                canClear = selected.edit.markup.isNotEmpty(),
+                enabled = editable,
+                onTool = viewModel::onMarkupToolSelected,
+                onColor = viewModel::onMarkupColorSelected,
+                onWidth = viewModel::onMarkupWidthSelected,
+                onSign = viewModel::onSign,
+                onWrite = viewModel::onWrite,
+                onClear = viewModel::onClearMarkup,
+            )
+            EditorTab.PAGE -> EditorPageTools(
+                number = number,
+                total = total,
+                hasOriginal = selected.source.hasOriginal,
+                enabled = editable,
+                onCrop = viewModel::onCropStart,
+                onRotateLeft = { viewModel.onRotate(-1) },
+                onRotateRight = { viewModel.onRotate(1) },
+                onMoveEarlier = { viewModel.onMovePage(selected.id, -1) },
+                onMoveLater = { viewModel.onMovePage(selected.id, 1) },
+                onDelete = { viewModel.onDeleteRequested(selected.id) },
+                canFlatten = selected.canFlatten && PageFlattener.canRun,
+                flattened = selected.edit.flatten?.isValid == true,
+                flattening = selected.id in state.flatteningPageIds,
+                outlineLocked = selected.outlineLocked,
+                onFlatten = viewModel::onFlattenToggled,
+            )
         }
     }
 }
@@ -356,11 +403,48 @@ private fun ProblemBanner(problem: EditorProblem?) {
     }
 }
 
-/** The page's original, upright, with its crop outline to drag. */
+/**
+ * The page's original, upright, with its crop outline to drag. [buttons]: shown
+ * in the panel beside it; null when they are the bar under everything.
+ */
 @Composable
-private fun CropContent(state: EditorUiState, viewModel: EditorViewModel, modifier: Modifier = Modifier) {
+private fun CropContent(
+    state: EditorUiState,
+    viewModel: EditorViewModel,
+    buttons: (@Composable (Modifier) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     val crop = state.crop ?: return
-    Column(modifier = modifier) {
+    val canvas: @Composable (Modifier) -> Unit = {
+        CropCanvas(
+            photo = crop.image,
+            outline = crop.outline,
+            enabled = !crop.detecting,
+            onCornerMoved = viewModel::onCropCornerMoved,
+            onCornerNudged = viewModel::onCropCornerNudged,
+            modifier = it,
+        )
+    }
+    if (buttons != null) {
+        PageBesideTools(page = canvas, modifier = modifier) {
+            CropNotes(nothingFound = crop.nothingFound)
+            buttons(Modifier.padding(Spacing.lg))
+        }
+    } else {
+        Column(modifier = modifier) {
+            CropNotes(nothingFound = crop.nothingFound)
+            canvas(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CropNotes(nothingFound: Boolean) {
+    Column {
         Text(
             text = stringResource(R.string.feature_scan_crop_instruction),
             style = MaterialTheme.typography.bodyMedium,
@@ -368,7 +452,7 @@ private fun CropContent(state: EditorUiState, viewModel: EditorViewModel, modifi
             modifier = Modifier.padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.sm),
         )
         AnimatedVisibility(
-            visible = crop.nothingFound,
+            visible = nothingFound,
             enter = fadeIn(Motion.enter()) + expandVertically(Motion.enter()),
             exit = fadeOut(Motion.exit()) + shrinkVertically(Motion.exit()),
         ) {
@@ -378,48 +462,29 @@ private fun CropContent(state: EditorUiState, viewModel: EditorViewModel, modifi
                 modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
             )
         }
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        ) {
-            CropCanvas(
-                photo = crop.image,
-                outline = crop.outline,
-                enabled = !crop.detecting,
-                onCornerMoved = viewModel::onCropCornerMoved,
-                onCornerNudged = viewModel::onCropCornerNudged,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
     }
 }
 
 @Composable
-private fun CropBar(detecting: Boolean, onAutoDetect: () -> Unit, onWholePage: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(Spacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-        ) {
-            SecondaryButton(
-                text = stringResource(R.string.feature_scan_crop_auto_detect),
-                onClick = onAutoDetect,
-                enabled = !detecting,
-                icon = Icons.Rounded.AutoFixHigh,
-                modifier = Modifier.weight(1f),
-            )
-            SecondaryButton(
-                text = stringResource(R.string.feature_scan_crop_whole_photo),
-                onClick = onWholePage,
-                enabled = !detecting,
-                icon = Icons.Rounded.Fullscreen,
-                modifier = Modifier.weight(1f),
-            )
-        }
+private fun CropButtons(detecting: Boolean, onAutoDetect: () -> Unit, onWholePage: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        SecondaryButton(
+            text = stringResource(R.string.feature_scan_crop_auto_detect),
+            onClick = onAutoDetect,
+            enabled = !detecting,
+            icon = Icons.Rounded.AutoFixHigh,
+            modifier = Modifier.weight(1f),
+        )
+        SecondaryButton(
+            text = stringResource(R.string.feature_scan_crop_whole_photo),
+            onClick = onWholePage,
+            enabled = !detecting,
+            icon = Icons.Rounded.Fullscreen,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

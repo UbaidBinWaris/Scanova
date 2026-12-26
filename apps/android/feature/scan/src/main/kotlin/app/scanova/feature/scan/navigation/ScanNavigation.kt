@@ -2,6 +2,8 @@ package app.scanova.feature.scan.navigation
 
 import androidx.compose.runtime.remember
 import androidx.navigation.NavController
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.navigation
@@ -11,19 +13,21 @@ import app.scanova.feature.scan.crop.CropRoute
 import app.scanova.feature.scan.editor.EditorRoute
 import app.scanova.feature.scan.importer.PhotoImportRoute
 import app.scanova.feature.scan.review.ReviewRoute
+import app.scanova.feature.scan.session.CameraMode
 import kotlinx.serialization.Serializable
 
 /**
  * The scan flow: camera (pages one after another) → review (look, crop, order) → saved document.
  * Photos from the gallery enter the same flow through [navigateToPhotoImport].
  *
- * @property idCard scan an ID card: front and back are captured and put on one page.
+ * @property mode what is scanned: pages, both sides of an ID card, an open book or a whiteboard.
  */
 @Serializable
-data class ScanGraph(val idCard: Boolean = false)
+data class ScanGraph(val mode: CameraMode = CameraMode.DOCUMENT)
 
+/** [adding]: opened from the review, to add to the scan or to take a page again. */
 @Serializable
-internal data object CameraDestination
+internal data class CameraDestination(val adding: Boolean = false)
 
 /**
  * Photos into the scan: the photo picker, then the pages are prepared like
@@ -46,7 +50,17 @@ internal data object ReviewDestination
 @Serializable
 data class EditorDestination(val documentId: String, val pageIndex: Int = 0, val markup: Boolean = false)
 
-fun NavController.navigateToScan(idCard: Boolean = false) = navigate(ScanGraph(idCard))
+fun NavController.navigateToScan(mode: CameraMode = CameraMode.DOCUMENT) = navigate(ScanGraph(mode))
+
+/**
+ * Opens the camera for the widget, a shortcut or the tile. A scan on screen gives
+ * way to it instead of waiting under it: its pages are in the scan session, and the
+ * new camera goes on with them.
+ */
+fun NavController.navigateToScanFromOutside(mode: CameraMode) {
+    if (currentDestination?.hierarchy?.any { it.hasRoute<ScanGraph>() } == true) popBackStack<ScanGraph>(inclusive = true)
+    navigateToScan(mode)
+}
 
 /**
  * Starts a scan from photos in the gallery: each picked photo is trimmed to
@@ -69,14 +83,15 @@ fun NavGraphBuilder.scanGraph(
     onDocumentSaved: (documentId: String) -> Unit,
     onExit: () -> Unit,
 ) {
-    navigation<ScanGraph>(startDestination = CameraDestination) {
+    navigation<ScanGraph>(startDestination = CameraDestination()) {
         composable<CameraDestination> { entry ->
             // The mode the scan was started in is an argument of the whole flow.
-            val idCard = remember(entry) {
-                runCatching { navController.getBackStackEntry<ScanGraph>().toRoute<ScanGraph>().idCard }.getOrDefault(false)
+            val mode = remember(entry) {
+                runCatching { navController.getBackStackEntry<ScanGraph>().toRoute<ScanGraph>().mode }.getOrDefault(CameraMode.DOCUMENT)
             }
             CameraRoute(
-                idCard = idCard,
+                mode = mode,
+                adding = entry.toRoute<CameraDestination>().adding,
                 onReview = { navController.showReviewInsteadOf<CameraDestination>() },
                 onClose = onExit,
             )
@@ -95,7 +110,7 @@ fun NavGraphBuilder.scanGraph(
         }
         composable<ReviewDestination> {
             ReviewRoute(
-                onAddPage = { navController.navigate(CameraDestination) },
+                onAddPage = { navController.navigate(CameraDestination(adding = true)) },
                 onAddPhotos = { navController.navigate(PhotoImportDestination()) },
                 onAdjustPage = { pageId -> navController.navigate(CropDestination(pageId)) },
                 onSaved = onDocumentSaved,

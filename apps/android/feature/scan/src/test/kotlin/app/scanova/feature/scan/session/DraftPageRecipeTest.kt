@@ -196,6 +196,15 @@ class DraftPageRecipeTest {
     }
 
     @Test
+    fun `a whiteboard is flat and is saved as a page like any other`() {
+        val board = draft().copy(mode = CameraMode.WHITEBOARD)
+        assertFalse(board.canFlatten)
+        assertFalse(board.needsFlattening)
+        assertNull(board.toEdit().layout)
+        assertEquals(draft().toEdit().crop, board.toEdit().crop)
+    }
+
+    @Test
     fun `no answer from the model is an answer, so the page renders by its outline`() {
         val failed = draft().copy(flattening = Flattening(outline, null, Double.NaN))
         assertFalse(failed.needsFlattening)

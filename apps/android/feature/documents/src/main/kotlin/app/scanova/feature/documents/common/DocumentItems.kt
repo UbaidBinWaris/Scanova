@@ -102,8 +102,10 @@ internal fun DocumentListItem(
     onLongClick: (() -> Unit)? = null,
     /** Off inside a folder, where every row would repeat its name. */
     showFolder: Boolean = true,
+    /** The document is open next to the list. */
+    open: Boolean = false,
 ) {
-    DocumentSurface(selection = selection, onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth()) {
+    DocumentSurface(selection, onClick, onLongClick, modifier.fillMaxWidth(), open) {
         Row(
             modifier = Modifier.padding(Spacing.md),
             verticalAlignment = Alignment.CenterVertically,
@@ -170,8 +172,10 @@ internal fun DocumentGridItem(
     modifier: Modifier = Modifier,
     selection: ItemSelection = ItemSelection.NONE,
     onLongClick: (() -> Unit)? = null,
+    /** The document is open next to the grid. */
+    open: Boolean = false,
 ) {
-    DocumentSurface(selection = selection, onClick = onClick, onLongClick = onLongClick, modifier = modifier) {
+    DocumentSurface(selection, onClick, onLongClick, modifier, open) {
         Column {
             Box {
                 DocumentCover(
@@ -306,6 +310,7 @@ private fun typeIcon(type: DocumentType): ImageVector = when (type) {
 /**
  * The card both item shapes share. While a selection is open the item behaves
  * as a checkbox (tap toggles), says whether it is picked, and is tinted when it is.
+ * Otherwise it is tinted, and says so, while its document is [open] next to the list.
  */
 @Composable
 internal fun DocumentSurface(
@@ -313,12 +318,14 @@ internal fun DocumentSurface(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    open: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val selected = selection == ItemSelection.SELECTED
+    val marked = open && selection == ItemSelection.NONE
     val colors = MaterialTheme.colorScheme
     val container by animateColorAsState(
-        if (selected) colors.secondaryContainer else raisedCardColor(),
+        if (selected || marked) colors.secondaryContainer else raisedCardColor(),
         Motion.quick(),
         label = "itemContainer",
     )
@@ -331,6 +338,7 @@ internal fun DocumentSurface(
     val interaction = remember { MutableInteractionSource() }
     val selectedText = stringResource(R.string.feature_documents_selected)
     val notSelectedText = stringResource(R.string.feature_documents_not_selected)
+    val openText = stringResource(R.string.feature_documents_item_open)
     Surface(
         modifier = modifier
             .pressScale(interaction)
@@ -344,10 +352,10 @@ internal fun DocumentSurface(
                 onClick = onClick,
             )
             .then(
-                if (selection == ItemSelection.NONE) {
-                    Modifier
-                } else {
-                    Modifier.semantics {
+                when {
+                    marked -> Modifier.semantics { stateDescription = openText }
+                    selection == ItemSelection.NONE -> Modifier
+                    else -> Modifier.semantics {
                         this.selected = selected
                         stateDescription = if (selected) selectedText else notSelectedText
                     }

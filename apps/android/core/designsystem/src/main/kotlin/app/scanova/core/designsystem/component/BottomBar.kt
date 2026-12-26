@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,8 +43,8 @@ import app.scanova.core.designsystem.theme.IconSizes
 import app.scanova.core.designsystem.theme.Motion
 import app.scanova.core.designsystem.theme.pressScale
 
-/** One destination of the bottom bar. */
-data class BottomBarItem(
+/** One destination of the main navigation: [ScanovaBottomBar], or [ScanovaSideBar] in a wide window. */
+data class NavigationItem(
     val label: String,
     val icon: ImageVector,
     /** Shown while the destination is selected (usually the filled variant of [icon]). */
@@ -62,7 +63,7 @@ data class BottomBarItem(
  */
 @Composable
 fun ScanovaBottomBar(
-    items: List<BottomBarItem>,
+    items: List<NavigationItem>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     scanIcon: ImageVector,
@@ -89,7 +90,7 @@ fun ScanovaBottomBar(
             ) {
                 items.forEachIndexed { index, item ->
                     if (index == 2) Spacer(Modifier.weight(1f)) // room for the Scan button
-                    BarItem(
+                    NavigationTab(
                         item = item,
                         selected = index == selectedIndex,
                         onClick = { onSelect(index) },
@@ -108,8 +109,8 @@ fun ScanovaBottomBar(
 }
 
 @Composable
-private fun BarItem(
-    item: BottomBarItem,
+internal fun NavigationTab(
+    item: NavigationItem,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -124,7 +125,7 @@ private fun BarItem(
     )
     Column(
         modifier = modifier
-            .height(BarHeight)
+            .heightIn(min = BarHeight)
             .selectable(
                 selected = selected,
                 onClick = onClick,
@@ -172,7 +173,7 @@ private fun BarItem(
 }
 
 @Composable
-private fun ScanButton(
+internal fun ScanButton(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,

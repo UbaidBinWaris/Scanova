@@ -15,6 +15,9 @@ internal enum class FilterAlgorithm {
     /** Paper made white and even, colours made bright: the usual best look for colour documents. */
     MAGIC_COLOR,
 
+    /** A whiteboard made white: wiped-off writing, reflections and uneven light gone, marker colours clear. */
+    WHITEBOARD,
+
     /** Shadows and uneven lighting removed, colours kept. */
     NO_SHADOW,
 
@@ -70,6 +73,7 @@ internal data class PageFilter(
  */
 internal object FilterCatalogue {
     const val MAGIC_COLOR = "magic_color"
+    const val WHITEBOARD = "whiteboard"
     const val NO_SHADOW = "no_shadow"
     const val LIGHTEN = "lighten"
     const val SHARPEN = "sharpen"
@@ -87,6 +91,7 @@ internal object FilterCatalogue {
         PageFilter(PageFilters.ENHANCED, R.string.feature_scan_filter_auto, FilterAlgorithm.AUTO),
         PageFilter(PageFilters.SERVER_CLEANUP, R.string.feature_scan_filter_server_cleanup, FilterAlgorithm.SERVER_CLEANUP),
         PageFilter(MAGIC_COLOR, R.string.feature_scan_filter_magic_color, FilterAlgorithm.MAGIC_COLOR),
+        PageFilter(WHITEBOARD, R.string.feature_scan_filter_whiteboard, FilterAlgorithm.WHITEBOARD),
         PageFilter(NO_SHADOW, R.string.feature_scan_filter_no_shadow, FilterAlgorithm.NO_SHADOW),
         PageFilter(LIGHTEN, R.string.feature_scan_filter_lighten, FilterAlgorithm.LIGHTEN),
         PageFilter(SHARPEN, R.string.feature_scan_filter_sharpen, FilterAlgorithm.SHARPEN),

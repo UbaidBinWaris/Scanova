@@ -12,6 +12,7 @@ import app.scanova.feature.scan.imaging.Bitmaps
 import app.scanova.feature.scan.render.PageLook
 import app.scanova.feature.scan.render.PageRecipeRenderer
 import app.scanova.feature.scan.render.RecipeGeometry
+import app.scanova.feature.scan.session.CameraMode
 import app.scanova.feature.scan.session.DraftPage
 import app.scanova.feature.scan.session.PageProcessor
 import app.scanova.feature.scan.session.ScanSession
@@ -70,8 +71,12 @@ internal class PageIntake @Inject constructor(
     }
 
     /** The look the next page starts with ([NewPageLook]), following the page before it. */
-    fun newPageLook(settings: AppSettings): PageLook =
-        NewPageLook.choose(settings.autoEnhance, settings.defaultFilter, previous = session.pages.value.lastOrNull()?.look)
+    fun newPageLook(settings: AppSettings, mode: CameraMode = CameraMode.DOCUMENT): PageLook =
+        NewPageLook.choose(
+            autoEnhance = settings.autoEnhance,
+            defaultFilter = NewPageLook.defaultFilter(mode, settings.defaultFilter),
+            previous = NewPageLook.previous(mode, session.pages.value),
+        )
 
     companion object {
         /** JPEG quality of the working copy a scan renders from. */
@@ -88,6 +93,15 @@ internal class PageIntake @Inject constructor(
  * filter; with it off, the original.
  */
 internal object NewPageLook {
+    /** A whiteboard has a look of its own, whatever the user's default for pages is. */
+    fun defaultFilter(mode: CameraMode, chosen: String?): String? = if (mode == CameraMode.WHITEBOARD) FilterCatalogue.WHITEBOARD else chosen
+
+    /** The look of the last page of the same kind: paper never takes over a whiteboard's look, nor the other way round. */
+    fun previous(mode: CameraMode, pages: List<DraftPage>): PageLook? {
+        val board = mode == CameraMode.WHITEBOARD
+        return pages.lastOrNull { (it.mode == CameraMode.WHITEBOARD) == board }?.look
+    }
+
     fun choose(autoEnhance: Boolean, defaultFilter: String?, previous: PageLook?): PageLook {
         if (!autoEnhance) return PageLook(PageFilters.ORIGINAL)
         if (previous != null && previous.filterId != PageFilters.ORIGINAL) return previous

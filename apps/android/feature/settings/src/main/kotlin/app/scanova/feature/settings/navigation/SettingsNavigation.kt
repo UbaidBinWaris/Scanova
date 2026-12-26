@@ -23,6 +23,7 @@ fun NavController.navigateToSettings() = navigate(SettingsDestination)
 /**
  * @param onChangePassword, onRecoveryCode, onDeleteAccount, onSignIn, onCreateAccount, onChooseServer
  * open screens that belong to other features.
+ * @param onAddWidget offers the home-screen widget; null when the phone's home screen cannot.
  */
 fun NavGraphBuilder.settingsScreens(
     navController: NavController,
@@ -32,6 +33,7 @@ fun NavGraphBuilder.settingsScreens(
     onSignIn: () -> Unit,
     onCreateAccount: () -> Unit,
     onChooseServer: () -> Unit,
+    onAddWidget: (() -> Unit)?,
 ) {
     composable<MeDestination> {
         MeRoute(
@@ -39,6 +41,7 @@ fun NavGraphBuilder.settingsScreens(
             onSignIn = onSignIn,
             onCreateAccount = onCreateAccount,
             onCreateRecoveryCode = onRecoveryCode,
+            onAddWidget = onAddWidget,
         )
     }
     composable<SettingsDestination> {

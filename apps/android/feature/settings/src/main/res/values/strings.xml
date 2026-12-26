@@ -27,6 +27,8 @@
     <string name="feature_settings_auto_capture_body">Take the picture by itself once the page is found and held steady.</string>
     <string name="feature_settings_auto_enhance_title">Auto-enhance</string>
     <string name="feature_settings_auto_enhance_body">Make new pages clearer and easier to read. You can change each page later.</string>
+    <string name="feature_settings_widget_title">Add to home screen</string>
+    <string name="feature_settings_widget_body">Scan a page, an ID card or a book without opening the app first.</string>
 
     <!-- Account: signed out -->
     <string name="feature_settings_account_cta_title">Back up your scans</string>

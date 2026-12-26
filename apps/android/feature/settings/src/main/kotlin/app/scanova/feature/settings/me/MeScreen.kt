@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -101,6 +102,7 @@ internal fun MeRoute(
     onSignIn: () -> Unit,
     onCreateAccount: () -> Unit,
     onCreateRecoveryCode: () -> Unit,
+    onAddWidget: (() -> Unit)?,
     viewModel: MeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -160,6 +162,7 @@ internal fun MeRoute(
                     autoEnhance = state.autoEnhanceEnabled,
                     onAutoCaptureChange = viewModel::onAutoCaptureChange,
                     onAutoEnhanceChange = viewModel::onAutoEnhanceChange,
+                    onAddWidget = onAddWidget,
                 )
                 SecurityGroup(
                     appLockEnabled = state.appLockEnabled,
@@ -509,6 +512,7 @@ private fun ScanningGroup(
     autoEnhance: Boolean,
     onAutoCaptureChange: (Boolean) -> Unit,
     onAutoEnhanceChange: (Boolean) -> Unit,
+    onAddWidget: (() -> Unit)?,
 ) {
     val dark = ScanovaThemeInfo.isDark
     SettingsGroup(title = stringResource(R.string.feature_settings_section_scanning)) {
@@ -529,6 +533,17 @@ private fun ScanningGroup(
             checked = autoEnhance,
             onCheckedChange = onAutoEnhanceChange,
         )
+        if (onAddWidget != null) {
+            RowDivider()
+            ListRow(
+                title = stringResource(R.string.feature_settings_widget_title),
+                supporting = stringResource(R.string.feature_settings_widget_body),
+                leadingIcon = Icons.Rounded.Widgets,
+                leadingTint = Accent.TEAL.content(dark),
+                onClick = onAddWidget,
+                trailing = { Chevron() },
+            )
+        }
     }
 }
 

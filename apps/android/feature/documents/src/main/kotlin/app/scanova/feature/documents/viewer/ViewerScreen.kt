@@ -53,13 +53,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -93,7 +93,10 @@ import app.scanova.core.designsystem.component.raisedCardColor
 import app.scanova.core.designsystem.theme.Accent
 import app.scanova.core.designsystem.theme.ScanovaThemeInfo
 import app.scanova.core.designsystem.theme.Spacing
+import app.scanova.core.designsystem.theme.isLow
+import app.scanova.core.designsystem.theme.windowSize
 import app.scanova.feature.documents.R
+import app.scanova.feature.documents.beside.BesideDocument
 import app.scanova.feature.documents.common.FolderBadge
 import app.scanova.feature.documents.common.FolderDialog
 import app.scanova.feature.documents.common.ReadableWidth
@@ -104,6 +107,7 @@ import app.scanova.feature.documents.common.formatDate
 import app.scanova.feature.documents.common.hairline
 import app.scanova.feature.documents.common.rememberNotificationAccess
 import app.scanova.feature.documents.common.syncBadgeKind
+import app.scanova.feature.documents.navigation.ViewerDestination
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 
@@ -112,15 +116,20 @@ import kotlinx.coroutines.launch
  * actions on it at the bottom (edit, share, text, more).
  *
  * @param onSaveDocument opens "Save to device" for the document (PDF, JPEG, long JPEG or text).
+ * @param onPageShown the page that is being read, counted from 0.
+ * @param beside set when the document is shown next to a list instead of on a screen of its own.
  */
 @Composable
 internal fun ViewerRoute(
+    destination: ViewerDestination,
     onBack: () -> Unit,
     onEditDocument: (documentId: String, pageIndex: Int) -> Unit,
     onShareDocument: (documentId: String) -> Unit,
     onExtractText: (documentId: String) -> Unit,
     onSaveDocument: (documentId: String) -> Unit,
-    viewModel: ViewerViewModel = hiltViewModel(),
+    onPageShown: (page: Int) -> Unit,
+    beside: BesideDocument? = null,
+    viewModel: ViewerViewModel = hiltViewModel<ViewerViewModel, ViewerViewModel.Factory> { it.create(destination) },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -152,7 +161,12 @@ internal fun ViewerRoute(
     val editUnavailableText = stringResource(R.string.feature_documents_edit_unavailable)
 
     val pages = state.content as? ViewerContent.Pages
-    val pagerState = rememberPagerState { pages?.aspectRatios?.size ?: 0 }
+    val pagerState = rememberPagerState(initialPage = destination.page) { pages?.aspectRatios?.size ?: 0 }
+    val currentOnPageShown by rememberUpdatedState(onPageShown)
+    LaunchedEffect(pagerState, pages != null) {
+        // While the pages load there are none to be on.
+        if (pages != null) snapshotFlow { pagerState.currentPage }.collect { currentOnPageShown(it) }
+    }
     val document = state.document
     val onSaveToDevice = { document?.let { onSaveDocument(it.id) } }
 
@@ -161,6 +175,10 @@ internal fun ViewerRoute(
     val pageOnly = pageOnlyWanted && pages != null
     BackHandler(enabled = pageOnly) { pageOnlyWanted = false }
     if (pageOnly) HideSystemBars()
+    if (beside != null) {
+        LaunchedEffect(pageOnly) { beside.onFullScreenChange(pageOnly) }
+        DisposableEffect(Unit) { onDispose { beside.onFullScreenChange(false) } }
+    }
 
     val find = state.find
     BackHandler(enabled = find != null && !pageOnly, onBack = viewModel::onCloseFind)
@@ -186,7 +204,8 @@ internal fun ViewerRoute(
             } else if (!pageOnly) {
                 ScanovaTopBar(
                     title = document?.title.orEmpty(),
-                    onBack = onBack,
+                    onBack = onBack.takeIf { beside == null },
+                    onClose = onBack,
                     actions = {
                         if (pages != null) {
                             IconButton(onClick = viewModel::onOpenFind) {
@@ -349,9 +368,7 @@ private fun WorkingIndicator(working: Boolean) {
 /** The details above the pages. In a window too low for both, such as a phone on its side, they stand next to each other. */
 @Composable
 private fun DetailsAndPages(details: (@Composable () -> Unit)?, pages: @Composable (Modifier) -> Unit) {
-    // The window, not the room that is left: the keyboard must not turn the layout around.
-    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-    if (windowHeight < StackedMinHeight) {
+    if (windowSize().isLow) {
         Row(modifier = Modifier.fillMaxSize()) {
             if (details != null) {
                 Column(modifier = Modifier.width(DetailsWidth).verticalScroll(rememberScrollState())) { details() }
@@ -602,9 +619,6 @@ private fun ViewerDialogs(
 }
 
 private val PreviewTileSize = 56.dp
-
-/** Below this height the pages would hardly be seen under the details. */
-private val StackedMinHeight = 480.dp
 
 /** The width of the details next to the pages: that of a small phone. */
 private val DetailsWidth = 320.dp

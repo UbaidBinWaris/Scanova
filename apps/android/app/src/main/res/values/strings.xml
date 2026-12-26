@@ -45,11 +45,19 @@
     <!-- Long-press on the app icon. At most 25 letters, or launchers cut them off. -->
     <string name="shortcut_scan">Scan document</string>
     <string name="shortcut_id_card">Scan ID card</string>
+    <string name="shortcut_book">Scan book</string>
     <string name="shortcut_import_files">Import files</string>
     <!-- Another app shared something it does not let Scanova read. -->
     <string name="shared_files_unreadable">Scanova can’t read this file. Save it to the phone first, then use “Import files”.</string>
     <!-- The tile in the phone's quick settings. -->
     <string name="tile_scan">Scan document</string>
+    <!-- The home-screen widget, as the phone's list of widgets shows it, and its buttons (read out as the shortcuts above). -->
+    <string name="widget_name">Quick scan</string>
+    <string name="widget_description">Scan a page, an ID card or a book, or import files, straight from the home screen.</string>
+    <string name="widget_scan">Scan</string>
+    <string name="widget_id_card">ID card</string>
+    <string name="widget_book">Book</string>
+    <string name="widget_import">Import</string>
     <!-- The app's one kind of notification, as the phone's settings list it. -->
     <string name="reminder_channel">Reminders</string>
     <string name="reminder_channel_description">Tells you when a bill is due, a card expires, or another day you chose comes near.</string>

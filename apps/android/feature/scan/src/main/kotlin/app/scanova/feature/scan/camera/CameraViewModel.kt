@@ -10,6 +10,9 @@ import app.scanova.core.data.scan.ScanRepository
 import app.scanova.core.data.settings.AppSettings
 import app.scanova.core.data.settings.FlashMode
 import app.scanova.core.data.settings.SettingsRepository
+import app.scanova.feature.scan.book.BookCutter
+import app.scanova.feature.scan.book.BookPage
+import app.scanova.feature.scan.book.BookSpread
 import app.scanova.feature.scan.geometry.Quad
 import app.scanova.feature.scan.geometry.QuadSmoother
 import app.scanova.feature.scan.geometry.SteadinessTracker
@@ -18,6 +21,7 @@ import app.scanova.feature.scan.idcard.IdCardLayout
 import app.scanova.feature.scan.imaging.Bitmaps
 import app.scanova.feature.scan.imaging.DocumentDetector
 import app.scanova.feature.scan.intake.PageIntake
+import app.scanova.feature.scan.render.PageLook
 import app.scanova.feature.scan.render.PageRecipeRenderer
 import app.scanova.feature.scan.render.RecipeGeometry
 import app.scanova.feature.scan.session.CameraMode
@@ -110,6 +114,7 @@ internal class CameraViewModel @Inject constructor(
     private val scanRepository: ScanRepository,
     private val settingsRepository: SettingsRepository,
     private val renderer: PageRecipeRenderer,
+    private val bookCutter: BookCutter,
     private val dispatchers: AppDispatchers,
 ) : ViewModel() {
 
@@ -146,8 +151,8 @@ internal class CameraViewModel @Inject constructor(
     /** A photo is being decoded and stored. Only touched on the main thread. */
     private var processingPhoto = false
 
-    /** Pages taken since the camera opened, oldest first (main thread). */
-    private val capturedIds = ArrayList<String>()
+    /** The pages of each picture taken since the camera opened, oldest first: an open book gives two (main thread). */
+    private val captures = ArrayList<List<String>>()
 
     /** The flattened front of the ID card, waiting for the back (main thread). */
     private var idFrontCard: Bitmap? = null
@@ -180,31 +185,19 @@ internal class CameraViewModel @Inject constructor(
         }
     }
 
-    /** The screen opened. [idCard]: the scan was started as an ID card scan. */
-    fun start(idCard: Boolean) {
+    /** The screen opened. [requested]: the mode the scan was started in; [adding]: opened from the review ([ScanSession.open]). */
+    fun start(requested: CameraMode, adding: Boolean) {
         if (started) return
         started = true
-        val requested = if (idCard) CameraMode.ID_CARD else CameraMode.DOCUMENT
-        val retaking = session.replaceTargetId?.let(session::page)
-        // A retake uses the page's own mode; adding pages to a scan, the mode last used; a new scan, the one asked for.
-        val mode = when {
-            retaking != null -> retaking.mode
-            session.pages.value.isEmpty() -> requested
-            else -> session.lastMode ?: requested
-        }
-        session.lastMode = mode
-        mutableState.update { it.copy(mode = mode) }
+        val mode = session.open(requested, adding)
+        val isRetake = session.replaceTargetId != null
+        mutableState.update { it.copy(mode = mode, isRetake = isRetake, lastPhotoFlashGlare = isRetake && it.lastPhotoFlashGlare) }
     }
 
     /** Called from the camera's analysis thread for every analysed frame. */
     fun onFrame(result: FrameResult) {
         val current = mutableState.value
-        // In ID card mode only an outline that sits in the card guide counts.
-        val seen = if (current.mode == CameraMode.ID_CARD) {
-            result.outline?.takeIf { IdCardLayout.matchesGuide(it, IdCardLayout.guide(result.uprightAspect.toDouble())) }
-        } else {
-            result.outline
-        }
+        val seen = result.outline?.takeIf { fitsGuide(current.mode, it, result.uprightAspect.toDouble()) }
         // Never photograph glare on its own: the text under it would be lost. Taking it by hand still works.
         val glareBlocks = result.glare || result.glareInFrame
         var armed = true
@@ -234,6 +227,13 @@ internal class CameraViewModel @Inject constructor(
             )
         }
         if (capture) captureEvents.trySend(Unit)
+    }
+
+    /** In the modes with a guide, only an outline that sits in it counts; [aspect] is the frame's width / height. */
+    private fun fitsGuide(mode: CameraMode, outline: Quad, aspect: Double): Boolean = when (mode) {
+        CameraMode.ID_CARD -> IdCardLayout.matchesGuide(outline, IdCardLayout.guide(aspect))
+        CameraMode.BOOK -> BookSpread.matchesGuide(outline, BookSpread.guide(aspect), aspect)
+        CameraMode.DOCUMENT, CameraMode.WHITEBOARD -> true
     }
 
     private fun updateArming(outline: Quad?) {
@@ -352,7 +352,7 @@ internal class CameraViewModel @Inject constructor(
         mutableState.update { it.copy(mode = mode, outline = null, steadyProgress = 0f, notice = null) }
     }
 
-    /** Takes back the last picture: the card's front while waiting for its back, otherwise the last page taken here. */
+    /** Takes back the last picture: the card's front while waiting for its back, otherwise the page (or a book's two pages) taken last. */
     fun onUndo() {
         val current = mutableState.value
         if (current.isCapturing) return
@@ -360,10 +360,10 @@ internal class CameraViewModel @Inject constructor(
             resetIdCard()
             return
         }
-        val pageId = capturedIds.removeLastOrNull() ?: return
-        session.remove(pageId)
-        mutableState.update { it.copy(capturedThisVisit = capturedIds.size) }
-        viewModelScope.launch { scanRepository.discardPage(pageId) }
+        val pageIds = captures.removeLastOrNull() ?: return
+        pageIds.forEach(session::remove)
+        mutableState.update { it.copy(capturedThisVisit = captures.size) }
+        viewModelScope.launch { pageIds.forEach { scanRepository.discardPage(it) } }
     }
 
     private fun resetIdCard() {
@@ -413,11 +413,16 @@ internal class CameraViewModel @Inject constructor(
             val outcome = try {
                 withContext(dispatchers.default) {
                     try {
-                        when {
-                            current.mode == CameraMode.DOCUMENT ->
-                                storeDocumentPage(photo, liveOutline, flashOn = current.flashAvailable && current.flash != FlashMode.OFF)
-                            front == null -> captureCardSide(photo, liveOutline)?.let { Outcome.FrontTaken(it) }
-                            else -> storeIdCardPage(photo, liveOutline, front)
+                        val flashOn = current.flashAvailable && current.flash != FlashMode.OFF
+                        when (current.mode) {
+                            CameraMode.DOCUMENT, CameraMode.WHITEBOARD -> storePage(photo, current.mode, liveOutline, flashOn)
+                            CameraMode.BOOK -> storeBookPages(photo, liveOutline, flashOn)
+                            CameraMode.ID_CARD ->
+                                if (front == null) {
+                                    captureCardSide(photo, liveOutline)?.let { Outcome.FrontTaken(it) }
+                                } else {
+                                    storeIdCardPage(photo, liveOutline, front)
+                                }
                         }
                     } catch (e: OutOfMemoryError) {
                         null
@@ -441,20 +446,20 @@ internal class CameraViewModel @Inject constructor(
                         .withNotice(CameraNotice.TURN_CARD)
                 }
             }
-            is Outcome.PageAdded -> {
+            is Outcome.PagesAdded -> {
                 if (before.mode == CameraMode.ID_CARD) {
                     idFrontCard?.recycle()
                     idFrontCard = null
                 }
-                capturedIds += outcome.pageId
+                captures += outcome.pageIds
                 val leave = before.isRetake || before.mode == CameraMode.ID_CARD
                 mutableState.update {
                     it.copy(
                         isCapturing = false,
                         isRetake = false,
-                        // Only document photos are checked for glare (an ID card page is composed, see storeIdCardPage).
-                        lastPhotoFlashGlare = if (before.mode == CameraMode.DOCUMENT) outcome.glare == PhotoGlare.FLASH else it.lastPhotoFlashGlare,
-                        capturedThisVisit = capturedIds.size,
+                        // An ID card page is composed, not checked for glare (see storeIdCardPage).
+                        lastPhotoFlashGlare = if (before.mode == CameraMode.ID_CARD) it.lastPhotoFlashGlare else outcome.glare == PhotoGlare.FLASH,
+                        capturedThisVisit = captures.size,
                         idSide = IdSide.FRONT,
                         idFront = null,
                         openReview = leave,
@@ -466,7 +471,7 @@ internal class CameraViewModel @Inject constructor(
     }
 
     private sealed interface Outcome {
-        class PageAdded(val pageId: String, val preview: Bitmap, val glare: PhotoGlare = PhotoGlare.NONE) : Outcome
+        class PagesAdded(val pageIds: List<String>, val preview: Bitmap, val glare: PhotoGlare = PhotoGlare.NONE) : Outcome
 
         class FrontTaken(val card: Bitmap, val thumbnail: Bitmap) : Outcome {
             constructor(card: Bitmap) : this(card, Bitmaps.thumbnail(card, SIDE_THUMBNAIL_LONG_EDGE))
@@ -474,17 +479,20 @@ internal class CameraViewModel @Inject constructor(
     }
 
     /**
-     * Stores the raw photo as the page's original, an upright working copy, and
-     * adds the page, noting glare in the photo. [flashOn]: the flash or torch was set to light it.
+     * A page or a whiteboard: stores the raw photo as the page's original, an
+     * upright working copy, and adds the page, noting glare in the photo.
+     * [flashOn]: the flash or torch was set to light it.
      */
-    private suspend fun storeDocumentPage(photo: CapturedPhoto, liveOutline: Quad?, flashOn: Boolean): Outcome? {
+    private suspend fun storePage(photo: CapturedPhoto, mode: CameraMode, liveOutline: Quad?, flashOn: Boolean): Outcome? {
         val decoded = Bitmaps.decodeWithin(photo.jpeg, PageFinisher.CAPTURE_LONG_EDGE, MIN_CAPTURE_LONG_EDGE) ?: return null
         val upright = Bitmaps.rotate(decoded, photo.rotationDegrees)
         try {
             // The photo is sharper than the preview frames, so look again; fall
-            // back to what the preview showed, then to most of the picture.
+            // back to what the preview showed, then to most of the picture (a
+            // whiteboard often fills it: then all of it).
             val detected = detector.detect(upright)
-            val outline = detected ?: liveOutline ?: Quad.inset(1.0, 1.0, DEFAULT_INSET)
+            val board = mode == CameraMode.WHITEBOARD
+            val outline = detected ?: liveOutline ?: Quad.inset(1.0, 1.0, DEFAULT_INSET).takeUnless { board }
             val pageId = intake.newPageId()
             if (!intake.store(pageId, original = photo.jpeg, working = Bitmaps.toJpeg(upright, PageIntake.WORKING_JPEG_QUALITY))) return null
             val preview = intake.quickPreview(upright, outline)
@@ -492,10 +500,10 @@ internal class CameraViewModel @Inject constructor(
             val replacing = session.replaceTargetId?.let(session::page)
             val page = DraftPage(
                 id = pageId,
-                mode = CameraMode.DOCUMENT,
+                mode = mode,
                 outline = outline,
                 detectedOutline = detected ?: liveOutline,
-                look = replacing?.look ?: intake.newPageLook(settings),
+                look = replacing?.look ?: intake.newPageLook(settings, mode),
                 sourceRotation = RecipeGeometry.normalizeDegrees(photo.rotationDegrees),
                 captureWidth = upright.width,
                 captureHeight = upright.height,
@@ -504,11 +512,53 @@ internal class CameraViewModel @Inject constructor(
                 photoGlare = glare,
             )
             intake.add(page)
-            return Outcome.PageAdded(pageId, preview, glare)
+            return Outcome.PagesAdded(listOf(pageId), preview, glare)
         } finally {
             upright.recycle()
         }
     }
+
+    /**
+     * An open book: the photo is cut at the fold ([BookCutter]) and both halves
+     * join the scan, left before right. Both or neither: when one cannot be
+     * stored, nothing is left behind.
+     */
+    private suspend fun storeBookPages(photo: CapturedPhoto, liveOutline: Quad?, flashOn: Boolean): Outcome? {
+        val cut = bookCutter.cut(photo.jpeg, photo.rotationDegrees) { upright, aspect ->
+            // As for a card: the book found in the guide, or the guide's area.
+            detector.detect(upright)?.takeIf { fitsGuide(CameraMode.BOOK, it, aspect) }
+                ?: liveOutline?.takeIf { fitsGuide(CameraMode.BOOK, it, aspect) }
+                ?: BookSpread.guide(aspect)
+        } ?: return null
+        val look = intake.newPageLook(settings)
+        val pages = ArrayList<DraftPage>()
+        for (half in cut.pages) {
+            val pageId = intake.newPageId()
+            if (!intake.store(pageId, original = half.original, working = half.working)) {
+                pages.forEach { intake.discard(it.id) }
+                return null
+            }
+            pages += half.toDraft(pageId, look, glareIn(half.preview, flashOn))
+        }
+        pages.forEach { intake.add(it) }
+        // Glare on either page counts; the flash's is the one that can be helped.
+        val glare = pages.maxOf { it.photoGlare }
+        return Outcome.PagesAdded(pages.map { it.id }, cut.preview, glare)
+    }
+
+    /** From here on a book's page is a page like any other: retaken on its own, flattened, turned upright by its text. */
+    private fun BookPage.toDraft(pageId: String, look: PageLook, glare: PhotoGlare) = DraftPage(
+        id = pageId,
+        mode = CameraMode.DOCUMENT,
+        outline = outline,
+        detectedOutline = outline,
+        look = look,
+        captureWidth = size.width,
+        captureHeight = size.height,
+        quickThumbnail = preview,
+        finished = null,
+        photoGlare = glare,
+    )
 
     /**
      * Glare in a photo, judged on its small flattened [preview] (the page
@@ -576,7 +626,7 @@ internal class CameraViewModel @Inject constructor(
                     finished = null,
                 ),
             )
-            return Outcome.PageAdded(pageId, preview)
+            return Outcome.PagesAdded(listOf(pageId), preview)
         } finally {
             composed.recycle()
         }

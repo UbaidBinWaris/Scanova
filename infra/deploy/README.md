@@ -64,6 +64,21 @@ the bucket and key, sets up the relay, and adds the HAProxy route and the
 Caddy redirect. Every HAProxy and Caddy change is validated before reload,
 and the previous file is kept as `*.bak.scanova-<time>`.
 
+### Nightly backup
+
+After a deploy of a release that has it, once:
+
+```
+sudo bash /opt/scanova/current/infra/deploy/backup-setup.sh            # set up or repair
+sudo bash /opt/scanova/current/infra/deploy/backup-setup.sh --remove   # undo
+```
+
+It installs `scanova-backup.timer` (every night at 03:30 server time), which runs
+the live release's `infra/scripts/backup.sh` as `scanova`, and makes the first
+backup right away. Until it is set up, or when the last night failed, every deploy
+says so in its log. What a backup holds and how to restore it:
+[infra/README.md](../README.md) §4.
+
 ## The deploy key and the gate
 
 GitHub Actions logs in as `scanova` with a dedicated ed25519 key. The
@@ -88,21 +103,23 @@ people get write access).
 
 `deploy.sh activate <id>` (runs as `scanova`):
 
-1. links the release to the shared `.env` and state;
-2. writes this server's settings into `.env` (public TLS mode, host names, port
+1. makes sure there is room: with less than 8 GB free it clears Docker's build
+   cache, and with less than 4 GB after that it stops before changing anything;
+2. links the release to the shared `.env` and state;
+3. writes this server's settings into `.env` (public TLS mode, host names, port
    9443 on loopback, external S3);
-3. runs `bootstrap.sh --prod` (idempotent: certificates, databases, vault);
-4. dumps both databases to `shared/backups/main` and `shared/backups/keys`
-   (newest 7 kept, each kind in its own folder);
-5. builds the images tagged with the release id (also `scanova/ai-image` when
+4. runs `bootstrap.sh --prod` (idempotent: certificates, databases, vault);
+5. backs up the databases, the vault and the keys to `shared/backups` (kept for 7
+   days);
+6. builds the images tagged with the release id (also `scanova/ai-image` when
    `AI_IMAGE_PROVIDER=gcdrnet`), migrates, and starts;
-6. waits for migrations, api, edge and worker. If anything fails, it starts the
+7. waits for migrations, api, edge and worker. If anything fails, it starts the
    previous release again and the deploy fails;
-7. switches `current`, starts the AI runtimes `.env` turns on (`ai-chat` and
+8. switches `current`, starts the AI runtimes `.env` turns on (`ai-chat` and
    `ai-embed` when `AI_PROVIDER=openai-compatible`, `ai-image` when
    `AI_IMAGE_PROVIDER=gcdrnet`, each with no model in memory; a runtime that does
    not build or start only logs a warning, it never fails the deploy), and prunes
-   old releases and images (newest 5 kept). It never stops a runtime that `.env`
+   old releases and images (newest 3 kept) and the build cache (6 GB kept). It never stops a runtime that `.env`
    no longer turns on: see [docs/server-ai-guide.md](../../docs/server-ai-guide.md).
 
 ## Android builds
@@ -141,6 +158,6 @@ sudo -u scanova -H bash -c 'cd /opt/scanova/current && infra/scripts/smoke-test.
 - OpenBao recovery shares: after the first deploy they are in
   `/opt/scanova/shared/state/openbao/recovery/`. Move two of the three off the
   server.
-- Backups: `/opt/scanova/shared/backups/` on the same disk is only a safety
-  net for a bad migration. Copy `main` and `keys` dumps off the server to
-  separate places; a main-database dump is useless without the key database.
+- Backups: `/opt/scanova/shared/backups/` is on the same disk as the data, so it
+  does not help when that disk breaks. Copy `main` and `keys` off the server, to
+  separate places; one is useless without the other.

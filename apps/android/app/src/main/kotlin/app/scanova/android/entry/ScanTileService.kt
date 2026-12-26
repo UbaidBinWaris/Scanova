@@ -2,7 +2,6 @@ package app.scanova.android.entry
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
-import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -24,9 +23,7 @@ class ScanTileService : TileService() {
     // The Intent form is the only one before Android 14.
     @SuppressLint("StartActivityAndCollapseDeprecated")
     private fun openCamera() {
-        val intent = Intent(this, EntryActivity::class.java)
-            .setAction(EntryIntents.ACTION_SCAN)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = EntryIntents.entry(this, EntryIntents.ACTION_SCAN)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
         } else {

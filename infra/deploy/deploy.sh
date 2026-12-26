@@ -13,15 +13,17 @@
 #   /opt/scanova/current          link to the release that is live
 #   /opt/scanova/shared/.env      the one environment file (§4)
 #   /opt/scanova/shared/state/    PKI, vault seal/recovery, downloads
-#   /opt/scanova/shared/backups/  database dumps taken before each deploy
+#   /opt/scanova/shared/backups/  backups, nightly and before each deploy
 #   /opt/scanova/shared/deploy.conf, s3.env   written by server-setup.sh (root)
 set -euo pipefail
 
 BASE=/opt/scanova
 SHARED="$BASE/shared"
 RELEASES="$BASE/releases"
-KEEP_RELEASES=5
-KEEP_BACKUPS=7
+KEEP_RELEASES=3
+KEEP_BUILD_CACHE=6GB
+WANT_FREE_MB=8192
+NEED_FREE_MB=4096
 HEALTH_TIMEOUT=300
 
 log() { printf '[deploy] %s\n' "$*"; }
@@ -166,26 +168,34 @@ build_images() {
 	fi
 }
 
-# pg_dump of both databases, kept apart, before migrations run.
-backup_databases() {
-	local rel="$1" stamp id
-	id="$(stack "$rel" ps -q postgres 2>/dev/null || true)"
-	if [[ -z "$id" ]]; then
-		log "no database running yet: nothing to back up"
-		return 0
+# Databases, vault and keys, before migrations run (infra/scripts/backup.sh). The
+# vault's login may be missing when its recovery shares are off the server, which
+# must not stop a deploy.
+back_up() {
+	(cd "$1" && infra/scripts/backup.sh --allow-missing-vault)
+	log "backed up before the deploy"
+}
+
+# A nightly backup that is not set up, or failed, shows in the log of every deploy.
+check_nightly_backup() {
+	if ! systemctl is-enabled --quiet scanova-backup.timer 2>/dev/null; then
+		log "WARNING: no nightly backup. Once, on the server: sudo bash $BASE/current/infra/deploy/backup-setup.sh"
+	elif systemctl is-failed --quiet scanova-backup.service 2>/dev/null; then
+		log "WARNING: the last nightly backup FAILED. On the server: systemctl status scanova-backup.service"
 	fi
-	stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-	install -d -m 700 "$SHARED/backups/main" "$SHARED/backups/keys"
-	(
-		. "$rel/infra/scripts/lib.sh"
-		umask 077
-		docker exec "$id" pg_dump -U postgres -Fc "$(env_get POSTGRES_DB)" >"$SHARED/backups/main/$stamp.dump"
-		docker exec "$id" pg_dump -U postgres -Fc "$(env_get KEYS_POSTGRES_DB)" >"$SHARED/backups/keys/$stamp.dump"
-	)
-	for kind in main keys; do
-		ls -1t "$SHARED/backups/$kind"/*.dump 2>/dev/null | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -f || true
-	done
-	log "databases backed up ($stamp)"
+}
+
+free_mb() { df -Pm "$BASE" | awk 'NR == 2 { print $4 }'; }
+
+# A build needs about 3 GB for a moment, and a full disk stops the database of the
+# release that is live. So make room first, or change nothing at all.
+make_room() {
+	if (($(free_mb) < WANT_FREE_MB)); then
+		log "only $(free_mb) MB free: clearing Docker's build cache"
+		docker builder prune -f >/dev/null 2>&1 || true
+	fi
+	(($(free_mb) >= NEED_FREE_MB)) ||
+		fail "only $(free_mb) MB are free on the server's disk and a deploy needs $NEED_FREE_MB. Nothing was changed. Free some space and deploy again."
 }
 
 # True when every service of the app profile came up as it should.
@@ -258,6 +268,10 @@ prune() {
 		done
 	} || true
 	docker image prune -f >/dev/null 2>&1 || true
+	# Docker never clears its build cache by itself. Unchecked it grew to 22 GB
+	# here and nearly filled the disk. The most recently used part stays: it is
+	# what keeps the next build short.
+	docker builder prune -f --keep-storage "$KEEP_BUILD_CACHE" >/dev/null 2>&1 || true
 }
 
 activate() {
@@ -265,6 +279,7 @@ activate() {
 	[[ -d "$rel" ]] || fail "no release $id"
 	[[ -e "$BASE/current" ]] && previous="$(readlink -f "$BASE/current")"
 	log "activating $id (previous: ${previous:+$(basename "$previous")}${previous:-none})"
+	make_room
 
 	link_shared "$rel"
 	configure_env "$rel" "$id"
@@ -272,7 +287,7 @@ activate() {
 
 	# Certificates, data services, vault, credentials. Idempotent.
 	(cd "$rel" && infra/scripts/bootstrap.sh --prod --no-qr)
-	backup_databases "$rel"
+	back_up "$rel"
 
 	log "building and starting the app (images tagged $id)"
 	if build_images "$rel" "$id" && stack "$rel" --profile app up -d --remove-orphans && app_healthy "$rel"; then
@@ -280,6 +295,7 @@ activate() {
 		start_ai "$rel"
 		start_image_ai "$rel"
 		prune
+		check_nightly_backup
 		log "live: $id"
 		return 0
 	fi

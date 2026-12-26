@@ -2,10 +2,14 @@ package app.scanova.feature.scan.imaging
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
 import android.graphics.Matrix
+import android.graphics.Rect
+import android.os.Build
 import androidx.core.graphics.scale
 import app.scanova.feature.scan.geometry.PixelSize
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -58,6 +62,48 @@ internal object Bitmaps {
             limit /= 2
         }
     }
+
+    /**
+     * Only the part [area] (pixels of the picture as stored) of a JPEG, its
+     * longer side at most [maxLongEdge]: a part of a large photo at full
+     * sharpness, without ever holding the whole photo in memory. When memory is
+     * short it tries again at half the size, down to [minLongEdge]. Null when
+     * the bytes are not a decodable image.
+     */
+    fun decodeArea(jpeg: ByteArray, area: Rect, maxLongEdge: Int, minLongEdge: Int): Bitmap? {
+        val decoder = try {
+            regionDecoder(jpeg)
+        } catch (e: IOException) {
+            null
+        } ?: return null
+        try {
+            val longEdge = max(area.width(), area.height())
+            var sample = 1
+            while (longEdge / (sample * 2) >= maxLongEdge) sample *= 2
+            while (true) {
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                try {
+                    return scaleDown(decoder.decodeRegion(area, options) ?: return null, maxLongEdge)
+                } catch (e: OutOfMemoryError) {
+                    sample *= 2
+                    if (longEdge / sample < minLongEdge) return null
+                }
+            }
+        } finally {
+            decoder.recycle()
+        }
+    }
+
+    private fun regionDecoder(jpeg: ByteArray): BitmapRegionDecoder? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            BitmapRegionDecoder.newInstance(jpeg, 0, jpeg.size)
+        } else {
+            @Suppress("DEPRECATION")
+            BitmapRegionDecoder.newInstance(jpeg, 0, jpeg.size, false)
+        }
 
     /** Returns [bitmap] itself when it already fits, otherwise a smaller copy (and recycles the original). */
     fun scaleDown(bitmap: Bitmap, maxLongEdge: Int): Bitmap {

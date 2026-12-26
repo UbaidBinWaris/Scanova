@@ -9,11 +9,16 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -39,9 +44,11 @@ import app.scanova.core.data.model.AppTool
 import app.scanova.core.designsystem.component.ErrorState
 import app.scanova.core.designsystem.component.message
 import app.scanova.core.designsystem.component.raisedCardColor
+import app.scanova.core.designsystem.theme.ContentMaxWidth
 import app.scanova.core.designsystem.theme.Motion
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.feature.documents.R
+import app.scanova.feature.documents.beside.BesideList
 import app.scanova.feature.documents.common.CoverLoader
 import app.scanova.feature.documents.common.DocumentListItem
 import app.scanova.feature.documents.common.EmptyLibrary
@@ -66,7 +73,7 @@ import app.scanova.feature.documents.files.LibraryView
 internal fun HomeRoute(
     onScan: () -> Unit,
     onTool: (AppTool) -> Unit,
-    onOpenDocument: (documentId: String, find: String) -> Unit,
+    beside: BesideList,
     onShowFiles: () -> Unit,
     onSignIn: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
@@ -78,7 +85,9 @@ internal fun HomeRoute(
         viewModel.onQueryChange("")
         focusManager.clearFocus()
     }
+    // The document next to the list closes first: the one that comes last is asked first.
     BackHandler(enabled = state.query.isNotEmpty(), onBack = clearSearch)
+    BackHandler(enabled = beside.openDocumentId != null, onBack = beside.onClose)
     // Kept here, so Home is where it was after a search.
     val dashboardState = rememberLazyListState()
 
@@ -104,11 +113,12 @@ internal fun HomeRoute(
             if (dashboard) {
                 HomeDashboard(
                     state = state,
+                    openDocumentId = beside.openDocumentId,
                     listState = dashboardState,
                     loadCover = viewModel::cover,
                     onScan = onScan,
                     onTool = onTool,
-                    onOpenDocument = { id -> onOpenDocument(id, "") },
+                    onOpenDocument = { id -> beside.onOpen(id, "") },
                     onOpenLibrary = { view ->
                         viewModel.onOpenLibrary(view)
                         onShowFiles()
@@ -119,10 +129,11 @@ internal fun HomeRoute(
                 SearchResults(
                     search = search,
                     signedIn = state.signedIn,
+                    openDocumentId = beside.openDocumentId,
                     loadCover = viewModel::cover,
                     onOpenDocument = { id ->
                         focusManager.clearFocus()
-                        onOpenDocument(id, state.query.trim())
+                        beside.onOpen(id, state.query.trim())
                     },
                     onClearSearch = clearSearch,
                 )
@@ -142,8 +153,10 @@ private fun HomeHeader(
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .fillMaxWidth()
-                .statusBarsPadding()
+                .wrapContentWidth(Alignment.CenterHorizontally)
+                .widthIn(max = ContentMaxWidth)
                 .padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.md, bottom = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
@@ -174,6 +187,7 @@ private fun HomeHeader(
 @Composable
 private fun HomeDashboard(
     state: HomeUiState,
+    openDocumentId: String?,
     listState: LazyListState,
     loadCover: CoverLoader,
     onScan: () -> Unit,
@@ -187,7 +201,7 @@ private fun HomeDashboard(
     val comingUp = remember(state.dated, today) { comingUp(state.dated, today) }
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.contentWidth(),
         contentPadding = ListPadding,
         verticalArrangement = Arrangement.spacedBy(ItemSpacing),
     ) {
@@ -267,6 +281,7 @@ private fun HomeDashboard(
                     signedIn = state.signedIn,
                     loadCover = loadCover,
                     onClick = { onOpenDocument(document.id) },
+                    open = document.id == openDocumentId,
                     modifier = Modifier
                         .animateItem(fadeInSpec = Motion.enter(), placementSpec = Motion.enter(), fadeOutSpec = Motion.exit())
                         .staggeredEntrance(index + 1, entrance),
@@ -281,6 +296,7 @@ private fun HomeDashboard(
 private fun SearchResults(
     search: SearchState,
     signedIn: Boolean,
+    openDocumentId: String?,
     loadCover: CoverLoader,
     onOpenDocument: (String) -> Unit,
     onClearSearch: () -> Unit,
@@ -298,7 +314,7 @@ private fun SearchResults(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.contentWidth(),
                 contentPadding = ListPadding,
                 verticalArrangement = Arrangement.spacedBy(ItemSpacing),
             ) {
@@ -320,6 +336,7 @@ private fun SearchResults(
                         signedIn = signedIn,
                         loadCover = loadCover,
                         onClick = { onOpenDocument(document.id) },
+                        open = document.id == openDocumentId,
                         modifier = Modifier.animateItem(
                             fadeInSpec = Motion.enter(),
                             placementSpec = Motion.enter(),
@@ -331,6 +348,11 @@ private fun SearchResults(
         }
     }
 }
+
+/** In the middle of a wide window, under the header, which is as wide. */
+private fun Modifier.contentWidth(): Modifier = fillMaxSize()
+    .wrapContentWidth(Alignment.CenterHorizontally)
+    .widthIn(max = ContentMaxWidth)
 
 /** Keeps a long status ("Waiting for a connection…") from squeezing the app's name. */
 private val ChipMaxWidth = 200.dp

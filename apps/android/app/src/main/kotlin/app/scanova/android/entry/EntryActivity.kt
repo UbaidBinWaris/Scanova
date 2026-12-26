@@ -10,7 +10,7 @@ import app.scanova.android.R
 import app.scanova.core.common.log.ScanovaLog
 
 /**
- * The door for the share menu, the shortcuts and the quick-settings tile. It
+ * The door for the share menu, the shortcuts, the widget and the quick-settings tile. It
  * shows nothing and passes the request to the app's own window, so files shared
  * from a chat never open a second Scanova inside that chat's window.
  */

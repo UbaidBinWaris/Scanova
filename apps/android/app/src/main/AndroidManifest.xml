@@ -58,7 +58,7 @@
         </activity>
 
         <!--
-            The share menu of other apps, the shortcuts and the quick-settings tile.
+            The share menu of other apps, the shortcuts, the widget and the quick-settings tile.
             Its own task: passing a request on never disturbs what is open in Scanova.
         -->
         <activity
@@ -87,6 +87,19 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- The home-screen widget: buttons only, so it tells nobody what is in the app. -->
+        <receiver
+            android:name=".widget.ScanWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/scan_widget" />
+        </receiver>
 
         <!-- "Done" on a reminder's notification; only the notification itself can reach it. -->
         <receiver

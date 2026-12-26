@@ -4,11 +4,18 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridView
@@ -30,12 +37,16 @@ import androidx.navigation.NavController
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
-import app.scanova.core.designsystem.component.BottomBarItem
+import app.scanova.core.designsystem.component.NavigationItem
 import app.scanova.core.designsystem.component.ScanovaBottomBar
+import app.scanova.core.designsystem.component.ScanovaSideBar
 import app.scanova.core.designsystem.theme.Motion
+import app.scanova.core.designsystem.theme.fitsSideBar
+import app.scanova.core.designsystem.theme.windowSize
 import app.scanova.feature.documents.navigation.FilesDestination
 import app.scanova.feature.documents.navigation.HomeDestination
 import app.scanova.feature.settings.navigation.MeDestination
@@ -74,55 +85,86 @@ internal fun NavController.selectTab(tab: MainTab) = navigate(tab.route) {
 }
 
 /**
- * The signed-in-or-not main area: the bottom bar on the four tab screens, and
- * nothing around full-screen flows (camera, viewer, editor, …), which slide the
- * bar away. Screens draw their own top bars and handle their own insets; the
- * bar's height is given to them as padding (and consumed, so they don't add the
- * navigation bar inset a second time).
+ * The signed-in-or-not main area: the navigation on the four tab screens (at the
+ * bottom, or at the side of a wide window), and nothing around full-screen flows
+ * (camera, viewer, editor, …), which slide it away. Screens draw their own top
+ * bars and handle their own insets; those the navigation already keeps clear of
+ * are consumed, so they are not added a second time.
+ *
+ * @param navigationHidden a tab shows something that needs the whole window.
  */
 @Composable
 internal fun MainShell(
     navController: NavHostController,
     onScan: () -> Unit,
-    graph: androidx.navigation.NavGraphBuilder.() -> Unit,
+    navigationHidden: Boolean,
+    graph: NavGraphBuilder.() -> Unit,
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentTab = backStackEntry?.destination.tab()
     val items = MainTab.entries.map {
-        BottomBarItem(label = stringResource(it.label), icon = it.icon, selectedIcon = it.selectedIcon)
+        NavigationItem(label = stringResource(it.label), icon = it.icon, selectedIcon = it.selectedIcon)
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0),
-        bottomBar = {
-            AnimatedVisibility(
-                visible = currentTab != null,
-                enter = slideInVertically(Motion.enter()) { it } + fadeIn(Motion.enter()),
-                exit = slideOutVertically(Motion.exit()) { it } + fadeOut(Motion.exit()),
-            ) {
-                ScanovaBottomBar(
-                    items = items,
-                    selectedIndex = currentTab?.ordinal ?: -1,
-                    onSelect = { index -> navController.selectTab(MainTab.entries[index]) },
-                    scanIcon = Icons.Rounded.DocumentScanner,
-                    scanLabel = stringResource(R.string.scan_document),
-                    onScan = onScan,
-                )
-            }
-        },
-    ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = HomeDestination,
+    val selectedIndex = currentTab?.ordinal ?: -1
+    val onSelect = { index: Int -> navController.selectTab(MainTab.entries[index]) }
+    val scanLabel = stringResource(R.string.scan_document)
+    val atSide = windowSize().fitsSideBar
+    val visible = currentTab != null && !navigationHidden
+
+    // The screens keep their place in this tree whichever bar is shown, and with it their state.
+    Row {
+        AnimatedVisibility(
+            visible = visible && atSide,
+            enter = slideInHorizontally(Motion.enter()) { -it } + fadeIn(Motion.enter()),
+            exit = slideOutHorizontally(Motion.exit()) { -it } + fadeOut(Motion.exit()),
+        ) {
+            ScanovaSideBar(
+                items = items,
+                selectedIndex = selectedIndex,
+                onSelect = onSelect,
+                scanIcon = Icons.Rounded.DocumentScanner,
+                scanLabel = scanLabel,
+                onScan = onScan,
+            )
+        }
+        Scaffold(
             modifier = Modifier
-                .padding(padding)
-                .consumeWindowInsets(padding),
-            enterTransition = { fadeIn(Motion.enter()) + scaleIn(Motion.enter(), initialScale = 0.98f) },
-            exitTransition = { fadeOut(Motion.exit()) },
-            popEnterTransition = { fadeIn(Motion.enter()) },
-            popExitTransition = { fadeOut(Motion.exit()) + androidx.compose.animation.scaleOut(Motion.exit(), targetScale = 0.98f) },
-            builder = graph,
-        )
+                .weight(1f)
+                .consumeWindowInsets(
+                    if (visible && atSide) WindowInsets.safeDrawing.only(WindowInsetsSides.Start) else WindowInsets(0),
+                ),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0),
+            bottomBar = {
+                AnimatedVisibility(
+                    visible = visible && !atSide,
+                    enter = slideInVertically(Motion.enter()) { it } + fadeIn(Motion.enter()),
+                    exit = slideOutVertically(Motion.exit()) { it } + fadeOut(Motion.exit()),
+                ) {
+                    ScanovaBottomBar(
+                        items = items,
+                        selectedIndex = selectedIndex,
+                        onSelect = onSelect,
+                        scanIcon = Icons.Rounded.DocumentScanner,
+                        scanLabel = scanLabel,
+                        onScan = onScan,
+                    )
+                }
+            },
+        ) { padding ->
+            NavHost(
+                navController = navController,
+                startDestination = HomeDestination,
+                modifier = Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding),
+                enterTransition = { fadeIn(Motion.enter()) + scaleIn(Motion.enter(), initialScale = 0.98f) },
+                exitTransition = { fadeOut(Motion.exit()) },
+                popEnterTransition = { fadeIn(Motion.enter()) },
+                popExitTransition = { fadeOut(Motion.exit()) + scaleOut(Motion.exit(), targetScale = 0.98f) },
+                builder = graph,
+            )
+        }
     }
 }

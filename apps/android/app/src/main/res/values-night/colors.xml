@@ -2,4 +2,11 @@
 <resources>
     <!-- The dark scheme's graphite background. -->
     <color name="window_background">#0C0D0E</color>
+    <color name="widget_surface">#1A1C1D</color>
+    <color name="widget_primary">#5FD4AE</color>
+    <color name="widget_primary_pressed">#33003828</color>
+    <color name="widget_on_primary">#003828</color>
+    <color name="widget_button">#243630</color>
+    <color name="widget_button_pressed">#29C9E9DB</color>
+    <color name="widget_on_button">#C9E9DB</color>
 </resources>

@@ -34,4 +34,9 @@ class EdgeHintTest {
     fun `an ID card page is composed, not cropped`() {
         assertFalse(EdgeHint.shows(CameraMode.ID_CARD, detectedOutline = null, outline = null, firstOutline = null, cropOpened = false))
     }
+
+    @Test
+    fun `a whiteboard whose edges were not found says so too`() {
+        assertTrue(EdgeHint.shows(CameraMode.WHITEBOARD, detectedOutline = null, outline = null, firstOutline = null, cropOpened = false))
+    }
 }

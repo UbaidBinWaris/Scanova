@@ -65,6 +65,7 @@ internal class FilterEngine @Inject constructor() {
         val out = when (algorithm) {
             FilterAlgorithm.AUTO -> colourPage(rgba, EnhanceStyle.NATURAL, AUTO_SATURATION, AUTO_SHARPEN, mats)
             FilterAlgorithm.MAGIC_COLOR -> colourPage(rgba, EnhanceStyle.VIVID, MAGIC_SATURATION, AUTO_SHARPEN, mats)
+            FilterAlgorithm.WHITEBOARD -> colourPage(rgba, EnhanceStyle.BOARD, BOARD_SATURATION, AUTO_SHARPEN, mats)
             FilterAlgorithm.NO_SHADOW -> colourPage(rgba, EnhanceStyle.EVEN, 1f, 0.0, mats)
             FilterAlgorithm.SHARPEN -> colourPage(rgba, EnhanceStyle.NATURAL, AUTO_SATURATION, CLEAR_SHARPEN, mats)
             FilterAlgorithm.LIGHTEN -> colourPage(rgba, EnhanceStyle.EVEN, 1f, 0.0, mats).also { Core.LUT(it, lut(LIGHTEN_CURVE, mats), it) }
@@ -171,6 +172,7 @@ internal class FilterEngine @Inject constructor() {
         const val LEVELS = 256
         const val AUTO_SATURATION = 1.06f
         const val MAGIC_SATURATION = 1.22f
+        const val BOARD_SATURATION = 1.1f
         const val AUTO_SHARPEN = 0.35
         const val CLEAR_SHARPEN = 0.9
         const val BW_MIN_THRESHOLD = 120.0

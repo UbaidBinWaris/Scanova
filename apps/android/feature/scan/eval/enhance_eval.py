@@ -18,6 +18,10 @@ close it gets to the clean page. The cases:
   with the hard hand and phone shadow; the picture must not be taken for a
   shadow and wiped out.
 - "dark desk": the certificate on a dark textured desk, which must stay dark.
+- "whiteboard" (seeds 1-2): marker writing in four colours, a diagram and a
+  yellow note on a greyish board with smears of wiped-off writing, daylight
+  from one side and the reflection of a lamp. Scored for the "Whiteboard" look
+  too: the smears must go, the writing must stay.
 
 Scores: SSIM and PSNR of the result against the clean page, "tint99" (the
 99th percentile of the colourfulness, CIELAB chroma, of pixels that are bare
@@ -244,12 +248,19 @@ def despeckle(out, glare):
     return out
 
 
-STYLES = {"natural": (0.05, 1.04), "vivid": (0.10, 1.12), "even": (0.0, 1.0)}
+# black level, tone gamma, faint ink deepened, how far below paper-white still becomes white
+STYLES = {
+    "natural": (0.05, 1.04, True, 0.0),
+    "vivid": (0.10, 1.12, True, 0.0),
+    "even": (0.0, 1.0, True, 0.0),
+    # What a whiteboard has faintly on it is wiped-off writing: whitened, not deepened, except under a reflection.
+    "board": (0.03, 1.20, False, 0.18),
+}
 
 
 def enhance(bgr, style="natural"):
     img = bgr.astype(np.float32) / 255
-    black, gamma = STYLES[style]
+    black, gamma, deepen_faint, white_drop = STYLES[style]
     sigma = noise_sigma(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
     den = denoise(img, sigma)
     bgs, solid = backgrounds(den)
@@ -269,10 +280,13 @@ def enhance(bgr, style="natural"):
     gain = 1.0 + (gain - 1.0) * (1 - cv2.GaussianBlur(cv2.dilate(solid, ellipse(sl / 60)), (0, 0), sl / 120))
     gain = np.maximum(up(gain.astype(np.float32), gray.shape), 1.0)
     # Brightness only (the same change in every channel), so the stretch never creates or amplifies colour.
+    if not deepen_faint:
+        gain = 1.0 + (gain - 1.0) * glare
     norm = norm + ((gray - level) * (gain - 1))[..., None]
     # 5. Tone: paper within ~3 spreads of white becomes white; whiter inside reflections.
     white = float(np.clip(level - 3.0 * spread, 0.70, 0.97))
-    out = np.clip((norm - black) / ((white - 0.16 * glare)[..., None] - black), 0, 1) ** gamma
+    drop = white_drop + (0.16 - white_drop) * glare
+    out = np.clip((norm - black) / ((white - drop)[..., None] - black), 0, 1) ** gamma
     out = despeckle(out.astype(np.float32), glare)
     return out, glare
 
@@ -315,7 +329,11 @@ def black_white(gray, sharp):
 
 LIGHTEN = np.array([round(255 * (i / 255) ** 0.72) for i in range(256)], np.uint8)
 INK_SAVER = np.array([255 if i >= 228 else round(255 - (255 - i) * 0.55) for i in range(256)], np.uint8)
-COLOUR_LOOKS = ("auto", "magic", "no_shadow", "lighten", "sharpen")
+COLOUR_LOOKS = ("auto", "magic", "no_shadow", "lighten", "sharpen", "whiteboard")
+
+
+def whiteboard(photo):
+    return finish_colour(*enhance(photo, "board"), saturation=1.1)
 
 
 def looks(photo, only_auto=False):
@@ -334,6 +352,7 @@ def looks(photo, only_auto=False):
         "ink_saver": bgr(cv2.LUT(grey_page(natural[0]), INK_SAVER)),
         "black_white": bgr(black_white(grey_page(natural[0]), sharp=False)),
         "bw_sharp": bgr(black_white(grey_page(vivid[0]), sharp=True)),
+        "whiteboard": whiteboard(photo),
     }
 
 
@@ -448,6 +467,53 @@ def clean_desk_page(w=1700, h=1200):
     return out, keep
 
 
+MARKERS = {"black": (45, 40, 40), "blue": (190, 70, 25), "red": (45, 40, 205), "green": (70, 140, 30)}
+
+
+def clean_board(w=1800, h=1200):
+    """Marker writing on a white board: a heading, a list, a diagram, a coloured note. Returns the board and where nothing is written."""
+    page = np.full((h, w, 3), 255, np.uint8)
+    hand = cv2.FONT_HERSHEY_SCRIPT_COMPLEX
+
+    def write(text, x, y, size, colour, thick=5):
+        cv2.putText(page, text, (x, y), hand, size, MARKERS[colour], thick, cv2.LINE_AA)
+
+    write("Plan for March", 120, 170, 3.0, "blue", 7)
+    cv2.line(page, (120, 205), (860, 215), MARKERS["blue"], 6, cv2.LINE_AA)
+    for i, (text, colour) in enumerate((("1. call the printer", "black"), ("2. new price list", "black"),
+                                        ("3. order paper !", "red"), ("4. test the app", "green"), ("5. send invoices", "black"))):
+        write(text, 140, 330 + i * 120, 1.9, colour)
+    for x, y, text, colour in ((1150, 220, "idea", "blue"), (1500, 220, "test", "green"), (1325, 520, "ship", "red")):
+        cv2.rectangle(page, (x - 110, y - 70), (x + 130, y + 60), MARKERS[colour], 5, cv2.LINE_AA)
+        write(text, x - 80, y + 20, 1.8, colour)
+    cv2.arrowedLine(page, (1285, 215), (1385, 215), MARKERS["black"], 5, cv2.LINE_AA, tipLength=0.3)
+    cv2.arrowedLine(page, (1500, 285), (1400, 445), MARKERS["black"], 5, cv2.LINE_AA, tipLength=0.2)
+    cv2.arrowedLine(page, (1220, 445), (1160, 285), MARKERS["black"], 5, cv2.LINE_AA, tipLength=0.2)
+    cv2.rectangle(page, (1180, 760), (1480, 1040), (120, 230, 250), -1)
+    write("due 14th", 1200, 910, 1.5, "black", 4)
+    empty = cv2.dilate((page.min(-1) < 250).astype(np.uint8), np.ones((9, 9), np.uint8)) == 0
+    return page, empty
+
+
+def photograph_board(clean, seed=1):
+    """A used board: greyish, with smears of wiped-off writing, daylight from one side, a lamp's reflection, blur and noise."""
+    rng = np.random.default_rng(seed)
+    h, w = clean.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    old = np.full((h, w), 0, np.uint8)
+    for i in range(14):
+        x, y = int(rng.uniform(0, 0.8 * w)), int(rng.uniform(0.1 * h, h))
+        cv2.putText(old, "old notes", (x, y), cv2.FONT_HERSHEY_SCRIPT_COMPLEX, 2.2, 255, 6, cv2.LINE_AA)
+    # Wiped sideways: the writing survives as a faint, streaky haze.
+    haze = cv2.GaussianBlur(cv2.blur(old, (61, 3)), (0, 0), 3).astype(np.float32) / 255
+    ghost = 1 - 0.30 * haze - 0.05 * cv2.GaussianBlur(old, (0, 0), 1.2).astype(np.float32) / 255
+    board = clean.astype(np.float32) / 255 * np.array([0.90, 0.93, 0.92], np.float32) * ghost[..., None]
+    light = 0.95 - 0.42 * (xx / w) - 0.05 * (yy / h)
+    spot = 0.75 * np.exp(-(((xx - 0.40 * w) / (0.07 * w)) ** 2 + ((yy - 0.14 * h) / (0.06 * h)) ** 2))
+    photo = board * light[..., None] * np.array([1.05, 1.0, 0.93], np.float32)
+    return camera(photo + spot[..., None] * (1 - photo), rng, noise=0.02)
+
+
 CAST = np.array([0.93, 0.98, 1.04], np.float32)
 
 
@@ -534,6 +600,9 @@ def cases():
     yield "full-bleed photo", pictured, photograph_soft(pictured), picture
     yield "photo under shadow", pictured, photograph_hard_shadow(pictured), picture
     yield "dark desk", desk, photograph_soft(desk), desk_area
+    board, _ = clean_board()
+    for seed in (1, 2):
+        yield f"whiteboard/{seed}", board, photograph_board(board, seed), None
 
 
 def psnr(a, b, where=None):

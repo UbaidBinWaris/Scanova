@@ -48,6 +48,8 @@
     <string name="feature_scan_camera_notice_turn_card">Front saved. Now the back.</string>
     <string name="feature_scan_camera_mode_document">Document</string>
     <string name="feature_scan_camera_mode_id_card">ID card</string>
+    <string name="feature_scan_camera_mode_book">Book</string>
+    <string name="feature_scan_camera_mode_whiteboard">Whiteboard</string>
     <string name="feature_scan_camera_id_front">Front side</string>
     <string name="feature_scan_camera_id_back">Back side</string>
     <!-- Progress of an ID card scan: %1$d is the current side, %2$d the number of sides (2). -->
@@ -60,6 +62,10 @@
     <string name="feature_scan_camera_hint_id_front">Fit the front of the card in the frame</string>
     <string name="feature_scan_camera_hint_id_back">Turn the card over and fit the back in the frame</string>
     <string name="feature_scan_camera_hint_id_ready">Card found. Tap the shutter.</string>
+    <string name="feature_scan_camera_hint_book">Fit the open book in the frame, fold on the line</string>
+    <string name="feature_scan_camera_hint_book_ready">Book found. Tap the shutter.</string>
+    <string name="feature_scan_camera_hint_board">Point the camera at the whiteboard</string>
+    <string name="feature_scan_camera_hint_board_ready">Whiteboard found. Tap the shutter.</string>
     <!-- Glare (a reflection) burns part of the page white; text there would be lost. -->
     <string name="feature_scan_camera_hint_glare">Glare on the page. Tilt the phone a little.</string>
     <!-- The same, while the flash or torch is on. -->
@@ -109,6 +115,7 @@
     <string name="feature_scan_filter_original">Original</string>
     <string name="feature_scan_filter_auto">Auto</string>
     <string name="feature_scan_filter_magic_color">Magic colour</string>
+    <string name="feature_scan_filter_whiteboard">Whiteboard</string>
     <string name="feature_scan_filter_no_shadow">No shadow</string>
     <string name="feature_scan_filter_lighten">Lighten</string>
     <string name="feature_scan_filter_sharpen">Clear</string>
@@ -206,6 +213,7 @@
     <string name="feature_scan_review_keep">Keep scanning</string>
     <!-- Title used when no heading could be read from the page. %1$s is the date and time of the scan. -->
     <string name="feature_scan_default_title">Scan %1$s</string>
+    <string name="feature_scan_default_title_whiteboard">Whiteboard %1$s</string>
 
     <!-- Import photos from the gallery into a scan -->
     <string name="feature_scan_import_title">Import photos</string>

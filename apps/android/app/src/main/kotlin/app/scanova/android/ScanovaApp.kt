@@ -6,7 +6,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import androidx.navigation.compose.composable
@@ -14,6 +18,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.scanova.android.entry.EntryRequest
 import app.scanova.android.update.UpdateHost
+import app.scanova.android.widget.ScanWidgetProvider
 import app.scanova.core.data.model.AppTool
 import app.scanova.core.designsystem.component.LoadingState
 import app.scanova.feature.auth.ChangePasswordRoute
@@ -31,9 +36,12 @@ import app.scanova.feature.scan.navigation.editorScreens
 import app.scanova.feature.scan.navigation.navigateToEditor
 import app.scanova.feature.scan.navigation.navigateToPhotoImport
 import app.scanova.feature.scan.navigation.navigateToScan
+import app.scanova.feature.scan.navigation.navigateToScanFromOutside
 import app.scanova.feature.scan.navigation.scanGraph
+import app.scanova.feature.scan.session.CameraMode
 import app.scanova.feature.settings.navigation.navigateToSettings
 import app.scanova.feature.settings.navigation.settingsScreens
+import app.scanova.feature.tools.navigation.navigateToChooseFiles
 import app.scanova.feature.tools.navigation.navigateToExtractText
 import app.scanova.feature.tools.navigation.navigateToImport
 import app.scanova.feature.tools.navigation.navigateToSave
@@ -120,14 +128,13 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
         if (!state.signedIn) navController.navigate(ServerDestination(code))
     }
 
-    // The share menu, a shortcut, the quick-settings tile or a reminder.
+    // The share menu, the widget, a shortcut, the quick-settings tile or a reminder.
     LaunchedEffect(state.pendingRequest) {
         val request = state.pendingRequest ?: return@LaunchedEffect
         rootViewModel.onEntryRequestStarted()
         when (request) {
-            EntryRequest.Scan -> navController.navigateToScan()
-            EntryRequest.ScanIdCard -> navController.navigateToScan(idCard = true)
-            EntryRequest.ChooseFiles -> navController.navigateToTool(AppTool.IMPORT_FILES)
+            is EntryRequest.Scan -> navController.navigateToScanFromOutside(request.mode)
+            EntryRequest.ChooseFiles -> navController.navigateToChooseFiles()
             is EntryRequest.ImportFiles -> navController.navigateToImport(request.uris)
             is EntryRequest.OpenDocument -> navController.navigateToDocument(request.documentId)
         }
@@ -135,14 +142,26 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
 
     val startTool: (AppTool) -> Unit = { tool ->
         when (tool) {
-            AppTool.ID_CARD -> navController.navigateToScan(idCard = true)
+            AppTool.ID_CARD, AppTool.SCAN_BOOK, AppTool.SCAN_WHITEBOARD -> navController.navigateToScan(tool.cameraMode())
             // Gallery photos are scanned like camera photos: trimmed, straightened, enhanced, reviewed.
             AppTool.IMPORT_IMAGES -> navController.navigateToPhotoImport()
             else -> navController.navigateToTool(tool)
         }
     }
 
-    MainShell(navController = navController, onScan = { navController.navigateToScan() }) {
+    val context = LocalContext.current
+    val addWidget = remember(context) {
+        { ScanWidgetProvider.offer(context) }.takeIf { ScanWidgetProvider.canBeOffered(context) }
+    }
+
+    // A document read beside its list, in a wide window, was given the whole of it.
+    var readingFullScreen by remember { mutableStateOf(false) }
+
+    MainShell(
+        navController = navController,
+        onScan = { navController.navigateToScan() },
+        navigationHidden = readingFullScreen,
+    ) {
         documentsScreens(
             navController = navController,
             onScan = { navController.navigateToScan() },
@@ -154,6 +173,7 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
             onSignIn = { navController.navigate(SignInDestination) },
             onCreateAccount = { navController.navigate(SignUpDestination) },
             onSaveDocuments = { documentIds -> navController.navigateToSave(documentIds) },
+            onFullScreenChange = { readingFullScreen = it },
         )
         scanGraph(
             navController = navController,
@@ -167,7 +187,7 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
         editorScreens(navController = navController, onDone = { navController.popBackStack() })
         toolsScreens(
             navController = navController,
-            onScan = { idCard -> navController.navigateToScan(idCard) },
+            onScan = { tool -> navController.navigateToScan(tool.cameraMode()) },
             onOpenDocument = { documentId -> navController.navigateToDocument(documentId) },
             onSignDocument = { documentId -> navController.navigateToEditor(documentId, markup = true) },
             onImportPhotos = { pictureUris -> navController.navigateToPhotoImport(pictureUris) },
@@ -180,6 +200,7 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
             onSignIn = { navController.navigate(SignInDestination) },
             onCreateAccount = { navController.navigate(SignUpDestination) },
             onChooseServer = { navController.navigate(ServerDestination()) },
+            onAddWidget = addWidget,
         )
         composable<ChangePasswordDestination> {
             ChangePasswordRoute(forced = false, onDone = { navController.popBackStack() })
@@ -222,6 +243,14 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
             )
         }
     }
+}
+
+/** What the camera scans for a tool; pages without one. */
+private fun AppTool?.cameraMode(): CameraMode = when (this) {
+    AppTool.ID_CARD -> CameraMode.ID_CARD
+    AppTool.SCAN_BOOK -> CameraMode.BOOK
+    AppTool.SCAN_WHITEBOARD -> CameraMode.WHITEBOARD
+    else -> CameraMode.DOCUMENT
 }
 
 /** Swaps the current screen for [route] (sign-in ⇄ sign-up), so Back returns to where both started. */

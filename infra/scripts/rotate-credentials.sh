@@ -6,7 +6,7 @@
 #
 #   --db        passwords of the four PostgreSQL roles (main and key database)
 #   --s3        the Garage access key (new key, old one deleted)
-#   --approle   the OpenBao AppRole secret-ids (api, worker, operator); every
+#   --approle   the OpenBao AppRole secret-ids (api, worker, operator, backup); every
 #               token issued through an old secret-id is revoked
 #   --all       all of the above
 #
@@ -161,6 +161,14 @@ new_secret_id() {
 	jq -r .data.secret_id <<<"$issued"
 }
 
+rotate_approle_file() { # ROLE FILE
+	ROLE_ID="$(jq -r .role_id "$2")" SECRET_ID="$(new_secret_id "$1")" \
+		jq -n '{role_id: env.ROLE_ID, secret_id: env.SECRET_ID}' >"$2.new"
+	chmod 600 "$2.new"
+	mv -f "$2.new" "$2"
+	ok "new secret-id for $1 (old ones destroyed)"
+}
+
 rotate_approle() {
 	step "OpenBao AppRole secret-ids"
 	wait_healthy openbao 60
@@ -173,11 +181,11 @@ rotate_approle() {
 	env_set BAO_WORKER_SECRET_ID "$(new_secret_id "$BAO_ROLE_WORKER")"
 	ok "new secret-id for $BAO_ROLE_WORKER (old ones destroyed)"
 
-	ROLE_ID="$(jq -r .role_id "$OPERATOR_FILE")" SECRET_ID="$(new_secret_id "$BAO_ROLE_OPERATOR")" \
-		jq -n '{role_id: env.ROLE_ID, secret_id: env.SECRET_ID}' >"$OPERATOR_FILE.new"
-	chmod 600 "$OPERATOR_FILE.new"
-	mv -f "$OPERATOR_FILE.new" "$OPERATOR_FILE"
-	ok "new secret-id for $BAO_ROLE_OPERATOR (old ones destroyed)"
+	rotate_approle_file "$BAO_ROLE_OPERATOR" "$OPERATOR_FILE"
+	# Not there on a stack that bootstrap.sh last configured before backups existed.
+	if [[ -s "$BACKUP_FILE" ]]; then
+		rotate_approle_file "$BAO_ROLE_BACKUP" "$BACKUP_FILE"
+	fi
 
 	# Tokens obtained with the old secret-ids would otherwise live until they
 	# expire. This ends every AppRole session; the root token is not one.

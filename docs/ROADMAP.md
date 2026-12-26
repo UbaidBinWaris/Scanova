@@ -18,7 +18,8 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Item | Why it matters | Status |
 |---|---|---|
 | Known-vulnerable packages replaced, weekly security check green again | The check has failed since late November and hid new findings | **done** |
-| Off-server backups | The database is dumped only at each deploy, onto the same disk: one broken disk loses everything | **needs a decision**: where to, and root on the server |
+| Backup of both databases and the keys, every night | The databases were dumped only at each deploy. The keys were in no backup, and without them the stored files cannot be read | **done**; the server's owner switches it on once with `backup-setup.sh` |
+| A copy of the backups and the stored files in another place | The nightly backup lies on the server's own disk: it helps after a mistake or a damaged database, not when the disk breaks | **needs a decision**: where to |
 | Download page says what the app does today | It asked for a server address and an account made by an administrator | **done** |
 | Password reset with a recovery code | A forgotten password locked a person out; there is no mail server, so a code is shown once at sign-up | **done** |
 | Export everything | Leaving must be as easy as joining: one ZIP with all PDFs, from the app and the web | **done** |
@@ -34,7 +35,7 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Viewer with pinch zoom and full screen | **done** |
 | Camera controls with labels | **done** |
 | Calmer page editor: fewer controls at once | planned |
-| Tablet and landscape layout: list and document side by side | **next** |
+| Tablet and landscape layout: list and document side by side | **done** |
 | Accessibility pass with a screen reader and the largest text size | planned |
 
 ## 3. Keeping order
@@ -64,12 +65,11 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Item | Status |
 |---|---|
 | Share pictures and PDFs from any app into Scanova | **done** |
-| Shortcuts on the app icon, quick-settings tile | **done** |
+| Shortcuts on the app icon, quick-settings tile, home-screen widget | **done** |
 | QR code and barcode reader | **done** |
-| Book mode: two pages in one photo | **next** |
-| Whiteboard mode | **next** |
+| Book mode: two pages in one photo | **done** |
+| Whiteboard mode | **done** |
 | Business card to contact | planned |
-| Home-screen widget | **next** |
 
 ## 6. Everyday help
 
@@ -91,6 +91,7 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Edit pages: turn, reorder, delete | planned |
 | Install as an app | planned |
 | Two-step sign-in for administrators | planned |
+| When the last backup ran, in the admin console | planned |
 
 ## 8. Sharing with others
 
@@ -101,7 +102,6 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 
 ## Order of the next rounds
 
-Finished last: **Yours to take along** (export everything, delete my account, sign-up on the web).
+Finished last: **Bigger screens and capture** (tablet layout, book mode, whiteboard, widget; nightly backup).
 
-1. **Bigger screens and capture (next):** tablet layout, book mode, whiteboard, widget.
-2. **Together:** links, then shared folders.
+1. **Together (next):** links, then shared folders. Starts with the design for access without an account.

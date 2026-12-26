@@ -25,6 +25,17 @@
     </shortcut>
     <shortcut
         android:enabled="true"
+        android:icon="@drawable/ic_shortcut_book"
+        android:shortcutId="book"
+        android:shortcutLongLabel="@string/shortcut_book"
+        android:shortcutShortLabel="@string/shortcut_book">
+        <intent
+            android:action="app.scanova.android.action.SCAN_BOOK"
+            android:targetClass="app.scanova.android.entry.EntryActivity"
+            android:targetPackage="app.scanova.android" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
         android:icon="@drawable/ic_shortcut_import"
         android:shortcutId="import_files"
         android:shortcutLongLabel="@string/shortcut_import_files"

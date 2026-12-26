@@ -11,6 +11,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -98,25 +100,31 @@ import app.scanova.core.designsystem.theme.MinTouchTarget
 import app.scanova.core.designsystem.theme.Motion
 import app.scanova.core.designsystem.theme.ScanovaTheme
 import app.scanova.core.designsystem.theme.Spacing
+import app.scanova.core.designsystem.theme.windowSize
 import app.scanova.feature.scan.R
+import app.scanova.feature.scan.book.BookSpread
+import app.scanova.feature.scan.idcard.IdCardLayout
 import app.scanova.feature.scan.session.CameraMode
 import app.scanova.feature.scan.ui.LightSystemBarIcons
 import kotlinx.coroutines.delay
 
 /**
  * The camera: scan pages one after another (they fly into the page stack and
- * are processed in the background), or both sides of an ID card.
+ * are processed in the background), both sides of an ID card, an open book or a
+ * whiteboard.
  *
- * @param idCard the scan was started as an ID card scan: the camera opens in that mode.
+ * @param mode what the scan was started as: the camera opens in that mode.
+ * @param adding opened from the review, to add to the scan or to take a page again.
  */
 @Composable
 internal fun CameraRoute(
-    idCard: Boolean,
+    mode: CameraMode,
+    adding: Boolean,
     onReview: () -> Unit,
     onClose: () -> Unit,
     viewModel: CameraViewModel = hiltViewModel(),
 ) {
-    LaunchedEffect(viewModel) { viewModel.start(idCard) }
+    LaunchedEffect(viewModel) { viewModel.start(mode, adding) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var hasPermission by remember { mutableStateOf(context.hasCameraPermission()) }
@@ -235,120 +243,173 @@ private fun CameraContent(
         }
     }
 
+    // Held sideways, the controls go to the sides and leave the picture the whole height.
+    val sideways = windowSize().let { it.width > it.height }
+    val settings = @Composable { modifier: Modifier ->
+        CameraSettingsBar(
+            state = state,
+            sideways = sideways,
+            onClose = onClose,
+            onFlash = viewModel::onFlashPressed,
+            onGrid = viewModel::onGridToggled,
+            onHd = viewModel::onHdToggled,
+            onAutoCapture = viewModel::onAutoCaptureToggled,
+            onAutoEnhance = viewModel::onAutoEnhanceToggled,
+            modifier = modifier,
+        )
+    }
+    val modes = @Composable { modifier: Modifier ->
+        ModeSwitcher(
+            mode = state.mode,
+            enabled = !state.isCapturing && !state.isRetake && !unavailable,
+            onSelect = viewModel::onModeSelected,
+            sideways = sideways,
+            modifier = modifier,
+        )
+    }
+    val picture = @Composable { modifier: Modifier ->
+        Box(modifier = modifier) {
+            // Upright, the preview sits right under the settings at the frame's own shape and
+            // the spare height collects below it, where the hint lives; sideways it is in the middle.
+            val previewDescription = stringResource(R.string.feature_scan_camera_preview_description)
+            Box(
+                modifier = Modifier
+                    .align(if (sideways) Alignment.Center else Alignment.TopCenter)
+                    .aspectRatio(state.frameAspect.coerceIn(MIN_FRAME_ASPECT, MAX_FRAME_ASPECT))
+                    .onGloballyPositioned { previewBounds = it.boundsInRoot() },
+            ) {
+                AndroidView(
+                    factory = { previewView },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .semantics { contentDescription = previewDescription },
+                )
+                if (state.grid) GridOverlay(frameAspect = state.frameAspect, modifier = Modifier.fillMaxSize())
+                when (state.mode) {
+                    CameraMode.ID_CARD -> ShapeGuide(
+                        frameAspect = state.frameAspect,
+                        found = state.outline != null,
+                        guideFor = IdCardLayout::guide,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    CameraMode.BOOK -> ShapeGuide(
+                        frameAspect = state.frameAspect,
+                        found = state.outline != null,
+                        guideFor = BookSpread::guide,
+                        modifier = Modifier.fillMaxSize(),
+                        foldLine = true,
+                    )
+                    CameraMode.DOCUMENT, CameraMode.WHITEBOARD ->
+                        DocumentOutline(outline = state.outline, frameAspect = state.frameAspect, modifier = Modifier.fillMaxSize())
+                }
+                CaptureFlash(capturing = state.isCapturing, modifier = Modifier.fillMaxSize())
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = Spacing.md),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    if (state.isRetake) PreviewPill(text = stringResource(R.string.feature_scan_camera_retaking))
+                    if (state.mode == CameraMode.ID_CARD && !unavailable) {
+                        IdCardStep(side = state.idSide, front = state.idFront)
+                    }
+                    NoticePill(notice = state.notice, noticeKey = state.noticeKey, onShown = viewModel::onNoticeShown)
+                }
+            }
+
+            if (unavailable) {
+                CameraUnavailable(
+                    hasPages = state.pageCount > 0,
+                    onRetry = viewModel::onRetryCamera,
+                    onClose = onClose,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(letterbox),
+                )
+            } else {
+                GuidanceHint(
+                    guidance = state.guidance(),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(Spacing.md),
+                )
+                state.problem?.let { problem ->
+                    MessageBanner(
+                        text = stringResource(
+                            when (problem) {
+                                CameraProblem.STORAGE_FAILED -> R.string.feature_scan_camera_problem_storage
+                                else -> R.string.feature_scan_camera_problem_capture
+                            },
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(Spacing.lg),
+                    )
+                }
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { screenOrigin = it.positionInRoot() },
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            CameraTopBar(
-                state = state,
-                onClose = onClose,
-                onFlash = viewModel::onFlashPressed,
-                onGrid = viewModel::onGridToggled,
-                onHd = viewModel::onHdToggled,
-                onAutoCapture = viewModel::onAutoCaptureToggled,
-                onAutoEnhance = viewModel::onAutoEnhanceToggled,
-                modifier = Modifier.windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                ),
-            )
-
-            Box(
+        if (sideways) {
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                // The preview sits right under the top bar at the frame's own shape;
-                // the spare height collects below it, where the hint lives.
-                val previewDescription = stringResource(R.string.feature_scan_camera_preview_description)
-                Box(
+                settings(Modifier)
+                picture(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+                modes(Modifier.padding(start = Spacing.xs))
+                CaptureControls(
+                    state = state,
+                    sideways = true,
+                    unavailable = unavailable,
+                    onShutter = viewModel::onShutterPressed,
+                    onUndo = viewModel::onUndo,
+                    onReview = onReview,
+                    onStackPositioned = { stackBounds = it },
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .aspectRatio(state.frameAspect.coerceIn(MIN_FRAME_ASPECT, MAX_FRAME_ASPECT))
-                        .onGloballyPositioned { previewBounds = it.boundsInRoot() },
-                ) {
-                    AndroidView(
-                        factory = { previewView },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .semantics { contentDescription = previewDescription },
-                    )
-                    if (state.grid) GridOverlay(frameAspect = state.frameAspect, modifier = Modifier.fillMaxSize())
-                    if (state.mode == CameraMode.ID_CARD) {
-                        IdCardGuide(frameAspect = state.frameAspect, cardFound = state.outline != null, modifier = Modifier.fillMaxSize())
-                    } else {
-                        DocumentOutline(outline = state.outline, frameAspect = state.frameAspect, modifier = Modifier.fillMaxSize())
-                    }
-                    CaptureFlash(capturing = state.isCapturing, modifier = Modifier.fillMaxSize())
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = Spacing.md),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    ) {
-                        if (state.isRetake) PreviewPill(text = stringResource(R.string.feature_scan_camera_retaking))
-                        if (state.mode == CameraMode.ID_CARD && !unavailable) {
-                            IdCardStep(side = state.idSide, front = state.idFront)
-                        }
-                        NoticePill(notice = state.notice, noticeKey = state.noticeKey, onShown = viewModel::onNoticeShown)
-                    }
-                }
-
-                if (unavailable) {
-                    CameraUnavailable(
-                        hasPages = state.pageCount > 0,
-                        onRetry = viewModel::onRetryCamera,
-                        onClose = onClose,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(letterbox),
-                    )
-                } else {
-                    GuidanceHint(
-                        guidance = state.guidance(),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(Spacing.md),
-                    )
-                    state.problem?.let { problem ->
-                        MessageBanner(
-                            text = stringResource(
-                                when (problem) {
-                                    CameraProblem.STORAGE_FAILED -> R.string.feature_scan_camera_problem_storage
-                                    else -> R.string.feature_scan_camera_problem_capture
-                                },
-                            ),
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(Spacing.lg),
-                        )
-                    }
-                }
+                        .fillMaxHeight()
+                        .padding(horizontal = Spacing.sm, vertical = Spacing.md),
+                )
             }
-
-            ModeSwitcher(
-                mode = state.mode,
-                enabled = !state.isCapturing && !state.isRetake && !unavailable,
-                onSelect = viewModel::onModeSelected,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(top = Spacing.sm),
-            )
-
-            CameraBottomBar(
-                state = state,
-                unavailable = unavailable,
-                onShutter = viewModel::onShutterPressed,
-                onUndo = viewModel::onUndo,
-                onReview = onReview,
-                onStackPositioned = { stackBounds = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .padding(horizontal = Spacing.lg, vertical = Spacing.lg),
-            )
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                settings(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)))
+                picture(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
+                modes(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = Spacing.sm),
+                )
+                CaptureControls(
+                    state = state,
+                    sideways = false,
+                    unavailable = unavailable,
+                    onShutter = viewModel::onShutterPressed,
+                    onUndo = viewModel::onUndo,
+                    onReview = onReview,
+                    onStackPositioned = { stackBounds = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                        .padding(horizontal = Spacing.lg, vertical = Spacing.lg),
+                )
+            }
         }
 
         FlyingPageOverlay(
@@ -360,10 +421,14 @@ private fun CameraContent(
     }
 }
 
-/** Page stack and undo on the left, the shutter in the middle, Done on the right. */
+/**
+ * Page stack and undo, the shutter in the middle, Done: from left to right under
+ * the preview, or from top to bottom beside it when the phone is held [sideways].
+ */
 @Composable
-private fun CameraBottomBar(
+private fun CaptureControls(
     state: CameraUiState,
+    sideways: Boolean,
     unavailable: Boolean,
     onShutter: () -> Unit,
     onUndo: () -> Unit,
@@ -373,39 +438,34 @@ private fun CameraBottomBar(
 ) {
     val waitingForBack = state.mode == CameraMode.ID_CARD && state.idSide == IdSide.BACK
     val canUndo = !state.isRetake && (waitingForBack || state.capturedThisVisit > 0)
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    val pages = @Composable {
+        AnimatedVisibility(
+            visible = state.pageCount > 0,
+            enter = fadeIn(Motion.enter()) + scaleIn(Motion.enter(), initialScale = 0.8f),
+            exit = fadeOut(Motion.exit()) + scaleOut(Motion.exit(), targetScale = 0.8f),
         ) {
-            // The plain (scope-free) overload: this sits in a Row inside a Row.
-            androidx.compose.animation.AnimatedVisibility(
-                visible = state.pageCount > 0,
-                enter = fadeIn(Motion.enter()) + scaleIn(Motion.enter(), initialScale = 0.8f),
-                exit = fadeOut(Motion.exit()) + scaleOut(Motion.exit(), targetScale = 0.8f),
-            ) {
-                PageStack(
-                    count = state.pageCount,
-                    thumbnail = state.lastThumbnail,
-                    onClick = onReview,
-                    modifier = Modifier.onGloballyPositioned { onStackPositioned(it.boundsInRoot()) },
-                )
-            }
-            androidx.compose.animation.AnimatedVisibility(
-                visible = canUndo,
-                enter = fadeIn(Motion.enter()),
-                exit = fadeOut(Motion.exit()),
-            ) {
-                UndoButton(
-                    name = stringResource(
-                        if (waitingForBack) R.string.feature_scan_camera_retake_front else R.string.feature_scan_camera_undo,
-                    ),
-                    enabled = !state.isCapturing,
-                    onClick = onUndo,
-                )
-            }
+            PageStack(
+                count = state.pageCount,
+                thumbnail = state.lastThumbnail,
+                onClick = onReview,
+                modifier = Modifier.onGloballyPositioned { onStackPositioned(it.boundsInRoot()) },
+            )
         }
+        AnimatedVisibility(
+            visible = canUndo,
+            enter = fadeIn(Motion.enter()),
+            exit = fadeOut(Motion.exit()),
+        ) {
+            UndoButton(
+                name = stringResource(
+                    if (waitingForBack) R.string.feature_scan_camera_retake_front else R.string.feature_scan_camera_undo,
+                ),
+                enabled = !state.isCapturing,
+                onClick = onUndo,
+            )
+        }
+    }
+    val shutter = @Composable {
         ShutterButton(
             steadyProgress = state.steadyProgress,
             showProgress = state.autoCapture && state.outline != null,
@@ -413,22 +473,43 @@ private fun CameraBottomBar(
             enabled = !unavailable,
             onClick = onShutter,
         )
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = state.pageCount > 0 && !state.isRetake && !waitingForBack,
-                enter = fadeIn(Motion.enter()) + scaleIn(Motion.enter(), initialScale = 0.9f),
-                exit = fadeOut(Motion.exit()) + scaleOut(Motion.exit(), targetScale = 0.9f),
+    }
+    val done = @Composable {
+        AnimatedVisibility(
+            visible = state.pageCount > 0 && !state.isRetake && !waitingForBack,
+            enter = fadeIn(Motion.enter()) + scaleIn(Motion.enter(), initialScale = 0.9f),
+            exit = fadeOut(Motion.exit()) + scaleOut(Motion.exit(), targetScale = 0.9f),
+        ) {
+            FilledTonalButton(
+                onClick = onReview,
+                enabled = !state.isCapturing,
+                modifier = Modifier.heightIn(min = MinTouchTarget),
             ) {
-                FilledTonalButton(
-                    onClick = onReview,
-                    enabled = !state.isCapturing,
-                    modifier = Modifier.heightIn(min = MinTouchTarget),
-                ) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                    Spacer(Modifier.width(Spacing.sm))
-                    Text(stringResource(R.string.feature_scan_camera_done))
-                }
+                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(Spacing.sm))
+                Text(stringResource(R.string.feature_scan_camera_done))
             }
+        }
+    }
+    if (sideways) {
+        Column(modifier = modifier.widthIn(min = SIDE_CONTROLS_WIDTH), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) { pages() }
+            shutter()
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.BottomCenter) { done() }
+        }
+    } else {
+        Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) { pages() }
+            shutter()
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { done() }
         }
     }
 }
@@ -612,6 +693,9 @@ private fun Context.openAppSettings() {
 }
 
 private val MESSAGE_ICON_SIZE = 64.dp
+
+/** The same with and without pages, so the picture does not change its size with the first one. */
+private val SIDE_CONTROLS_WIDTH = 116.dp
 private val MESSAGE_MAX_WIDTH = 360.dp
 private const val PROBLEM_VISIBLE_MILLIS = 4_000L
 private const val MIN_FRAME_ASPECT = 0.3f

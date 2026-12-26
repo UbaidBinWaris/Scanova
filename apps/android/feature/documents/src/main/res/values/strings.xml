@@ -59,6 +59,11 @@
     <string name="feature_documents_select_action">Select</string>
     <string name="feature_documents_selected">Selected</string>
     <string name="feature_documents_not_selected">Not selected</string>
+    <!-- Read by screen readers: this document is shown next to the list (tablets). -->
+    <string name="feature_documents_item_open">Open</string>
+    <!-- Next to the list on a tablet, while no document is open. -->
+    <string name="feature_documents_beside_empty_title">Choose a document</string>
+    <string name="feature_documents_beside_empty_body">It opens here, next to your list.</string>
     <string name="feature_documents_selection_close">Cancel selection</string>
     <string name="feature_documents_select_all">Select all</string>
     <string name="feature_documents_deselect_all">Deselect all</string>

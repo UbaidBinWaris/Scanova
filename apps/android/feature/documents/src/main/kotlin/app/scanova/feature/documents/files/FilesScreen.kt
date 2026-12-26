@@ -65,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,6 +90,7 @@ import app.scanova.core.designsystem.theme.MinTouchTarget
 import app.scanova.core.designsystem.theme.Motion
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.feature.documents.R
+import app.scanova.feature.documents.beside.BesideList
 import app.scanova.feature.documents.common.DocumentGridItem
 import app.scanova.feature.documents.common.DocumentListItem
 import app.scanova.feature.documents.common.EmptyLibrary
@@ -114,7 +116,8 @@ private enum class FilesBar { TITLE, SEARCH, SELECTION }
 internal fun FilesRoute(
     onScan: () -> Unit,
     onImport: () -> Unit,
-    onOpenDocument: (documentId: String, find: String) -> Unit,
+    beside: BesideList,
+    onEmptyLibraryChange: (Boolean) -> Unit,
     onShareDocuments: (List<String>) -> Unit,
     onSaveDocuments: (List<String>) -> Unit = {},
     viewModel: FilesViewModel = hiltViewModel(),
@@ -141,10 +144,15 @@ internal fun FilesRoute(
         }
         Unit
     }
-    // Back first closes the selection, then the search, then the folder, then leaves the tab.
+    val currentOnEmptyLibraryChange by rememberUpdatedState(onEmptyLibraryChange)
+    LaunchedEffect(state.isEmptyLibrary) { currentOnEmptyLibraryChange(state.isEmptyLibrary) }
+
+    // Back closes the selection, then the document next to the list, the search and the folder,
+    // and then leaves the tab: whichever is on and comes last here is asked first.
+    BackHandler(enabled = state.view != LibraryView.All) { openView(LibraryView.All) }
+    BackHandler(enabled = searching, onBack = closeSearch)
+    BackHandler(enabled = beside.openDocumentId != null, onBack = beside.onClose)
     BackHandler(enabled = state.selectionMode, onBack = viewModel::onClearSelection)
-    BackHandler(enabled = searching && !state.selectionMode, onBack = closeSearch)
-    BackHandler(enabled = !searching && !state.selectionMode && state.view != LibraryView.All) { openView(LibraryView.All) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val messageText = when (val message = state.message) {
@@ -302,7 +310,8 @@ internal fun FilesRoute(
                     gridState = gridState,
                     onScan = onScan,
                     onImport = onImport,
-                    onOpenDocument = { id -> onOpenDocument(id, state.query.trim()) },
+                    openDocumentId = beside.openDocumentId,
+                    onOpenDocument = { id -> beside.onOpen(id, state.query.trim()) },
                     onClearSearch = { viewModel.onQueryChange("") },
                     onShowAll = { openView(LibraryView.All) },
                     onClearFilter = { viewModel.onFilterChange(DocumentFilter()) },
@@ -373,6 +382,7 @@ private fun FilesContent(
     gridState: LazyGridState,
     onScan: () -> Unit,
     onImport: () -> Unit,
+    openDocumentId: String?,
     onOpenDocument: (String) -> Unit,
     onClearSearch: () -> Unit,
     onShowAll: () -> Unit,
@@ -410,6 +420,7 @@ private fun FilesContent(
             viewModel = viewModel,
             listState = listState,
             gridState = gridState,
+            openDocumentId = openDocumentId,
             onOpenDocument = onOpenDocument,
         )
     }
@@ -449,6 +460,7 @@ private fun DocumentCollection(
     viewModel: FilesViewModel,
     listState: LazyListState,
     gridState: LazyGridState,
+    openDocumentId: String?,
     onOpenDocument: (String) -> Unit,
 ) {
     val entrance = rememberEntranceWindow()
@@ -476,6 +488,7 @@ private fun DocumentCollection(
                     onLongClick = { viewModel.onToggleSelection(document.id) },
                     selection = selectionOf(document.id),
                     showFolder = state.view !is LibraryView.Folder,
+                    open = document.id == openDocumentId,
                     modifier = Modifier
                         .animateItem(fadeInSpec = Motion.enter(), placementSpec = Motion.enter(), fadeOutSpec = Motion.exit())
                         .staggeredEntrance(index, entrance),
@@ -499,6 +512,7 @@ private fun DocumentCollection(
                     onClick = { onClick(document.id) },
                     onLongClick = { viewModel.onToggleSelection(document.id) },
                     selection = selectionOf(document.id),
+                    open = document.id == openDocumentId,
                     modifier = Modifier
                         .animateItem(fadeInSpec = Motion.enter(), placementSpec = Motion.enter(), fadeOutSpec = Motion.exit())
                         .staggeredEntrance(index, entrance),

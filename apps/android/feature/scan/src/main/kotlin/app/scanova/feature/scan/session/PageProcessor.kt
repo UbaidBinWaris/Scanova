@@ -131,7 +131,8 @@ internal class PageProcessor @Inject constructor(
                     previous.recipe.flatten == target.flatten
                 // Which way up the page is gets decided once, on its first render — camera
                 // captures and gallery imports alike — and only while the user has not turned
-                // it. ID card pages are laid out by the app and always upright.
+                // it. ID card pages are laid out by the app and always upright; handwriting on a
+                // whiteboard says too little about which way up it is.
                 val detectTurn = previous == null && pageId !in orientationDecided &&
                     draft.mode == CameraMode.DOCUMENT && target.rotation == 0
                 // Server clean-up: the page's cleaned layer for this geometry, asked of the server first when none is kept.

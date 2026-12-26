@@ -4,10 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.util.LruCache
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.navigation.toRoute
 import app.scanova.core.common.coroutines.AppDispatchers
 import app.scanova.core.common.log.ScanovaLog
 import app.scanova.core.common.result.AppError
@@ -22,8 +20,10 @@ import app.scanova.core.data.reminders.Reminders
 import app.scanova.core.ml.text.PageReader
 import app.scanova.core.ml.text.PlacedWord
 import app.scanova.feature.documents.navigation.ViewerDestination
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
-import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
 import kotlinx.coroutines.Job
@@ -120,10 +120,10 @@ internal data class FindState(
 /** What decides the pages on screen; when it changes, they are loaded again. */
 private data class ContentKey(val pages: List<DocumentPage>, val sizeBytes: Long?, val pageCount: Int, val attempt: Int)
 
-/** State holder for one open document. */
-@HiltViewModel
-internal class ViewerViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+/** State holder for one open document, on a screen of its own or beside a list. */
+@HiltViewModel(assistedFactory = ViewerViewModel.Factory::class)
+internal class ViewerViewModel @AssistedInject constructor(
+    @Assisted destination: ViewerDestination,
     private val documentRepository: DocumentRepository,
     private val documentEditor: DocumentEditor,
     private val pageReader: PageReader,
@@ -132,7 +132,11 @@ internal class ViewerViewModel @Inject constructor(
     private val dispatchers: AppDispatchers,
 ) : ViewModel() {
 
-    private val destination = savedStateHandle.toRoute<ViewerDestination>()
+    @AssistedFactory
+    interface Factory {
+        fun create(destination: ViewerDestination): ViewerViewModel
+    }
+
     private val documentId: String = destination.documentId
 
     private var localPages: List<DocumentPage> = emptyList()
@@ -145,6 +149,7 @@ internal class ViewerViewModel @Inject constructor(
 
     /** The words the document was opened with, until they have been looked for. */
     private var openedWith: String = destination.find
+    private val openedAt: Int = destination.page
 
     /** Rendered pages and thumbnails, keyed by version, page and width. */
     private val pageCache = object : LruCache<String, Bitmap>(PAGE_CACHE_BYTES) {
@@ -227,8 +232,10 @@ internal class ViewerViewModel @Inject constructor(
         mutableState.update { it.copy(content = content) }
         if (content is ViewerContent.Pages) {
             // The pages have changed under a search that is open: look again.
-            val query = mutableState.value.find?.query ?: openedWith
-            if (query.isNotBlank()) search(query, from = 0)
+            val open = mutableState.value.find
+            val query = open?.query ?: openedWith
+            // Opened at a page (moved here from beside its list): the search goes on from there.
+            if (query.isNotBlank()) search(query, from = if (open == null) openedAt else 0)
         }
     }
 

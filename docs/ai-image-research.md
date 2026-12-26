@@ -393,6 +393,26 @@ shows in the preview (it fires only for the photo), so each document photo is
 checked after capture and the review offers Retake. Removing glare from two photos
 taken at different tilts is designed but not built.
 
+### On the phone: whiteboards (2026-12-26)
+
+A whiteboard is not paper: it is grey or greenish, shows a lamp's reflection and the
+smears of what was wiped off, and Auto, tuned for paper, keeps part of all that. The
+"Whiteboard" look is the same filter with settings of its own (`EnhanceStyle.BOARD`), no
+model. Measured on two synthetic boards (writing in four colours, a diagram, a yellow note,
+smears, daylight from one side, a reflection):
+
+| Look | SSIM | PSNR (dB) | Colour left on the bare board | Colour error of the pens |
+|---|---|---|---|---|
+| the photo | 0.743 | 8.7 | 13.0 | 41.5 |
+| Auto | 0.958 | 21.7 | 3.6 | 10.4 |
+| Lighten (best of the paper looks) | 0.962 | 23.2 | 2.5 | 16.1 |
+| **Whiteboard (shipped)** | **0.992** | **30.3** | **0.0** | 15.3 |
+
+The last two columns are CIELAB distances, lower is better. The price of the clean board is
+in the last one: the pen colours shift more than with Auto, though red stays red and green
+stays green. It is the first look of a page taken in the camera's Whiteboard mode; a paper
+page gets it only when someone chooses it. Not measured yet: photos of real boards.
+
 ## What is built, and what is next
 
 1. **Page detection (built):** lcnet100 in the app (`feature/scan/imaging/AiPageDetector`),

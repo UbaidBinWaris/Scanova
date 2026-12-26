@@ -36,6 +36,7 @@ SEAL_DIR="$BAO_STATE_DIR/seal"
 SEAL_KEY_FILE="$SEAL_DIR/unseal.key"
 RECOVERY_DIR="$BAO_STATE_DIR/recovery"
 OPERATOR_FILE="$BAO_STATE_DIR/operator-approle.json"
+BACKUP_FILE="$BAO_STATE_DIR/backup-approle.json"
 
 # Fixed by infra/compose.yaml.
 COMPOSE_PROJECT="scanova"
@@ -46,9 +47,11 @@ PG_IN_NETWORK_PORT="5432"
 BAO_POLICY_API="scanova-api"
 BAO_POLICY_WORKER="scanova-worker"
 BAO_POLICY_BREAK_GLASS="scanova-break-glass"
+BAO_POLICY_BACKUP="scanova-backup"
 BAO_ROLE_API="scanova-api"
 BAO_ROLE_WORKER="scanova-worker"
 BAO_ROLE_OPERATOR="scanova-operator"
+BAO_ROLE_BACKUP="scanova-backup"
 
 S3_KEY_NAME="scanova-app"
 
@@ -154,6 +157,18 @@ compose() {
 # True when SCANOVA_S3_MODE=external: S3 is a service outside this stack.
 s3_external() {
 	[[ -f "$ENV_FILE" ]] && [[ "$(sed -n 's/^SCANOVA_S3_MODE=//p' "$ENV_FILE" | tail -n 1)" == "external" ]]
+}
+
+# Where backup.sh keeps its sets and restore.sh looks for them. On the server
+# infra/.state is a link into /opt/scanova/shared, and the backups are beside it.
+default_backup_dir() {
+	local state
+	state="$(readlink -f "$STATE_DIR" 2>/dev/null || printf '%s' "$STATE_DIR")"
+	if [[ -d "$(dirname "$state")/backups" ]]; then
+		printf '%s' "$(dirname "$state")/backups"
+	else
+		printf '%s' "$state/backups"
+	fi
 }
 
 service_container() { compose ps -a -q "$1" 2>/dev/null | head -n 1; }

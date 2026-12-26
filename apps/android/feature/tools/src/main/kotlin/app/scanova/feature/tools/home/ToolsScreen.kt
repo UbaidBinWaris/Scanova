@@ -17,8 +17,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallMerge
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.TextSnippet
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CoPresent
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DocumentScanner
@@ -48,6 +50,7 @@ import app.scanova.core.designsystem.component.ScanovaTopBar
 import app.scanova.core.designsystem.component.SectionHeader
 import app.scanova.core.designsystem.theme.Accent
 import app.scanova.core.designsystem.theme.Motion
+import app.scanova.core.designsystem.theme.ContentMaxWidth
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.core.designsystem.theme.staggerDelay
 import app.scanova.feature.tools.R
@@ -71,22 +74,39 @@ private data class ToolGroup(@StringRes val title: Int, val tiles: List<ToolTile
  */
 @Composable
 internal fun ToolsRoute(
-    onScan: (idCard: Boolean) -> Unit,
+    onScan: () -> Unit,
     onTool: (AppTool) -> Unit,
     onShareAsImages: () -> Unit,
 ) {
     val groups = remember(onScan, onTool, onShareAsImages) {
         listOf(
             ToolGroup(
-                R.string.feature_tools_group_add,
+                R.string.feature_tools_group_scan,
                 listOf(
-                    ToolTile(R.string.feature_tools_scan_document, Icons.Rounded.DocumentScanner, Accent.EMERALD) { onScan(false) },
-                    ToolTile(R.string.feature_tools_id_card, Icons.Rounded.Badge, Accent.EMERALD) { onScan(true) },
+                    ToolTile(R.string.feature_tools_scan_document, Icons.Rounded.DocumentScanner, Accent.EMERALD, onScan),
+                    ToolTile(R.string.feature_tools_id_card, Icons.Rounded.Badge, Accent.EMERALD) { onTool(AppTool.ID_CARD) },
+                    ToolTile(R.string.feature_tools_scan_book, Icons.AutoMirrored.Rounded.MenuBook, Accent.EMERALD) {
+                        onTool(AppTool.SCAN_BOOK)
+                    },
+                    ToolTile(R.string.feature_tools_scan_whiteboard, Icons.Rounded.CoPresent, Accent.EMERALD) {
+                        onTool(AppTool.SCAN_WHITEBOARD)
+                    },
+                ),
+            ),
+            ToolGroup(
+                R.string.feature_tools_group_read,
+                listOf(
                     ToolTile(R.string.feature_tools_import_images, Icons.Rounded.PhotoLibrary, Accent.TEAL) {
                         onTool(AppTool.IMPORT_IMAGES)
                     },
                     ToolTile(R.string.feature_tools_import_files, Icons.Rounded.UploadFile, Accent.TEAL) {
                         onTool(AppTool.IMPORT_FILES)
+                    },
+                    ToolTile(R.string.feature_tools_extract_text, Icons.AutoMirrored.Rounded.TextSnippet, Accent.AMBER) {
+                        onTool(AppTool.EXTRACT_TEXT)
+                    },
+                    ToolTile(R.string.feature_tools_read_code, Icons.Rounded.QrCodeScanner, Accent.AMBER) {
+                        onTool(AppTool.READ_CODE)
                     },
                 ),
             ),
@@ -104,14 +124,8 @@ internal fun ToolsRoute(
                 ),
             ),
             ToolGroup(
-                R.string.feature_tools_group_use,
+                R.string.feature_tools_group_share,
                 listOf(
-                    ToolTile(R.string.feature_tools_extract_text, Icons.AutoMirrored.Rounded.TextSnippet, Accent.AMBER) {
-                        onTool(AppTool.EXTRACT_TEXT)
-                    },
-                    ToolTile(R.string.feature_tools_read_code, Icons.Rounded.QrCodeScanner, Accent.AMBER) {
-                        onTool(AppTool.READ_CODE)
-                    },
                     ToolTile(R.string.feature_tools_share_as_images, Icons.Rounded.Collections, Accent.SLATE, onShareAsImages),
                     ToolTile(R.string.feature_tools_print, Icons.Rounded.Print, Accent.SLATE) { onTool(AppTool.PRINT) },
                 ),
@@ -124,7 +138,7 @@ internal fun ToolsRoute(
         topBar = { ScanovaTopBar(title = stringResource(R.string.feature_tools_title)) },
     ) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            // Every group has four tools: one row, or two rows of two on very narrow screens and with large text.
+            // At most four tools a group: one row, or two rows of two on very narrow screens and with large text.
             val columns = if (maxWidth < 360.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) 2 else 4
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -143,7 +157,7 @@ internal fun ToolsRoute(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
-                            .widthIn(max = MaxContentWidth)
+                            .widthIn(max = ContentMaxWidth)
                             .fillMaxWidth()
                             .padding(horizontal = Spacing.xs),
                     )
@@ -154,7 +168,7 @@ internal fun ToolsRoute(
                         columns = columns,
                         index = index,
                         modifier = Modifier
-                            .widthIn(max = MaxContentWidth)
+                            .widthIn(max = ContentMaxWidth)
                             .fillMaxWidth(),
                     )
                 }
@@ -204,5 +218,3 @@ private fun ToolSection(
         }
     }
 }
-
-private val MaxContentWidth = 720.dp

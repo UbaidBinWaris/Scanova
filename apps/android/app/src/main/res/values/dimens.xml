@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home-screen widget. From Android 12 its corners follow the phone's (values-v31). -->
+    <dimen name="widget_corner">24dp</dimen>
+    <dimen name="widget_button_corner">16dp</dimen>
+    <dimen name="widget_gap">8dp</dimen>
+</resources>
