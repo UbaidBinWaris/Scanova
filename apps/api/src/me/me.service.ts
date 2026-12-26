@@ -72,6 +72,34 @@ export class MeService {
     return this.auth.issue(updated, session, refresh);
   }
 
+  /**
+   * Deletes the member's own account the way an administrator would (§5.2): the keys are
+   * destroyed at once, every device is signed out and the worker removes the rest.
+   * Administrators cannot do this to themselves, so a server never loses its last one.
+   */
+  public async deleteAccount(
+    auth: AuthContext,
+    currentPassword: string,
+    ip: string,
+  ): Promise<void> {
+    this.rateLimiter.hitPasswordChange(auth.userId);
+    const user = await this.users.getByPublicId(auth.userPublicId);
+    if (user.userType !== 'MEMBER') {
+      throw new AppError('FORBIDDEN', {
+        message: 'Administrators are deleted by another administrator.',
+      });
+    }
+    if (!(await this.passwords.verify(user.passwordHash, currentPassword))) {
+      throw new AppError('INVALID_CREDENTIALS', { message: 'The password is incorrect.' });
+    }
+    await this.users.shred(user);
+    await this.audit.record('ACCOUNT_DELETED', user.id, {
+      ip,
+      client: auth.client,
+      targetUserId: user.publicId,
+    });
+  }
+
   public listSessions(auth: AuthContext): Promise<SessionDto[]> {
     return this.sessions.list({ id: auth.userId, publicId: auth.userPublicId }, auth.sessionId);
   }

@@ -48,6 +48,7 @@ private fun ComingUpRow(item: ComingUp, today: LocalDate, onClick: () -> Unit) {
     val state = item.reminder.stateOn(today)
     ListRow(
         title = item.document.title,
+        titleMaxLines = 2,
         supporting = if (item.offered) {
             stringResource(
                 R.string.feature_documents_item_details,

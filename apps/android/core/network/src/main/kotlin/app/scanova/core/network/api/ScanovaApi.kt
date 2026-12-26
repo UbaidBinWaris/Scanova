@@ -58,6 +58,9 @@ internal interface ScanovaApi {
     @POST("me/recovery-code")
     suspend fun createRecoveryCode(@Body body: CreateRecoveryCodeRequest): Response<Envelope<RecoveryCodeDto>>
 
+    @POST("me/delete")
+    suspend fun deleteAccount(@Body body: DeleteAccountRequest): Response<Envelope<SuccessDto>>
+
     @GET("ai/runtime")
     suspend fun aiRuntime(@Query("group") group: String): Response<Envelope<AiRuntimeDto>>
 

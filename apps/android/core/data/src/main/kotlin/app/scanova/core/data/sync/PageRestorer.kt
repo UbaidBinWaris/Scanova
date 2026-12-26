@@ -12,6 +12,7 @@ import java.util.UUID
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /** How much one sync run may spend on restoring pages. */
@@ -64,10 +65,28 @@ internal class PageRestorer(
     private val io: CoroutineContext = Dispatchers.IO,
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
-    suspend fun run(): RestoreResult {
+    suspend fun run(): RestoreResult = run(limits) {}
+
+    /**
+     * Restores everything there is, however long it takes; [onLeft] hears how much is still to do.
+     * Returns what stopped it, or null when nothing is missing on this phone any more.
+     */
+    suspend fun runToTheEnd(onLeft: (Int) -> Unit): AppError? {
+        repeat(ATTEMPTS_TO_THE_END) {
+            val result = run(RestoreLimits(maxMillis = Long.MAX_VALUE, maxBytes = Long.MAX_VALUE), onLeft)
+            if (result is RestoreResult.Stopped) return result.error
+            // A document that changed while it was being restored is left for another try.
+            if (store.pagesToRestore().isEmpty() && store.missingOriginals().isEmpty()) return null
+        }
+        return AppError.LocalStorage
+    }
+
+    private suspend fun run(limits: RestoreLimits, onLeft: (Int) -> Unit): RestoreResult {
         val budget = Budget(limits, elapsedMillis)
         store.queueDocumentsWithoutPages()
-        for (document in store.pagesToRestore()) {
+        val documents = store.pagesToRestore()
+        documents.forEachIndexed { index, document ->
+            onLeft(documents.size - index)
             if (budget.spent()) return RestoreResult.MoreLeft
             when (val outcome = restore(document, budget)) {
                 Outcome.Restored, Outcome.Later -> Unit
@@ -75,7 +94,9 @@ internal class PageRestorer(
                 is Outcome.Stop -> return RestoreResult.Stopped(outcome.error)
             }
         }
-        for (page in store.missingOriginals()) {
+        val originals = store.missingOriginals()
+        originals.forEachIndexed { index, page ->
+            onLeft(originals.size - index)
             if (budget.spent()) return RestoreResult.MoreLeft
             fetchOriginal(page, budget)?.let { return RestoreResult.Stopped(it) }
         }
@@ -131,8 +152,8 @@ internal class PageRestorer(
             ScanovaLog.warn(TAG, "page_restore_crypto_failed", e)
             return Outcome.Later
         } finally {
-            // Whatever this attempt stored but did not hand over to the document.
-            withContext(io) { created.forEach(::deleteQuietly) }
+            // Whatever this attempt stored but did not hand over to the document; also when it was stopped.
+            withContext(NonCancellable + io) { created.forEach(::deleteQuietly) }
         }
     }
 
@@ -340,5 +361,6 @@ internal class PageRestorer(
 
     private companion object {
         const val TAG = "PageRestore"
+        const val ATTEMPTS_TO_THE_END = 2
     }
 }

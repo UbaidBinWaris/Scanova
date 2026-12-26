@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.scanova.android.entry.EntryRequest
 import app.scanova.core.common.log.ScanovaLog
+import app.scanova.core.data.auth.AccountDeletion
 import app.scanova.core.data.auth.AuthRepository
 import app.scanova.core.data.backup.BackupRepository
 import app.scanova.core.data.documents.DocumentRepository
@@ -75,6 +76,7 @@ class RootViewModel @Inject constructor(
     private val localDataCleaner: LocalDataCleaner,
     private val textIndexScheduler: TextIndexScheduler,
     private val reminders: Reminders,
+    private val accountDeletion: AccountDeletion,
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(RootUiState())
@@ -199,10 +201,14 @@ class RootViewModel @Inject constructor(
         }
     }
 
-    /** Removes temporary share copies and files orphaned by an interrupted scan. */
+    /**
+     * Finishes deleting an account, if that was cut off, and removes temporary share copies and
+     * files orphaned by an interrupted scan.
+     */
     private fun cleanUpLeftovers() {
         viewModelScope.launch {
             try {
+                accountDeletion.finishInterrupted()
                 documentRepository.cleanUpLeftovers()
             } catch (e: Exception) {
                 ScanovaLog.warn(TAG, "start_up_cleanup_failed", e)

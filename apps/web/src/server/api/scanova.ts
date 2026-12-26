@@ -23,6 +23,7 @@ import {
   type Tokens,
   type User,
   type WebRecoverRequest,
+  type WebRegisterRequest,
 } from '@scanova/contracts/auth';
 import { SuccessSchema, type Success } from '@scanova/contracts/common';
 import {
@@ -42,6 +43,7 @@ import {
   type RecoveryCode,
   type Session,
 } from '@scanova/contracts/me';
+import { ServerInfoSchema, type ServerInfo } from '@scanova/contracts/system';
 import type { ApiClient, ApiFailure, ApiResult, CallContext, FileUpload } from './client';
 
 const CLIENT = '/api/v1';
@@ -63,6 +65,14 @@ export interface AuditFilter extends PageOptions {
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type, @typescript-eslint/explicit-module-boundary-types
 export function scanovaApi(client: ApiClient) {
   return {
+    /** What this server offers, e.g. whether sign-up is open. Needs no session. */
+    serverInfo(context: CallContext): Promise<ApiResult<ServerInfo>> {
+      return client.request(context, {
+        path: `${CLIENT}/server-info`,
+        schema: ServerInfoSchema,
+      });
+    },
+
     auth: {
       /** `cli: "web"` tokens; only the web app can call this (service token). */
       webLogin(
@@ -72,6 +82,15 @@ export function scanovaApi(client: ApiClient) {
         return client.request(context, {
           method: 'POST',
           path: `${WEB}/auth/login`,
+          body,
+          schema: TokensSchema,
+        });
+      },
+      /** Open sign-up; FORBIDDEN while it is closed. Only the web app can call this route. */
+      webRegister(context: CallContext, body: WebRegisterRequest): Promise<ApiResult<Tokens>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${WEB}/auth/register`,
           body,
           schema: TokensSchema,
         });
@@ -148,6 +167,21 @@ export function scanovaApi(client: ApiClient) {
         return client.request(context, {
           method: 'DELETE',
           path: `${CLIENT}/me/sessions/${sessionId}`,
+          schema: SuccessSchema,
+        });
+      },
+      /** Every document as one ZIP, made while it is sent. How long that takes is not limited. */
+      export(context: CallContext, signal?: AbortSignal): Promise<Response | ApiFailure> {
+        return client.stream(context, `${CLIENT}/me/export`, {
+          ...(signal === undefined ? {} : { signal }),
+        });
+      },
+      /** Deletes the account and everything in it. There is no way back. */
+      deleteAccount(context: CallContext, currentPassword: string): Promise<ApiResult<Success>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${CLIENT}/me/delete`,
+          body: { currentPassword },
           schema: SuccessSchema,
         });
       },

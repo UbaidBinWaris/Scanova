@@ -84,6 +84,28 @@ export const RecoverSchema = z
   });
 export type RecoverValues = z.input<typeof RecoverSchema>;
 
+export const SignUpSchema = z
+  .object({
+    name: DisplayNameSchema,
+    email: EmailSchema,
+    password: NewPasswordSchema,
+    confirmPassword: z.string(),
+  })
+  .refine((value) => value.password === value.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'The passwords do not match.',
+  });
+export type SignUpValues = z.input<typeof SignUpSchema>;
+
+/** The password and a tick: two deliberate steps before something that cannot be undone. */
+export const DeleteAccountSchema = z.object({
+  currentPassword: PasswordInputSchema,
+  understood: z.boolean().refine((value) => value, {
+    message: 'Tick this box to confirm that you want to delete everything.',
+  }),
+});
+export type DeleteAccountValues = z.input<typeof DeleteAccountSchema>;
+
 export const CreateRecoveryCodeSchema = z.object({ currentPassword: PasswordInputSchema });
 export type CreateRecoveryCodeValues = z.input<typeof CreateRecoveryCodeSchema>;
 

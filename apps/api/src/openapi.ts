@@ -29,6 +29,7 @@ import {
   UserSchema,
   WebLoginRequestSchema,
   WebRecoverRequestSchema,
+  WebRegisterRequestSchema,
 } from '@scanova/contracts/auth';
 import { PageQuerySchema, SuccessSchema } from '@scanova/contracts/common';
 import {
@@ -47,6 +48,7 @@ import { ERROR_DEFINITIONS, type ErrorCode } from '@scanova/contracts/errors';
 import {
   ChangePasswordRequestSchema,
   CreateRecoveryCodeRequestSchema,
+  DeleteAccountRequestSchema,
   RecoveryCodeSchema,
   SessionListSchema,
   UpdateMeRequestSchema,
@@ -56,6 +58,13 @@ import { z } from 'zod';
 import { SERVER_VERSION } from './version.js';
 
 type Auth = 'none' | 'user' | 'service' | 'admin';
+
+/** Answers that are the bytes themselves. */
+const RAW_RESPONSES = {
+  'application/pdf': 'PDF bytes',
+  'image/jpeg': 'JPEG bytes',
+  'application/zip': 'ZIP bytes, sent while the archive is made (no Content-Length)',
+} as const;
 
 interface Operation {
   readonly method: 'get' | 'post' | 'patch' | 'put' | 'delete';
@@ -73,7 +82,7 @@ interface Operation {
   /** Media type of a raw, streamed request body (uploads). */
   readonly rawBody?: 'application/pdf' | 'image/jpeg';
   /** Media type of a raw, not enveloped success body (downloads). */
-  readonly rawResponse?: 'application/pdf' | 'image/jpeg';
+  readonly rawResponse?: keyof typeof RAW_RESPONSES;
 }
 
 const CLIENT = '/api/v1';
@@ -205,6 +214,26 @@ export const OPERATIONS: readonly Operation[] = [
     data: RecoveryCodeSchema,
     status: 201,
     errors: ['VALIDATION_FAILED', 'INVALID_CREDENTIALS', 'FORBIDDEN', 'RATE_LIMITED'],
+  },
+  {
+    method: 'post',
+    path: `${CLIENT}/me/delete`,
+    tag: 'me',
+    auth: 'user',
+    summary: 'Delete the own account and everything in it, for good. Members only',
+    body: DeleteAccountRequestSchema,
+    data: SuccessSchema,
+    errors: ['VALIDATION_FAILED', 'INVALID_CREDENTIALS', 'FORBIDDEN', 'RATE_LIMITED'],
+  },
+  {
+    method: 'get',
+    path: `${CLIENT}/me/export`,
+    tag: 'me',
+    auth: 'user',
+    summary:
+      'The whole library as one ZIP: PDFs in their folders and a list as CSV (not enveloped)',
+    rawResponse: 'application/zip',
+    errors: ['RATE_LIMITED'],
   },
   {
     method: 'get',
@@ -435,6 +464,17 @@ export const OPERATIONS: readonly Operation[] = [
   },
   {
     method: 'post',
+    path: '/internal/web/v1/auth/register',
+    tag: 'internal-web',
+    auth: 'service',
+    summary: 'Create an account in the browser (open sign-up, when enabled)',
+    body: WebRegisterRequestSchema,
+    data: TokensSchema,
+    status: 201,
+    errors: ['VALIDATION_FAILED', 'ID_CONFLICT', 'FORBIDDEN', 'RATE_LIMITED'],
+  },
+  {
+    method: 'post',
     path: '/internal/web/v1/auth/recover',
     tag: 'internal-web',
     auth: 'service',
@@ -655,7 +695,7 @@ export function buildOpenApiDocument(): Json {
     const success: Json =
       operation.rawResponse !== undefined
         ? {
-            description: operation.rawResponse === 'application/pdf' ? 'PDF bytes' : 'JPEG bytes',
+            description: RAW_RESPONSES[operation.rawResponse],
             content: {
               [operation.rawResponse]: { schema: { type: 'string', format: 'binary' } },
             },

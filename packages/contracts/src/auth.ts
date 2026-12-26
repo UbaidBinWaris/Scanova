@@ -82,6 +82,15 @@ export const WebLoginRequestSchema = z.object({
 });
 export type WebLoginRequest = z.infer<typeof WebLoginRequestSchema>;
 
+/** `POST /internal/web/v1/auth/register` — open sign-up from the web app. */
+export const WebRegisterRequestSchema = z.object({
+  email: EmailSchema,
+  name: z.string().trim().min(1).max(100),
+  password: NewPasswordSchema,
+  device: z.object({ name: z.string().trim().min(1).max(100) }).optional(),
+});
+export type WebRegisterRequest = z.infer<typeof WebRegisterRequestSchema>;
+
 /** A recovery code as it was typed. The server ignores case, spaces and dashes. */
 export const RecoveryCodeInputSchema = z.string().trim().min(1).max(64);
 

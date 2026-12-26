@@ -154,6 +154,7 @@ internal fun CreatedDocumentsPanel(
                             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                             ListRow(
                                 title = document.title,
+                                titleMaxLines = 2,
                                 supporting = pluralStringResource(R.plurals.feature_tools_page_count, document.pageCount, document.pageCount),
                                 leadingIcon = Icons.Rounded.Description,
                                 onClick = { onOpen(document.id) },

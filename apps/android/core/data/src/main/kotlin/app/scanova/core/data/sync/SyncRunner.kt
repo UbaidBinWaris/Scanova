@@ -1,6 +1,7 @@
 package app.scanova.core.data.sync
 
 import app.scanova.core.common.log.ScanovaLog
+import app.scanova.core.common.result.AppError
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -25,6 +26,17 @@ class SyncRunner internal constructor(
         afterRun()
         ScanovaLog.info(TAG, "sync_finished outcome=${report.outcome}")
         report
+    }
+
+    /**
+     * [SyncEngine.fetchEverything], and then [block] with what stopped it (null: everything is
+     * here), before any other sync can change that again.
+     */
+    suspend fun <T> fetchEverything(onLeft: (Int) -> Unit, block: suspend (stoppedBy: AppError?) -> T): T = mutex.withLock {
+        val stoppedBy = engine.fetchEverything(onLeft)
+        afterRun()
+        ScanovaLog.info(TAG, "fetch_finished complete=${stoppedBy == null}")
+        block(stoppedBy)
     }
 
     /**

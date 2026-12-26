@@ -21,13 +21,14 @@ internal data object SessionsDestination
 fun NavController.navigateToSettings() = navigate(SettingsDestination)
 
 /**
- * @param onChangePassword, onRecoveryCode, onSignIn, onCreateAccount, onChooseServer open screens
- * that belong to other features.
+ * @param onChangePassword, onRecoveryCode, onDeleteAccount, onSignIn, onCreateAccount, onChooseServer
+ * open screens that belong to other features.
  */
 fun NavGraphBuilder.settingsScreens(
     navController: NavController,
     onChangePassword: () -> Unit,
     onRecoveryCode: () -> Unit,
+    onDeleteAccount: () -> Unit,
     onSignIn: () -> Unit,
     onCreateAccount: () -> Unit,
     onChooseServer: () -> Unit,
@@ -45,6 +46,7 @@ fun NavGraphBuilder.settingsScreens(
             onBack = { navController.popBackStack() },
             onChangePassword = onChangePassword,
             onRecoveryCode = onRecoveryCode,
+            onDeleteAccount = onDeleteAccount,
             onShowSessions = { navController.navigate(SessionsDestination) },
             onChooseServer = onChooseServer,
         )

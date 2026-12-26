@@ -2,10 +2,12 @@ import { Body, Controller, HttpCode, Post, Req } from '@nestjs/common';
 import {
   WebLoginRequestSchema,
   WebRecoverRequestSchema,
+  WebRegisterRequestSchema,
   type Recovered,
   type Tokens,
   type WebLoginRequest,
   type WebRecoverRequest,
+  type WebRegisterRequest,
 } from '@scanova/contracts/auth';
 import type { FastifyRequest } from 'fastify';
 import { AuthService } from '../../auth/auth.service.js';
@@ -15,7 +17,7 @@ import { Internal, Public } from '../../common/decorators.js';
 import { body } from '../../common/zod.pipe.js';
 
 /**
- * Web sign-in for members and admins (§7.4). This is the only place that issues
+ * Web sign-in for members and admins, and sign-up for members (§7.4). This is the only place that issues
  * `cli: "web"` tokens, and it is only reachable with the web service token: the
  * edge never proxies `/internal/*`.
  */
@@ -40,6 +42,23 @@ export class WebAuthController {
       client: 'web',
       device: browser(request.device?.name),
       // The web app forwards the browser's address; behind it, this is the browser's IP.
+      ip: http.ip,
+    });
+  }
+
+  /** Open sign-up in the browser: the same rules and limits as on the phone. */
+  @Post('register')
+  @HttpCode(201)
+  public register(
+    @Body(body(WebRegisterRequestSchema)) request: WebRegisterRequest,
+    @Req() http: FastifyRequest,
+  ): Promise<Tokens> {
+    return this.auth.register({
+      email: request.email,
+      name: request.name,
+      password: request.password,
+      client: 'web',
+      device: browser(request.device?.name),
       ip: http.ip,
     });
   }

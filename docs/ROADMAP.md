@@ -21,9 +21,9 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Off-server backups | The database is dumped only at each deploy, onto the same disk: one broken disk loses everything | **needs a decision**: where to, and root on the server |
 | Download page says what the app does today | It asked for a server address and an account made by an administrator | **done** |
 | Password reset with a recovery code | A forgotten password locked a person out; there is no mail server, so a code is shown once at sign-up | **done** |
-| Export everything | Leaving must be as easy as joining: one ZIP with all PDFs | **next** |
-| Delete my account | From the app and the web, without asking an administrator | **next** |
-| Sign-up on the web | So that an account does not need the phone first | **next** |
+| Export everything | Leaving must be as easy as joining: one ZIP with all PDFs, from the app and the web | **done** |
+| Delete my account | From the app and the web, without asking an administrator. The phone can keep the documents | **done** |
+| Sign-up on the web | So that an account does not need the phone first | **done** |
 
 ## 2. A calmer look
 
@@ -34,7 +34,7 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Viewer with pinch zoom and full screen | **done** |
 | Camera controls with labels | **done** |
 | Calmer page editor: fewer controls at once | planned |
-| Tablet and landscape layout: list and document side by side | planned |
+| Tablet and landscape layout: list and document side by side | **next** |
 | Accessibility pass with a screen reader and the largest text size | planned |
 
 ## 3. Keeping order
@@ -66,10 +66,10 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Share pictures and PDFs from any app into Scanova | **done** |
 | Shortcuts on the app icon, quick-settings tile | **done** |
 | QR code and barcode reader | **done** |
-| Book mode: two pages in one photo | planned |
-| Whiteboard mode | planned |
+| Book mode: two pages in one photo | **next** |
+| Whiteboard mode | **next** |
 | Business card to contact | planned |
-| Home-screen widget | planned |
+| Home-screen widget | **next** |
 
 ## 6. Everyday help
 
@@ -101,8 +101,7 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 
 ## Order of the next rounds
 
-Finished last: **Everyday help** (reminders, filters, several documents at once, notes).
+Finished last: **Yours to take along** (export everything, delete my account, sign-up on the web).
 
-1. **Yours to take along (next):** export everything, delete my account, sign-up on the web.
-2. **Bigger screens and capture:** tablet layout, book mode, whiteboard, widget.
-3. **Together:** links, then shared folders.
+1. **Bigger screens and capture (next):** tablet layout, book mode, whiteboard, widget.
+2. **Together:** links, then shared folders.

@@ -151,6 +151,8 @@ data class ServerFeaturesDto(
     val signup: Boolean = false,
     /** Recovery codes: `POST me/recovery-code` and `POST auth/recover`. */
     val recovery: Boolean = false,
+    /** People can delete their own account: `POST me/delete`. */
+    val accountDeletion: Boolean = false,
 )
 
 @Serializable
@@ -203,6 +205,12 @@ data class RecoveredDto(val tokens: TokensDto, val recoveryCode: String) {
 @Serializable
 data class CreateRecoveryCodeRequest(val currentPassword: String) {
     override fun toString(): String = "CreateRecoveryCodeRequest(redacted)"
+}
+
+/** `POST me/delete`: the account and everything in it, for good. */
+@Serializable
+data class DeleteAccountRequest(val currentPassword: String) {
+    override fun toString(): String = "DeleteAccountRequest(redacted)"
 }
 
 /** `POST me/recovery-code`: a new code, sent only here. */

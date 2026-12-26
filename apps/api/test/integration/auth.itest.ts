@@ -1,6 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import type { Recovered, Tokens, User } from '@scanova/contracts/auth';
 import type { RecoveryCode, Session } from '@scanova/contracts/me';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { JobQueue } from '@scanova/jobs/queue';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { JOBS } from '../../src/platform/tokens.js';
 import {
   DEVICE,
   SERVICE_HEADER,
@@ -9,7 +12,9 @@ import {
   createAccount,
   createAdmin,
   createMember,
+  keysDb,
   mainDb,
+  pdf,
   startApp,
   uniqueEmail,
   type TestApp,
@@ -694,5 +699,148 @@ describe('recovery codes', () => {
     }
     const blocked = await recover(email, 'wrong', NEW_PASSWORD, limited);
     expect([blocked.status, blocked.body?.error?.code]).toEqual([429, 'RATE_LIMITED']);
+  });
+});
+
+describe('sign-up in the browser', () => {
+  const REGISTER = '/internal/web/v1/auth/register';
+
+  function register(app: TestApp, email: string): ReturnType<TestApp['client']['post']> {
+    return app.client.withHeaders(SERVICE_HEADER).post(REGISTER, {
+      email,
+      name: 'New Member',
+      password: 'A-long-enough-password',
+      device: { name: 'Firefox on Linux' },
+    });
+  }
+
+  it('creates a member with the sign-up quota and a web session', async () => {
+    const email = uniqueEmail('web-signup');
+    const response = await register(api, email);
+    expect(response.status).toBe(201);
+    const tokens = response.body?.data as Tokens;
+    expect(tokens.user).toMatchObject({
+      email,
+      name: 'New Member',
+      userType: 'MEMBER',
+      mustChangePassword: false,
+      storageQuotaBytes: api.config.signup.quotaBytes,
+    });
+    expect(claims(tokens.accessToken)['cli']).toBe('web');
+    const sessions = await api.client.as(tokens).get<Session[]>('/api/v1/me/sessions');
+    expect(sessions.body!.data).toMatchObject([
+      { deviceName: 'Firefox on Linux', platform: 'web', current: true },
+    ]);
+    // The same account works on the phone, and the address is taken now.
+    expect((await login(api, email, 'A-long-enough-password')).status).toBe(200);
+    expect((await register(api, email)).body?.error?.code).toBe('ID_CONFLICT');
+  });
+
+  it('is refused when sign-up is closed, and counts together with the phone', async () => {
+    const closed = await startApp({ signup: { ...api.config.signup, enabled: false } });
+    expect((await register(closed, uniqueEmail('web-closed'))).body?.error?.code).toBe('FORBIDDEN');
+
+    const limited = await startApp({ signup: { ...api.config.signup, maxPerIpPerHour: 1 } });
+    const phone = await limited.client.post('/api/v1/auth/register', {
+      email: uniqueEmail('phone-first'),
+      name: 'New Member',
+      password: 'A-long-enough-password',
+      client: 'mobile',
+      device: DEVICE,
+    });
+    expect(phone.status).toBe(201);
+    expect((await register(limited, uniqueEmail('web-second'))).body?.error?.code).toBe(
+      'RATE_LIMITED',
+    );
+  });
+});
+
+describe('deleting the own account', () => {
+  const DELETE = '/api/v1/me/delete';
+
+  it('needs the password, and then nothing can be opened or signed in to any more', async () => {
+    const member = await createMember(api);
+    const documentId = randomUUID();
+    await member.client.post('/api/v1/documents', {
+      id: documentId,
+      title: 'Private',
+      pageCount: 1,
+      capturedAt: new Date().toISOString(),
+    });
+    expect((await member.client.uploadPdf(documentId, pdf())).status).toBe(200);
+    const web = await api.client
+      .withHeaders(SERVICE_HEADER)
+      .post<Tokens>('/internal/web/v1/auth/login', {
+        email: member.email,
+        password: member.password,
+      });
+
+    const wrong = await member.client.post(DELETE, { currentPassword: 'not-the-password' });
+    expect([wrong.status, wrong.body?.error?.code]).toEqual([401, 'INVALID_CREDENTIALS']);
+    expect((await member.client.get('/api/v1/me')).status).toBe(200);
+
+    const deleted = await member.client.post(DELETE, { currentPassword: member.password });
+    expect(deleted.status).toBe(200);
+    expect(deleted.body?.data).toEqual({ success: true });
+
+    // Keys: overwritten or gone, so what is still stored cannot be read by anyone.
+    const userKeys = await keysDb().userKey.findMany({ where: { userId: member.id } });
+    expect(userKeys.length).toBeGreaterThan(0);
+    expect(userKeys.every((key) => key.wrappedKey === null)).toBe(true);
+    expect(await keysDb().dataKey.count({ where: { userId: member.id } })).toBe(0);
+    // Every device is out, and the address and password open nothing.
+    for (const client of [member.client, api.client.as(web.body!.data)]) {
+      expect((await client.get('/api/v1/me')).body?.error?.code).toBe('SESSION_REVOKED');
+    }
+    expect((await login(api, member.email, member.password)).status).toBe(401);
+
+    // The worker is asked to remove the rest; the log keeps who it was, by id.
+    const jobs = await mainDb().$queryRaw<
+      { data: unknown }[]
+    >`SELECT data FROM pgboss.job WHERE name = 'user.purge' AND data->>'userId' = ${member.id}`;
+    expect(jobs).toEqual([{ data: { userId: member.id } }]);
+    const admin = await createAdmin(api);
+    const log = await admin.client.get<{ payload: Record<string, unknown> }[]>(
+      '/internal/admin/v1/audit-events?action=ACCOUNT_DELETED&limit=1',
+    );
+    expect(log.body!.data[0]!.payload).toMatchObject({
+      targetUserId: member.id,
+      client: 'mobile',
+    });
+
+    // The address is free for a new start.
+    const again = await createMember(api, member.email);
+    expect((await again.client.get<unknown[]>('/api/v1/documents')).body!.data).toEqual([]);
+  });
+
+  it('is not for administrators, and guessing the password is limited', async () => {
+    const admin = await createAdmin(api);
+    const refused = await admin.client.post(DELETE, { currentPassword: admin.password });
+    expect(refused.body?.error?.code).toBe('FORBIDDEN');
+
+    const member = await createMember(api);
+    // Setting the first password was one of the five attempts a minute.
+    const answers: (string | undefined)[] = [];
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const answer = await member.client.post(DELETE, { currentPassword: 'wrong' });
+      answers.push(answer.body?.error?.code);
+    }
+    expect(answers).toEqual([...Array<string>(4).fill('INVALID_CREDENTIALS'), 'RATE_LIMITED']);
+    expect((await member.client.get('/api/v1/me')).status).toBe(200);
+  });
+
+  it('succeeds even when the queue does not take the clean-up', async () => {
+    const member = await createMember(api);
+    const jobs = api.app.get<JobQueue>(JOBS);
+    const enqueue = vi.spyOn(jobs, 'enqueue').mockRejectedValue(new Error('queue is down'));
+    try {
+      const deleted = await member.client.post(DELETE, { currentPassword: member.password });
+      expect(deleted.status).toBe(200);
+    } finally {
+      enqueue.mockRestore();
+    }
+    expect(api.logs.some((line) => line.includes('user.purge_not_queued'))).toBe(true);
+    const row = await mainDb().user.findUniqueOrThrow({ where: { publicId: member.id } });
+    expect(row.deletedAt).not.toBeNull();
   });
 });

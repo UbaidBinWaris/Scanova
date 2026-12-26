@@ -18,11 +18,11 @@ import type { EncryptedObjectStore } from '@scanova/storage/encrypted';
 import { objectKeyFor } from '@scanova/storage/object-keys';
 import { AppError } from '../common/app-error.js';
 import type { AuthContext } from '../common/auth-context.js';
+import { UserSlots } from '../common/user-slots.js';
 import { AppLogger } from '@scanova/config/logger';
 import { API_CONFIG, DATABASE, ENCRYPTED_STORE, JOBS, KEYRING } from '../platform/tokens.js';
 import { DocumentsService } from './documents.service.js';
 import { PagesService, lockDocument } from './pages.service.js';
-import { UploadSlots } from './upload-slots.js';
 import {
   JPEG_SIGNATURE,
   PDF_SIGNATURE,
@@ -33,7 +33,7 @@ import {
 const PDF_CONTENT_TYPE = /^application\/pdf\s*(;.*)?$/iu;
 const JPEG_CONTENT_TYPE = /^image\/jpeg\s*(;.*)?$/iu;
 
-/** Concurrent uploads allowed per user and in total (see UploadSlots). PDFs and originals share them. */
+/** Concurrent uploads allowed per user and in total (see UserSlots). PDFs and originals share them. */
 const MAX_UPLOADS_PER_USER = 2;
 const MAX_UPLOADS_TOTAL = 8;
 /** An upload whose body sends nothing for this long is aborted, freeing its slot. */
@@ -56,7 +56,7 @@ interface StoredObject {
  */
 @Injectable()
 export class UploadService {
-  private readonly slots = new UploadSlots(MAX_UPLOADS_PER_USER, MAX_UPLOADS_TOTAL);
+  private readonly slots = new UserSlots(MAX_UPLOADS_PER_USER, MAX_UPLOADS_TOTAL);
 
   public constructor(
     @Inject(DATABASE) private readonly database: DatabaseClient,

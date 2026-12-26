@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { AiRuntimeController } from './ai-runtime/ai-runtime.controller.js';
 import { AuthController } from './auth/auth.controller.js';
 import { DocumentsController } from './documents/documents.controller.js';
+import { ExportController } from './export/export.controller.js';
 import { HealthController } from './health/health.controller.js';
 import { AdminController } from './internal/admin/admin.controller.js';
 import { WebAuthController } from './internal/web/web-auth.controller.js';
@@ -22,6 +23,7 @@ const CONTROLLERS = [
   AiRuntimeController,
   AuthController,
   MeController,
+  ExportController,
   DocumentsController,
   HealthController,
   ServerInfoController,
@@ -57,7 +59,7 @@ describe('OpenAPI document', () => {
     expect(OPERATIONS.map((operation) => `${operation.method} ${operation.path}`).sort()).toEqual(
       registeredRoutes(),
     );
-    expect(OPERATIONS).toHaveLength(43);
+    expect(OPERATIONS).toHaveLength(46);
   });
 
   it('keeps every client path within what the edge proxy forwards', () => {

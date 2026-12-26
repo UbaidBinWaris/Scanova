@@ -1,10 +1,10 @@
-import { PATHS, RECOVER_PATH, type Surface } from './surface';
+import { PATHS, RECOVER_PATH, SIGN_UP_PATH, type Surface } from './surface';
 
 /** What the proxy does with a request before the app sees it. */
 export type RouteDecision =
   | { readonly kind: 'not-found' }
   | { readonly kind: 'redirect'; readonly location: string }
-  /** Sign-in and "Forgot your password?": open to everyone. */
+  /** Sign-in, sign-up and "Forgot your password?": open to everyone. */
   | { readonly kind: 'public-page' }
   /** Pages behind a session: without one, the browser is sent to sign-in. */
   | { readonly kind: 'protected-page' }
@@ -39,7 +39,10 @@ export function classifyRequest(surface: Surface, pathname: string): RouteDecisi
   if (!within(pathname, paths.root) || within(pathname, other.root)) {
     return { kind: 'not-found' };
   }
-  if (within(pathname, paths.signIn) || (surface === 'site' && within(pathname, RECOVER_PATH))) {
+  if (
+    within(pathname, paths.signIn) ||
+    (surface === 'site' && (within(pathname, RECOVER_PATH) || within(pathname, SIGN_UP_PATH)))
+  ) {
     return { kind: 'public-page' };
   }
   if (pathname === paths.expired) {

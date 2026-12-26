@@ -1,11 +1,12 @@
 /**
- * Bounds how many uploads run at once, per user and in total.
+ * Bounds how many long transfers of one kind run at once, per user and in total.
  *
  * Each running upload holds a multipart part buffer (about 8 MiB) plus stream
- * state, so without a bound a handful of stalled uploads could exhaust the API's
- * memory cap. Slots are in-process: the API runs as a single process.
+ * state, and each running export keeps a database and a storage connection busy,
+ * so without a bound a handful of stalled transfers could exhaust the API. Slots
+ * are in-process: the API runs as a single process.
  */
-export class UploadSlots {
+export class UserSlots {
   private readonly perUserActive = new Map<number, number>();
   private totalActive = 0;
 

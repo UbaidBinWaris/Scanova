@@ -26,6 +26,8 @@ export const AUDIT_ACTIONS: Readonly<Record<string, { label: string; tone: Badge
   RECOVERY_FAILED: { label: 'Recovery code refused', tone: 'caution' },
   RECOVERY_CODE_CREATED: { label: 'Recovery code made', tone: 'neutral' },
   SESSION_REVOKED: { label: 'Session ended', tone: 'neutral' },
+  DATA_EXPORTED: { label: 'Downloaded everything', tone: 'neutral' },
+  ACCOUNT_DELETED: { label: 'Account deleted by its owner', tone: 'destructive' },
   USER_CREATED: { label: 'User created', tone: 'primary' },
   USER_UPDATED: { label: 'User changed', tone: 'primary' },
   USER_PASSWORD_RESET: { label: 'Password reset', tone: 'caution' },

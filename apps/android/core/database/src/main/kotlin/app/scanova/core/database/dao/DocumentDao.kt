@@ -114,6 +114,10 @@ abstract class DocumentDao {
     @Query("SELECT id FROM documents WHERE trashedAt < :before AND remoteCreated = 0")
     abstract suspend fun getExpiredLocalTrash(before: Long): List<String>
 
+    /** Every document there is, also in the trash and waiting to be deleted. */
+    @Query("SELECT id FROM documents")
+    abstract suspend fun getAllIds(): List<String>
+
     // ── Writes ──────────────────────────────────────────────────────────
 
     @Insert
@@ -136,6 +140,22 @@ abstract class DocumentDao {
     open suspend fun insertWithPages(document: DocumentEntity, pages: List<PageEntity>) {
         insert(document)
         insertPages(pages)
+    }
+
+    /**
+     * Puts what [copy] makes of a document and its pages in their place, in one transaction.
+     * The copy has ids of its own. Returns false when the document does not exist (any more).
+     */
+    @Transaction
+    open suspend fun replaceWithCopy(
+        id: String,
+        copy: (DocumentEntity, List<PageEntity>) -> Pair<DocumentEntity, List<PageEntity>>,
+    ): Boolean {
+        val current = getById(id) ?: return false
+        val (document, pages) = copy(current, getPages(id))
+        insertWithPages(document, pages)
+        deleteById(id)
+        return true
     }
 
     /**

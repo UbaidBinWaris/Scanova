@@ -145,6 +145,23 @@ export class PurgeService {
     return true;
   }
 
+  /** Deleted accounts whose purge job was lost (queue unavailable at that moment) get a new one. */
+  public async requeueUserPurges(): Promise<number> {
+    const deleted = await this.database.user.findMany({
+      where: { deletedAt: { not: null } },
+      select: { publicId: true },
+      take: 1000,
+    });
+    let requeued = 0;
+    for (const user of deleted) {
+      // The queue holds one job per account, so one that is already waiting is not doubled.
+      if ((await this.jobs.enqueue(JOB_NAMES.userPurge, { userId: user.publicId })) !== null) {
+        requeued += 1;
+      }
+    }
+    return requeued;
+  }
+
   /** Housekeeping that rides along with the daily purge. */
   public async housekeeping(): Promise<{ sessions: number; requeued: number }> {
     const now = this.clock().getTime();

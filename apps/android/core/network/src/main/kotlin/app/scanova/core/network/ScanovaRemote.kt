@@ -9,6 +9,7 @@ import app.scanova.core.network.api.ApiJson
 import app.scanova.core.network.api.ChangePasswordRequest
 import app.scanova.core.network.api.CreateDocumentRequest
 import app.scanova.core.network.api.CreateRecoveryCodeRequest
+import app.scanova.core.network.api.DeleteAccountRequest
 import app.scanova.core.network.api.DeviceDto
 import app.scanova.core.network.api.DocumentDto
 import app.scanova.core.network.api.DocumentPageDto
@@ -32,6 +33,7 @@ import app.scanova.core.network.api.TokensDto
 import app.scanova.core.network.api.UpdateDocumentRequest
 import app.scanova.core.network.api.UpdateProfileRequest
 import app.scanova.core.network.api.UserDto
+import app.scanova.core.network.api.cancellableStream
 import java.io.InputStream
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.MediaType
@@ -101,6 +103,10 @@ class ScanovaRemote internal constructor(
     /** Makes a new recovery code; the one before stops working. */
     suspend fun createRecoveryCode(currentPassword: String): AppResult<RecoveryCodeDto> =
         withApi { api -> executor.data { api.createRecoveryCode(CreateRecoveryCodeRequest(currentPassword)) } }
+
+    /** Deletes the signed-in account on the server, with everything in it. */
+    suspend fun deleteAccount(currentPassword: String): AppResult<SuccessDto> =
+        withApi { api -> executor.data { api.deleteAccount(DeleteAccountRequest(currentPassword)) } }
 
     suspend fun sessions(): AppResult<List<SessionDto>> = withApi { api -> executor.data { api.sessions() } }
 
@@ -187,7 +193,7 @@ class ScanovaRemote internal constructor(
     ): AppResult<R> = withApi { api ->
         executor.raw(
             call = { api.downloadPageOriginal(id, pageId) },
-            onBody = { body -> consume(body.byteStream()) },
+            onBody = { body -> consume(body.cancellableStream()) },
         )
     }
 
@@ -199,7 +205,7 @@ class ScanovaRemote internal constructor(
     ): AppResult<R> = withApi { api ->
         executor.raw(
             call = { api.downloadFile(id, if (searchable) "searchable" else "original") },
-            onBody = { body -> consume(body.byteStream()) },
+            onBody = { body -> consume(body.cancellableStream()) },
         )
     }
 
@@ -223,7 +229,7 @@ class ScanovaRemote internal constructor(
         withApi { api ->
             executor.raw(
                 call = { api.downloadAndroidBuild(file) },
-                onBody = { body -> consume(body.byteStream(), body.contentLength()) },
+                onBody = { body -> consume(body.cancellableStream(), body.contentLength()) },
             )
         }
 

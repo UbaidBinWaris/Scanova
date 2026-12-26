@@ -30,10 +30,12 @@ export const ServerInfoSchema = z.object({
   features: z.object({
     serverOcr: z.boolean(),
     ai: z.boolean(),
-    /** Accounts can be created from the app (`POST /api/v1/auth/register`). */
+    /** Accounts can be created from the app and on the web (`POST /api/v1/auth/register`). */
     signup: z.boolean(),
     /** A forgotten password can be replaced with a recovery code (`POST /api/v1/auth/recover`). */
     recovery: z.boolean(),
+    /** Members can delete their own account (`POST /api/v1/me/delete`). */
+    accountDeletion: z.boolean(),
   }),
 });
 export type ServerInfo = z.infer<typeof ServerInfoSchema>;

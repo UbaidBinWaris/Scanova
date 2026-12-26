@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Info
@@ -54,6 +55,7 @@ import app.scanova.core.designsystem.component.ScanovaTopBar
 import app.scanova.core.designsystem.component.StatusBadge
 import app.scanova.core.designsystem.component.message
 import app.scanova.core.designsystem.theme.Spacing
+import app.scanova.feature.settings.archive.SaveEverythingGroup
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -63,7 +65,7 @@ private val RowSpinnerSize = 20.dp
 
 /**
  * Everything that is set once and rarely again: the account's details and
- * devices, the server, updates, and signing out. What people change often
+ * devices, the server, updates, and leaving. What people change often
  * (backup, appearance, scanning, app lock) lives on the Me tab.
  */
 @Composable
@@ -71,6 +73,7 @@ internal fun SettingsRoute(
     onBack: () -> Unit,
     onChangePassword: () -> Unit,
     onRecoveryCode: () -> Unit,
+    onDeleteAccount: () -> Unit,
     onShowSessions: () -> Unit,
     onChooseServer: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -111,6 +114,7 @@ internal fun SettingsRoute(
                         onShowSessions = onShowSessions,
                     )
                 }
+                SaveEverythingGroup()
                 state.server?.let { server ->
                     ServerGroup(
                         server = server,
@@ -135,6 +139,18 @@ internal fun SettingsRoute(
                                 null
                             },
                         )
+                        // Not on servers from before people could do this themselves.
+                        if (state.server?.accountDeletion == true) {
+                            RowDivider()
+                            ListRow(
+                                title = stringResource(R.string.feature_settings_delete_account),
+                                leadingIcon = Icons.Rounded.DeleteForever,
+                                destructive = true,
+                                enabled = !state.isWorking,
+                                onClick = onDeleteAccount,
+                                trailing = { Chevron() },
+                            )
+                        }
                     }
                 }
             }

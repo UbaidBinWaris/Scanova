@@ -1,6 +1,7 @@
 import 'server-only';
 import type { z } from 'zod';
 import type { ActionResult } from '@/lib/action-result';
+import { formatWait } from '@/lib/format';
 import type { Surface } from '@/lib/surface';
 import type { ApiFailure } from '../api/client';
 import { handleSessionFailure } from '../guard';
@@ -24,7 +25,7 @@ export function fromApiFailure(
     return {
       ok: false,
       code: failure.code,
-      message: `Too many attempts. Try again in ${failure.retryAfterSeconds} seconds.`,
+      message: `Too many attempts. Try again in ${formatWait(failure.retryAfterSeconds)}.`,
     };
   }
   return { ok: false, code: failure.code, message: failure.message };

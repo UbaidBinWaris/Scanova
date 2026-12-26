@@ -23,15 +23,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.scanova.core.designsystem.component.KeepScreenOn
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.feature.tools.R
 import java.text.NumberFormat
@@ -46,6 +45,7 @@ internal fun ReadAloudBar(
     onClose: () -> Unit,
 ) {
     val reading = state.status == ReadAloudStatus.READING || state.status == ReadAloudStatus.STARTING
+    // Reading stops when the screen turns off.
     KeepScreenOn(reading)
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.navigationBarsPadding()) {
@@ -96,16 +96,6 @@ internal fun ReadAloudBar(
                 }
             }
         }
-    }
-}
-
-/** Reading stops when the screen turns off, so it stays on while the voice speaks. */
-@Composable
-private fun KeepScreenOn(on: Boolean) {
-    val view = LocalView.current
-    DisposableEffect(view, on) {
-        view.keepScreenOn = on
-        onDispose { view.keepScreenOn = false }
     }
 }
 

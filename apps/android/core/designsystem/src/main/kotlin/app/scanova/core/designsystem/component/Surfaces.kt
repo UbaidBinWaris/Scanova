@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -107,6 +109,9 @@ fun IconTile(
  * One row in a list or a settings group: an optional icon tile, a title, an
  * optional supporting line, and an optional trailing slot (a value, a switch,
  * a chevron). At least 56 dp tall; the whole row is the touch target.
+ *
+ * The app's own words are never cut off, however large the text is set.
+ * [titleMaxLines] is for titles that people make up themselves.
  */
 @Composable
 fun ListRow(
@@ -118,6 +123,7 @@ fun ListRow(
     destructive: Boolean = false,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
+    titleMaxLines: Int = Int.MAX_VALUE,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val titleColor = when {
@@ -151,7 +157,7 @@ fun ListRow(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (enabled) titleColor else titleColor.copy(alpha = 0.5f),
-                maxLines = 2,
+                maxLines = titleMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
             if (supporting != null) {
@@ -159,11 +165,40 @@ fun ListRow(
                     text = supporting,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         trailing?.invoke()
     }
+}
+
+/**
+ * A setting that is on or off. The whole row is the control (one large target,
+ * announced as a switch); the switch only shows the state.
+ */
+@Composable
+fun ToggleRow(
+    title: String,
+    supporting: String,
+    icon: ImageVector,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
+    enabled: Boolean = true,
+) {
+    ListRow(
+        title = title,
+        supporting = supporting,
+        leadingIcon = icon,
+        leadingTint = iconTint,
+        enabled = enabled,
+        modifier = modifier.toggleable(
+            value = checked,
+            enabled = enabled,
+            role = Role.Switch,
+            onValueChange = onCheckedChange,
+        ),
+        trailing = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
+    )
 }

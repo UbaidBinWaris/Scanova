@@ -78,6 +78,7 @@ internal class AuthRepositoryImpl(
     private val deviceInfo: DeviceInfoProvider,
     private val cleaner: LocalDataCleaner,
     private val syncScheduler: SyncScheduler,
+    private val accountEnd: AccountEnd,
     private val dispatchers: AppDispatchers,
     sessionEvents: SessionEvents,
     @ApplicationScope scope: CoroutineScope,
@@ -93,7 +94,7 @@ internal class AuthRepositoryImpl(
     }
 
     override val authState: Flow<AuthState> =
-        combine(tokenStore.observeSignedIn(), values.observe(KEY_USER)) { signedIn, userJson ->
+        combine(tokenStore.observeSignedIn(), values.observe(SessionKeys.USER)) { signedIn, userJson ->
             val user = userJson?.let(::decodeUser)
             when {
                 !signedIn || user == null -> AuthState.SignedOut
@@ -127,10 +128,19 @@ internal class AuthRepositoryImpl(
         }
         // Another account's documents must never be visible to this one. Documents
         // made while signed out belong to nobody yet and are backed up to this account.
-        val previousUserId = values.get(KEY_LAST_USER_ID)
-        if (previousUserId != null && previousUserId != tokens.user.id) cleaner.wipeAccountData()
+        val previousUserId = values.get(SessionKeys.LAST_USER_ID)
+        if (previousUserId != null && previousUserId != tokens.user.id) removePreviousAccount()
         startSession(tokens)
         return AppResult.Success(tokens.user.toCached().toDomain())
+    }
+
+    private suspend fun removePreviousAccount() {
+        if (accountEnd.asked() == AfterDeletion.KEEP) {
+            // Its owner deleted that account and kept the documents; the answer never reached the phone.
+            accountEnd.carryOut(AfterDeletion.KEEP)
+        } else {
+            cleaner.wipeAccountData()
+        }
     }
 
     override suspend fun changePassword(currentPassword: String, newPassword: String): AppResult<User> =
@@ -159,9 +169,9 @@ internal class AuthRepositoryImpl(
         when (val result = remote.createRecoveryCode(currentPassword)) {
             is AppResult.Failure -> result
             is AppResult.Success -> {
-                values.get(KEY_USER)?.let(::decodeUser)?.let { user ->
+                values.get(SessionKeys.USER)?.let(::decodeUser)?.let { user ->
                     val updated = user.copy(recoveryCodeCreatedAt = result.value.createdAt)
-                    values.put(KEY_USER, JSON.encodeToString(CachedUser.serializer(), updated))
+                    values.put(SessionKeys.USER, JSON.encodeToString(CachedUser.serializer(), updated))
                 }
                 AppResult.Success(result.value.code)
             }
@@ -169,12 +179,16 @@ internal class AuthRepositoryImpl(
     }
 
     override suspend fun refreshUser(): AppResult<User> = withContext(dispatchers.io) {
+        val deletionAsked = accountEnd.asked()
         when (val result = remote.me()) {
             is AppResult.Success -> {
+                if (deletionAsked != null) accountEnd.forget()
                 cacheUser(result.value)
                 AppResult.Success(result.value.toCached().toDomain())
             }
             is AppResult.Failure -> {
+                // The answer to deleting the account was lost, and now the session is gone: it was done.
+                if (deletionAsked != null && tokenStore.current() == null) accountEnd.carryOut(deletionAsked)
                 notePasswordChangeRequired(result.error)
                 result
             }
@@ -223,23 +237,30 @@ internal class AuthRepositoryImpl(
         // Best effort: the session is ended locally even when the server cannot be told.
         // The server also ends the session for a token a racing refresh already exchanged.
         tokens?.let { remote.logout(it.refreshToken) }
+        if (accountEnd.asked() == AfterDeletion.KEEP) {
+            // The account may be gone already: what the user wanted to keep would exist nowhere any more.
+            accountEnd.carryOut(AfterDeletion.KEEP)
+            return@withContext
+        }
         cleaner.wipeAccountData()
         // Forgotten only after the wipe: if the wipe is interrupted, the next sign-in by
         // another account still sees a different last user and wipes again.
         values.edit { stored ->
-            stored.remove(KEY_USER)
-            stored.remove(KEY_LAST_USER_ID)
+            stored.remove(SessionKeys.USER)
+            stored.remove(SessionKeys.LAST_USER_ID)
             stored.remove(BackupRepository.KEY_LAST_BACKUP)
         }
+        accountEnd.forget()
     }
 
     private fun startSession(tokens: TokensDto) {
         // The account is cached before the tokens appear, so observers never
         // see "signed in" without knowing who is signed in.
         values.edit { stored ->
-            stored[KEY_USER] = JSON.encodeToString(CachedUser.serializer(), tokens.user.toCached())
-            stored[KEY_LAST_USER_ID] = tokens.user.id
+            stored[SessionKeys.USER] = JSON.encodeToString(CachedUser.serializer(), tokens.user.toCached())
+            stored[SessionKeys.LAST_USER_ID] = tokens.user.id
         }
+        accountEnd.forget()
         tokenStore.save(tokens.toStored())
         if (!tokens.user.mustChangePassword) {
             syncScheduler.startPeriodicSync()
@@ -248,15 +269,15 @@ internal class AuthRepositoryImpl(
     }
 
     private fun cacheUser(user: UserDto) {
-        values.put(KEY_USER, JSON.encodeToString(CachedUser.serializer(), user.toCached()))
+        values.put(SessionKeys.USER, JSON.encodeToString(CachedUser.serializer(), user.toCached()))
     }
 
     /** The server can demand a password change at any time (an administrator reset it). */
     private fun notePasswordChangeRequired(error: AppError) {
         if (error is AppError.Api && error.code == ApiErrorCode.PASSWORD_CHANGE_REQUIRED) {
-            val cached = values.get(KEY_USER)?.let(::decodeUser) ?: return
+            val cached = values.get(SessionKeys.USER)?.let(::decodeUser) ?: return
             if (!cached.mustChangePassword) {
-                values.put(KEY_USER, JSON.encodeToString(CachedUser.serializer(), cached.copy(mustChangePassword = true)))
+                values.put(SessionKeys.USER, JSON.encodeToString(CachedUser.serializer(), cached.copy(mustChangePassword = true)))
             }
         }
     }
@@ -307,8 +328,6 @@ internal class AuthRepositoryImpl(
     )
 
     private companion object {
-        const val KEY_USER = "session.user"
-        const val KEY_LAST_USER_ID = "session.last_user_id"
         const val USER_TYPE_MEMBER = "MEMBER"
         const val HTTP_FORBIDDEN = 403
         val JSON = Json { ignoreUnknownKeys = true }

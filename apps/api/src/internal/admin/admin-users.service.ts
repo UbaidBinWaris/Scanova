@@ -263,7 +263,6 @@ export class AdminUsersService {
       via: actor.via,
       ip: actor.ip,
     });
-    await this.jobs.enqueue(JOB_NAMES.userPurge, { userId: user.publicId });
   }
 
   /** An admin may not lock themselves out, and the last active admin may not be removed. */

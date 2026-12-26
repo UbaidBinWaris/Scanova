@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.scanova.core.common.result.AppError
 import app.scanova.core.data.serverai.ServerAiStatus
 import app.scanova.core.designsystem.component.MessageBanner
+import app.scanova.core.designsystem.component.ToggleRow
 import app.scanova.core.designsystem.component.message
 import app.scanova.core.designsystem.theme.Accent
 import app.scanova.core.designsystem.theme.IconSizes
@@ -43,7 +44,6 @@ import app.scanova.feature.settings.NoteRow
 import app.scanova.feature.settings.R
 import app.scanova.feature.settings.RowDivider
 import app.scanova.feature.settings.SettingsGroup
-import app.scanova.feature.settings.ToggleRow
 
 /**
  * "Server AI" on the Me tab, for the server's owner only: the "Page clean-up"

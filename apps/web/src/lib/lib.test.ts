@@ -1,7 +1,7 @@
 import type { Document } from '@scanova/contracts/documents';
 import { describe, expect, it } from 'vitest';
 import { contentDisposition, pageFileName, safeFileName } from './filename';
-import { formatBytes, usagePercent } from './format';
+import { formatBytes, formatWait, usagePercent } from './format';
 import { sortDocuments } from './sorting';
 import { describeBrowser } from './user-agent';
 import {
@@ -10,8 +10,10 @@ import {
   normaliseTags,
   quotaBytesFromForm,
   quotaGbForForm,
+  DeleteAccountSchema,
   RecoverSchema,
   SignInSchema,
+  SignUpSchema,
   UpdateUserSchema,
 } from './validation';
 
@@ -50,6 +52,19 @@ describe('formatting', () => {
     expect(usagePercent(5000, 1000)).toBe(100);
     expect(usagePercent(1, null)).toBeNull();
     expect(usagePercent(0, 0)).toBe(100);
+  });
+});
+
+describe('waiting times', () => {
+  it('are said in seconds or whole minutes, never too short', () => {
+    expect([0.2, 1, 42, 90, 91, 3540].map(formatWait)).toEqual([
+      '1 second',
+      '1 second',
+      '42 seconds',
+      '90 seconds',
+      '2 minutes',
+      '59 minutes',
+    ]);
   });
 });
 
@@ -178,6 +193,41 @@ describe('form validation', () => {
       'a b',
     ]);
     expect(normaliseTags(Array.from({ length: 40 }, (_, index) => `t${index}`))).toHaveLength(32);
+  });
+});
+
+describe('signing up and deleting an account', () => {
+  const account = {
+    name: ' Ayesha Khan ',
+    email: ' Ayesha@Example.com ',
+    password: 'a long new password',
+    confirmPassword: 'a long new password',
+  };
+
+  it('has the rules the API enforces, and a repeated password', () => {
+    expect(SignUpSchema.parse(account)).toMatchObject({
+      name: 'Ayesha Khan',
+      email: 'Ayesha@Example.com',
+    });
+    const issues = SignUpSchema.safeParse({
+      ...account,
+      name: '  ',
+      password: 'short',
+      confirmPassword: 'other',
+    }).error?.issues.map((issue) => [issue.path[0], issue.message]);
+    expect(issues).toEqual([
+      ['name', 'Fill this in.'],
+      ['password', 'Use at least 12 characters.'],
+      ['confirmPassword', 'The passwords do not match.'],
+    ]);
+  });
+
+  it('deletes nothing without the password and the tick', () => {
+    const accepts = (value: unknown): boolean => DeleteAccountSchema.safeParse(value).success;
+    expect(accepts({ currentPassword: 'x', understood: true })).toBe(true);
+    expect(accepts({ currentPassword: '', understood: true })).toBe(false);
+    expect(accepts({ currentPassword: 'x', understood: false })).toBe(false);
+    expect(accepts({ currentPassword: 'x' })).toBe(false);
   });
 });
 

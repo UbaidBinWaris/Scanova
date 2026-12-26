@@ -85,6 +85,18 @@ internal class SyncEngine(
         }
     }
 
+    /**
+     * Brings everything of the account that is only on the server onto this phone, and sends
+     * nothing: the account is about to end. The documents' PDFs are not part of it, they are
+     * fetched when a document is opened. [onLeft] hears how much is still to do. Returns what
+     * stopped it, or null when it is all here.
+     */
+    suspend fun fetchEverything(onLeft: (Int) -> Unit): AppError? {
+        val pulled = pull()
+        if (pulled.outcome != SyncOutcome.COMPLETE) return pulled.error ?: AppError.UnexpectedResponse
+        return restorer?.runToTheEnd(onLeft)
+    }
+
     private fun stop(error: AppError): SyncReport = SyncReport(
         outcome = if (error.failureKind() == FailureKind.AUTH) SyncOutcome.AUTH_REQUIRED else SyncOutcome.RETRY_LATER,
         error = error,

@@ -20,11 +20,12 @@ export interface LoginInput {
   readonly ip: string;
 }
 
-/** Open sign-up from the phone (SignupConfig). */
+/** Open sign-up from the phone or the web app (SignupConfig). */
 export interface RegisterInput {
   readonly email: string;
   readonly name: string;
   readonly password: string;
+  readonly client: ClientType;
   readonly device: DeviceInfo;
   readonly ip: string;
 }
@@ -45,8 +46,9 @@ export class AuthService {
 
   /**
    * Creates a Member account with the sign-up quota and signs it in on this
-   * phone. Rate-limited per IP and in total before any work is done. An e-mail
-   * that is already registered answers ID_CONFLICT.
+   * device. Rate-limited per IP and in total before any work is done, with the
+   * same counters for phone and web. An e-mail that is already registered
+   * answers ID_CONFLICT.
    */
   public async register(input: RegisterInput): Promise<Tokens> {
     if (!this.config.signup.enabled) {
@@ -61,8 +63,12 @@ export class AuthService {
       mustChangePassword: false,
       quotaBytes: this.config.signup.quotaBytes,
     });
-    const { session, refresh } = await this.sessions.create(user, 'MOBILE', input.device);
-    await this.audit.record('SIGNUP', user.id, { ip: input.ip, client: 'mobile' });
+    const { session, refresh } = await this.sessions.create(
+      user,
+      input.client === 'web' ? 'WEB' : 'MOBILE',
+      input.device,
+    );
+    await this.audit.record('SIGNUP', user.id, { ip: input.ip, client: input.client });
     return this.issue(user, session, refresh);
   }
 

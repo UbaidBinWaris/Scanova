@@ -22,6 +22,7 @@ export class ServerInfoController {
         ai: this.config.features.ai,
         signup: this.config.features.signup,
         recovery: true,
+        accountDeletion: true,
       },
     };
   }

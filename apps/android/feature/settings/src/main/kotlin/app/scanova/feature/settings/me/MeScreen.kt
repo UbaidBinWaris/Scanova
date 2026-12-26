@@ -72,6 +72,7 @@ import app.scanova.core.designsystem.component.ScanovaCard
 import app.scanova.core.designsystem.component.ScanovaTopBar
 import app.scanova.core.designsystem.component.SecondaryButton
 import app.scanova.core.designsystem.component.SectionHeader
+import app.scanova.core.designsystem.component.ToggleRow
 import app.scanova.core.designsystem.component.message
 import app.scanova.core.designsystem.component.raisedCardColor
 import app.scanova.core.designsystem.theme.Accent
@@ -84,7 +85,6 @@ import app.scanova.feature.settings.R
 import app.scanova.feature.settings.RowDivider
 import app.scanova.feature.settings.SettingsGroup
 import app.scanova.feature.settings.SettingsMaxWidth
-import app.scanova.feature.settings.ToggleRow
 import app.scanova.feature.settings.lock.DeviceAuthenticator
 import app.scanova.feature.settings.serverai.ServerAiGroup
 import java.time.Instant

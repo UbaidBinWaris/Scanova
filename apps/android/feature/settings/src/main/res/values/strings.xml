@@ -55,6 +55,37 @@
     <string name="feature_settings_recovery_hint_action">Create recovery code</string>
     <string name="feature_settings_sessions">Signed-in devices</string>
 
+    <!-- Your data: everything as one ZIP file -->
+    <string name="feature_settings_section_data">Your data</string>
+    <string name="feature_settings_save_all">Save everything</string>
+    <string name="feature_settings_save_all_body">All your documents as PDFs in one ZIP file, with a list of their folders, tags, notes and reminders</string>
+    <string name="feature_settings_save_all_empty">There are no documents to save yet.</string>
+    <string name="feature_settings_save_all_working">Saving your documents</string>
+    <!-- %1$d documents are done, %2$d is how many there are. -->
+    <string name="feature_settings_save_all_progress">%1$d of %2$d</string>
+    <string name="feature_settings_save_all_stay">Keep Scanova open until this is finished.</string>
+    <string name="feature_settings_save_all_stop">Stop saving</string>
+    <string name="feature_settings_save_all_done">Everything is saved</string>
+    <string name="feature_settings_save_all_incomplete">Not everything is saved</string>
+    <plurals name="feature_settings_save_all_saved">
+        <item quantity="one">%1$d document is in the ZIP file.</item>
+        <item quantity="other">%1$d documents are in the ZIP file.</item>
+    </plurals>
+    <!-- Followed by a list of titles. -->
+    <plurals name="feature_settings_save_all_missing">
+        <item quantity="one">%1$d document is missing or damaged:</item>
+        <item quantity="other">%1$d documents are missing or damaged:</item>
+    </plurals>
+    <!-- The last line of a list of titles that is too long to show. -->
+    <plurals name="feature_settings_save_all_more">
+        <item quantity="one">and %1$d more</item>
+        <item quantity="other">and %1$d more</item>
+    </plurals>
+    <string name="feature_settings_save_all_missing_hint">The ZIP file has a text file that says why. Documents that are only on the server need a connection.</string>
+    <string name="feature_settings_save_all_unprotected">Anyone who has this file can open your documents. Keep it in a safe place.</string>
+    <string name="feature_settings_save_all_failed">Nothing was saved</string>
+    <string name="feature_settings_save_all_failed_body">The file could not be written. Check that there is enough free space, or choose another place.</string>
+
     <!-- Backup -->
     <string name="feature_settings_section_backup">Backup</string>
     <string name="feature_settings_backup_up_to_date">Everything is backed up</string>
@@ -111,6 +142,7 @@
         <item quantity="other">%1$d documents have not been backed up yet and will be lost.</item>
     </plurals>
     <string name="feature_settings_sign_out_confirm">Sign out</string>
+    <string name="feature_settings_delete_account">Delete account</string>
 
     <!-- Signed-in devices -->
     <string name="feature_settings_sessions_title">Signed-in devices</string>

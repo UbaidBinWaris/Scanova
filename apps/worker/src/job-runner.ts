@@ -43,6 +43,7 @@ export class JobRunner {
     await this.register(JOB_NAMES.trashPurge, async () => {
       await this.purge.expireTrash();
       await this.purge.purgeDeleted();
+      await this.purge.requeueUserPurges();
       await this.purge.housekeeping();
       await this.previews.queueMissing();
     });
@@ -56,6 +57,7 @@ export class JobRunner {
     // Catch up at once on what a restart may have missed, instead of waiting for the next cron slot.
     await this.jobs.enqueue(JOB_NAMES.rotationSweep, {});
     await this.purge.requeueStaleOcr();
+    await this.purge.requeueUserPurges();
     // The first start after an update draws the documents that were there before previews.
     await this.previews.queueMissing();
     this.logger.info('worker.jobs_registered', { ocrConcurrency: this.config.ocr.concurrency });

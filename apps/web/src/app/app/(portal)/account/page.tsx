@@ -4,6 +4,14 @@ import { AccountScreen } from '@/components/account/account-screen';
 
 export const metadata: Metadata = { title: 'Account' };
 
-export default function AccountPage(): Promise<ReactNode> {
-  return AccountScreen({ surface: 'site' });
+export default async function AccountPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}): Promise<ReactNode> {
+  const { export: problem } = await searchParams;
+  return AccountScreen({
+    surface: 'site',
+    exportProblem: typeof problem === 'string' ? problem : undefined,
+  });
 }

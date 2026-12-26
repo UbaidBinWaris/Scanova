@@ -60,6 +60,7 @@ export class AuthController {
       email: request.email,
       name: request.name,
       password: request.password,
+      client: 'mobile',
       device: {
         name: request.device.name,
         model: request.device.model,

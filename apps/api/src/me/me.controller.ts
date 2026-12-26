@@ -4,9 +4,11 @@ import { IdParamSchema, type IdParam, type Success } from '@scanova/contracts/co
 import {
   ChangePasswordRequestSchema,
   CreateRecoveryCodeRequestSchema,
+  DeleteAccountRequestSchema,
   UpdateMeRequestSchema,
   type ChangePasswordRequest,
   type CreateRecoveryCodeRequest,
+  type DeleteAccountRequest,
   type RecoveryCode,
   type Session,
   type UpdateMeRequest,
@@ -61,6 +63,18 @@ export class MeController {
     @Req() http: FastifyRequest,
   ): Promise<RecoveryCode> {
     return this.recovery.createCode(auth, request.currentPassword, http.ip);
+  }
+
+  /** Deletes the own account for good: keys first, so nothing of it can be read again. */
+  @Post('delete')
+  @HttpCode(200)
+  public async deleteAccount(
+    @CurrentAuth() auth: AuthContext,
+    @Body(body(DeleteAccountRequestSchema)) request: DeleteAccountRequest,
+    @Req() http: FastifyRequest,
+  ): Promise<Success> {
+    await this.me.deleteAccount(auth, request.currentPassword, http.ip);
+    return { success: true };
   }
 
   @Get('sessions')

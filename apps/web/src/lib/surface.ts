@@ -39,6 +39,10 @@ export const PATHS: Readonly<Record<Surface, SurfacePaths>> = {
 
 /** "Forgot your password?": members only, open without a session. Administrators are reset on the server. */
 export const RECOVER_PATH = '/app/forgot-password';
+/** Open sign-up, members only: administrators are created in the console. */
+export const SIGN_UP_PATH = '/app/sign-up';
+/** Everything in the account as one ZIP. Not a page: the answer is a download. */
+export const EXPORT_PATH = '/app/export';
 
 /** The admin host is recognised exactly; every other host is the member portal. */
 export function surfaceForHost(host: string | null, origins: Origins): Surface {
@@ -82,7 +86,7 @@ export function safeReturnPath(value: unknown, surface: Surface): string | null 
     return null;
   }
   if (
-    [signIn, password, expired, RECOVER_PATH].some(
+    [signIn, password, expired, RECOVER_PATH, SIGN_UP_PATH, EXPORT_PATH].some(
       (path) => value === path || value.startsWith(`${path}/`),
     )
   ) {

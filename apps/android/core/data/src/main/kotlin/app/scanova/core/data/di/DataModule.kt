@@ -3,15 +3,22 @@ package app.scanova.core.data.di
 import android.content.Context
 import app.scanova.core.common.coroutines.AppDispatchers
 import app.scanova.core.common.coroutines.ApplicationScope
+import app.scanova.core.common.result.map
 import app.scanova.core.common.util.TimeSource
+import app.scanova.core.data.auth.AccountDeletion
+import app.scanova.core.data.auth.AccountDeletionImpl
+import app.scanova.core.data.auth.AccountDocuments
+import app.scanova.core.data.auth.AccountEnd
 import app.scanova.core.data.auth.AuthRepository
 import app.scanova.core.data.backup.BackupRepository
 import app.scanova.core.data.auth.AuthRepositoryImpl
 import app.scanova.core.data.auth.DeviceInfoProvider
+import app.scanova.core.data.auth.LocalAccountDocuments
 import app.scanova.core.data.documents.DocumentEditor
 import app.scanova.core.data.documents.DocumentEditorImpl
 import app.scanova.core.data.documents.DocumentRepository
 import app.scanova.core.data.documents.DocumentRepositoryImpl
+import app.scanova.core.data.export.ArchiveExporter
 import app.scanova.core.data.pairing.PairingRepository
 import app.scanova.core.data.pairing.PairingRepositoryImpl
 import app.scanova.core.data.scan.ScanRepository
@@ -197,6 +204,48 @@ internal object DataModule {
 
     @Provides
     @Singleton
+    fun provideAccountDocuments(
+        dao: DocumentDao,
+        metaDao: SyncMetaDao,
+        files: EncryptedFileStore,
+        documentFiles: DocumentFiles,
+        documents: DocumentRepository,
+        syncRunner: SyncRunner,
+        cleaner: LocalDataCleaner,
+        reminders: Reminders,
+        dispatchers: AppDispatchers,
+    ): AccountDocuments = LocalAccountDocuments(
+        dao, metaDao, files, documentFiles, documents, syncRunner, cleaner, reminders, dispatchers,
+    )
+
+    @Provides
+    @Singleton
+    fun provideAccountEnd(
+        values: EncryptedKeyValueStore,
+        documents: AccountDocuments,
+        syncScheduler: SyncScheduler,
+    ): AccountEnd = AccountEnd(values, documents, syncScheduler)
+
+    @Provides
+    @Singleton
+    fun provideAccountDeletion(
+        remote: ScanovaRemote,
+        tokenStore: TokenStore,
+        accountEnd: AccountEnd,
+        documents: AccountDocuments,
+        syncScheduler: SyncScheduler,
+        dispatchers: AppDispatchers,
+    ): AccountDeletion = AccountDeletionImpl(
+        askServer = { password -> remote.deleteAccount(password).map { } },
+        tokenStore = tokenStore,
+        accountEnd = accountEnd,
+        documents = documents,
+        syncScheduler = syncScheduler,
+        dispatchers = dispatchers,
+    )
+
+    @Provides
+    @Singleton
     fun provideAuthRepository(
         @ApplicationContext context: Context,
         remote: ScanovaRemote,
@@ -204,6 +253,7 @@ internal object DataModule {
         values: EncryptedKeyValueStore,
         cleaner: LocalDataCleaner,
         syncScheduler: SyncScheduler,
+        accountEnd: AccountEnd,
         dispatchers: AppDispatchers,
         sessionEvents: SessionEvents,
         @ApplicationScope scope: CoroutineScope,
@@ -214,6 +264,7 @@ internal object DataModule {
         deviceInfo = DeviceInfoProvider(context),
         cleaner = cleaner,
         syncScheduler = syncScheduler,
+        accountEnd = accountEnd,
         dispatchers = dispatchers,
         sessionEvents = sessionEvents,
         scope = scope,
@@ -251,6 +302,19 @@ internal object DataModule {
         reminders: Reminders,
     ): DocumentRepository = DocumentRepositoryImpl(
         dao, files, documentFiles, exports, remote, syncScheduler, syncRunner, dispatchers, clock, reminders,
+    )
+
+    @Provides
+    @Singleton
+    fun provideArchiveExporter(
+        documents: DocumentRepository,
+        dispatchers: AppDispatchers,
+        clock: TimeSource,
+    ): ArchiveExporter = ArchiveExporter(
+        documents = { documents.observeDocuments(query = "").first() },
+        readPdf = { id, block -> documents.readPdf(id, block) },
+        dispatchers = dispatchers,
+        clock = clock,
     )
 
     @Provides

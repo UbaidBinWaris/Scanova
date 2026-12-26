@@ -23,6 +23,7 @@ import app.scanova.core.designsystem.theme.Spacing
 /**
  * The one filled button a screen may show. While [loading] it keeps its size,
  * shows a spinner and ignores taps, so a slow request cannot be sent twice.
+ * [destructive]: what it does cannot be undone.
  */
 @Composable
 fun PrimaryButton(
@@ -32,11 +33,20 @@ fun PrimaryButton(
     enabled: Boolean = true,
     loading: Boolean = false,
     icon: ImageVector? = null,
+    destructive: Boolean = false,
 ) {
     Button(
         onClick = onClick,
         enabled = enabled && !loading,
         modifier = modifier.heightIn(min = MinTouchTarget),
+        colors = if (destructive) {
+            ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError,
+            )
+        } else {
+            ButtonDefaults.buttonColors()
+        },
     ) {
         if (loading) {
             CircularProgressIndicator(

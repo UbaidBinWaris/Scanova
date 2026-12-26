@@ -3,13 +3,16 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { ApiConfig } from '@scanova/config/sections';
 import type { User as UserDto } from '@scanova/contracts/auth';
 import type { UserType } from '@scanova/contracts/enums';
+import { JOB_NAMES } from '@scanova/contracts/jobs';
 import { emailLookupIndex } from '@scanova/crypto/blind-index';
 import { decryptFieldToString, encryptField } from '@scanova/crypto/field';
 import { Prisma, type DatabaseClient, type User } from '@scanova/database/client';
+import type { JobProducer } from '@scanova/jobs/queue';
 import type { Keyring } from '@scanova/keyring/keyring';
 import { AppError } from '../common/app-error.js';
 import { PasswordService } from '../auth/password.service.js';
-import { API_CONFIG, DATABASE, KEYRING } from '../platform/tokens.js';
+import { API_CONFIG, DATABASE, JOBS, KEYRING } from '../platform/tokens.js';
+import { AppLogger } from '@scanova/config/logger';
 import { FIELDS } from '@scanova/crypto/bindings';
 
 export interface CreateUserInput {
@@ -29,8 +32,10 @@ export class UsersService {
   public constructor(
     @Inject(DATABASE) private readonly database: DatabaseClient,
     @Inject(KEYRING) private readonly keyring: Keyring,
+    @Inject(JOBS) private readonly jobs: JobProducer,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
     private readonly passwords: PasswordService,
+    private readonly logger: AppLogger,
   ) {}
 
   /** `HMAC-SHA256(systemIndexKey, trimmed lowercased e-mail)`: the only way a user is found by e-mail. */
@@ -150,6 +155,9 @@ export class UsersService {
    * field and object of the user unrecoverable at once; only then is the row
    * marked for the purge job. The e-mail index is replaced by random bytes so
    * the address is free again and can no longer be looked up.
+   *
+   * When the queue does not take the purge job the account is gone all the same,
+   * so that is not reported as a failure: the worker looks for such accounts itself.
    */
   public async shred(user: User): Promise<void> {
     await this.keyring.destroyUser(user.publicId);
@@ -163,6 +171,11 @@ export class UsersService {
         data: { deletedAt: new Date(), status: 'DISABLED', emailIndex: randomBytes(32) },
       }),
     ]);
+    await this.jobs
+      .enqueue(JOB_NAMES.userPurge, { userId: user.publicId })
+      .catch((error: unknown) => {
+        this.logger.failure('user.purge_not_queued', error, { userId: user.publicId });
+      });
   }
 }
 

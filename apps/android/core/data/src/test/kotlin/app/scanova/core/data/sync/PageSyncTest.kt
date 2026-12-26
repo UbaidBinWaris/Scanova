@@ -290,6 +290,47 @@ class PageSyncTest {
     }
 
     @Test
+    fun `before the account ends everything is fetched and nothing is sent`() = runTest {
+        // Waiting to be sent, to be deleted, and changed here.
+        val (store, files) = scanned("mine")
+        store.documents["gone"] = localDocument("gone", SyncState.PENDING_DELETE, remoteCreated = true)
+        store.documents["edited"] =
+            localDocument("edited", SyncState.SYNCED, remoteCreated = true, fileUploaded = true, metadataDirty = true)
+        store.backfilled = true
+        api.listPages = mutableListOf(AppResult.Success(RemotePage(listOf(backedUp("r")), null)))
+        val left = mutableListOf<Int>()
+
+        // However little one run in the background may fetch.
+        val stoppedBy = engine(store, files, RestoreLimits(maxMillis = 0, maxBytes = 0)).fetchEverything { left += it }
+
+        assertNull(stoppedBy)
+        assertEquals(
+            listOf("list cursor=null since=null", "get pages r", "get pdf r", "get original r/r-p0", "get original r/r-p1"),
+            api.calls,
+        )
+        assertTrue(store.pagesOf("r").all { it.originalFile != null })
+        // One document, then its two original photos.
+        assertEquals(listOf(1, 2, 1), left)
+        assertEquals(SyncState.LOCAL_ONLY, store.state("mine"))
+    }
+
+    @Test
+    fun `fetching everything says what stopped it`() = runTest {
+        val store = FakeSyncStore()
+        api.listPages = mutableListOf(AppResult.Success(RemotePage(listOf(backedUp("r")), null)))
+        api.downloadPdfResult = { AppResult.Failure(AppError.NoConnection) }
+        assertEquals(AppError.NoConnection, engine(store, FakeSyncFiles()).fetchEverything {})
+
+        // Never the content the server announced: this document cannot be completed.
+        api.downloadPdfResult = { null }
+        api.serverPdfs["r"] = fakePdf(2, "something else")
+        assertEquals(AppError.LocalStorage, engine(store, FakeSyncFiles()).fetchEverything {})
+
+        api.listPages = mutableListOf(api(ApiErrorCode.SESSION_REVOKED, 401))
+        assertEquals(AppError.Api(ApiErrorCode.SESSION_REVOKED, 401), engine(store, FakeSyncFiles()).fetchEverything {})
+    }
+
+    @Test
     fun `with a server without page backup, pages still come from the PDF`() = runTest {
         val store = FakeSyncStore()
         val files = FakeSyncFiles()

@@ -47,6 +47,13 @@ export function formatLocalDate(iso: string, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(date);
 }
 
+/** How long to wait, rounded up: "42 seconds", "12 minutes". */
+export function formatWait(seconds: number): string {
+  return seconds <= 90
+    ? pluralize(Math.max(1, Math.ceil(seconds)), 'second')
+    : pluralize(Math.ceil(seconds / 60), 'minute');
+}
+
 export function pluralize(count: number, singular: string, plural = `${singular}s`): string {
   return `${count.toLocaleString('en-US')} ${count === 1 ? singular : plural}`;
 }

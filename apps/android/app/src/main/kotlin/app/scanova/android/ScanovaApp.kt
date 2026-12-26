@@ -17,6 +17,7 @@ import app.scanova.android.update.UpdateHost
 import app.scanova.core.data.model.AppTool
 import app.scanova.core.designsystem.component.LoadingState
 import app.scanova.feature.auth.ChangePasswordRoute
+import app.scanova.feature.auth.DeleteAccountRoute
 import app.scanova.feature.auth.RecoverRoute
 import app.scanova.feature.auth.RecoveryCodeRoute
 import app.scanova.feature.auth.SignInRoute
@@ -60,6 +61,10 @@ private data class RecoverDestination(val email: String)
 /** Make a recovery code for the signed-in account. */
 @Serializable
 private data object RecoveryCodeDestination
+
+/** Delete the signed-in account. */
+@Serializable
+private data object DeleteAccountDestination
 
 /** Use a different server than the built-in one; [pairingCode] from a scanova://pair link. */
 @Serializable
@@ -171,6 +176,7 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
             navController = navController,
             onChangePassword = { navController.navigate(ChangePasswordDestination) },
             onRecoveryCode = { navController.navigate(RecoveryCodeDestination) },
+            onDeleteAccount = { navController.navigate(DeleteAccountDestination) },
             onSignIn = { navController.navigate(SignInDestination) },
             onCreateAccount = { navController.navigate(SignUpDestination) },
             onChooseServer = { navController.navigate(ServerDestination()) },
@@ -203,6 +209,9 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
         }
         composable<RecoveryCodeDestination> {
             RecoveryCodeRoute(onDone = { navController.popBackStack() })
+        }
+        composable<DeleteAccountDestination> {
+            DeleteAccountRoute(onDone = { navController.popBackStack() })
         }
         composable<ServerDestination> { entry ->
             PairingRoute(

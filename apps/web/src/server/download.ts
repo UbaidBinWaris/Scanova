@@ -8,7 +8,7 @@ import { envelopeJson } from './route';
  */
 export function streamFile(
   upstream: Response | ApiFailure,
-  contentType: 'application/pdf' | 'image/jpeg',
+  contentType: 'application/pdf' | 'application/zip' | 'image/jpeg',
   disposition: string,
 ): Response {
   if (!(upstream instanceof Response)) {

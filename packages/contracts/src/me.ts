@@ -17,6 +17,10 @@ export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequestSchema>;
 export const CreateRecoveryCodeRequestSchema = z.object({ currentPassword: PasswordInputSchema });
 export type CreateRecoveryCodeRequest = z.infer<typeof CreateRecoveryCodeRequestSchema>;
 
+/** `POST /me/delete`: the password again, because there is no way back. */
+export const DeleteAccountRequestSchema = z.object({ currentPassword: PasswordInputSchema });
+export type DeleteAccountRequest = z.infer<typeof DeleteAccountRequestSchema>;
+
 /** Shown once: the server keeps only a hash. Making a new code ends the one before. */
 export const RecoveryCodeSchema = z.object({ code: z.string(), createdAt: IsoDateTimeSchema });
 export type RecoveryCode = z.infer<typeof RecoveryCodeSchema>;

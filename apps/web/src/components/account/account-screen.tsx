@@ -8,12 +8,21 @@ import type { Surface } from '@/lib/surface';
 import { getApi } from '@/server/api/instance';
 import { unwrap } from '@/server/guard';
 import { requireSession } from '@/server/session/server';
+import { DeleteAccount } from './delete-account';
+import { ExportSection } from './export-section';
 import { ProfileForm } from './profile-form';
 import { RecoveryCodeForm } from './recovery-code-form';
 import { SessionsList } from './sessions-list';
 
-/** Account settings for members and admins: profile, storage, password, sessions. */
-export async function AccountScreen({ surface }: { surface: Surface }): Promise<ReactNode> {
+/** Account settings for members and admins: profile, storage, password, sessions; for members also their data. */
+export async function AccountScreen({
+  surface,
+  exportProblem,
+}: {
+  surface: Surface;
+  /** Why "Download everything" came back here instead of downloading. */
+  exportProblem?: string | undefined;
+}): Promise<ReactNode> {
   const { context } = await requireSession(surface);
   const api = getApi();
   const [meResult, sessionsResult] = await Promise.all([
@@ -70,6 +79,17 @@ export async function AccountScreen({ surface }: { surface: Surface }): Promise<
       <Section title="Signed-in devices" description="Sign out anything you do not recognise.">
         <SessionsList sessions={sessions} />
       </Section>
+      {surface === 'site' ? (
+        <>
+          <ExportSection storageUsedBytes={me.storageUsedBytes} problem={exportProblem} />
+          <Section
+            title="Delete account"
+            description="Removes your account and everything in it from this server, for good. You do not need to ask anyone."
+          >
+            <DeleteAccount />
+          </Section>
+        </>
+      ) : null}
       <div>
         <SignOutButton variant="secondary" />
       </div>

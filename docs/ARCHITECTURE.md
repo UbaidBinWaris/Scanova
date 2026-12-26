@@ -243,6 +243,9 @@ ciphertext and metadata but not a single key, wrapped or otherwise.
   overwritten on eviction.
 - Deleting a user destroys their wrapped user keys. Every object and field of
   theirs becomes unrecoverable at once (crypto-shredding); objects are then purged.
+  It is the same whether an administrator does it or the member (`POST /me/delete`).
+  The purge is a job; when the queue did not take it, the worker's hourly sweep finds the
+  deleted user and queues it again.
 - Deleting a document for good destroys its DOCUMENT key first, which makes that
   one document unrecoverable before its rows and objects are purged.
 
@@ -300,7 +303,10 @@ backups of `scanova_keys`, and in OpenBao's retained old master-key versions
 backups only once (a) those backups have expired and (b) the master-key versions
 that wrapped the deleted keys are trimmed. Planned: an operator trim step after
 the backup retention window. Until then, keep `scanova_keys` backups short-lived
-and stored apart from main-database backups.
+and stored apart from main-database backups. The dumps that `deploy.sh` keeps on the
+server (the last 7 deploys, both databases) are such copies: they hold titles, notes and
+recognised text of accounts deleted since, never PDFs or photos, which exist only in the
+object storage and are purged there.
 
 Rotation jobs are resumable and idempotent: each wrapped key records the version
 of the key above it, a job processes rows in `KEY_REWRAP_BATCH_SIZE` batches, and a
@@ -343,13 +349,17 @@ policy can change without touching the engine.
   - Changing the password keeps the code. A reset by an administrator ends it, because that
     is what an administrator does for an account that may be in the wrong hands.
   - Administrators have none: the operator CLI on the server resets their password.
+- **Deleting one's own account** (`POST /me/delete`) asks for the password again, takes effect
+  at once and ends every session. Administrators cannot do it to themselves, so a server never
+  loses its last one. There is no waiting period, on purpose: "deleted" is to mean deleted. The
+  apps ask for a tick as well, and offer to save everything first.
 - Password policy: 12–256 characters, enforced by the server (the app checks the same).
 - Replaying any spent refresh token, not only the latest one, revokes the session
   (`spent_refresh_tokens`).
 - Rate limits (sliding 60 s windows, in memory): sign-in per IP + e-mail
   (`LOGIN_MAX_ATTEMPTS_PER_MINUTE`), sign-in per IP across all e-mails (6× that),
-  and `POST /me/password` together with `POST /me/recovery-code` per user (5). `POST /auth/recover`
-  counts as a sign-in. At most 2 Argon2 hashes run at once with
+  and `POST /me/password`, `POST /me/recovery-code` and `POST /me/delete` together per user (5).
+  `POST /auth/recover` counts as a sign-in. Sign-up from phone and web shares one limit (§7.3). At most 2 Argon2 hashes run at once with
   16 waiting; beyond that the API answers 429. The edge publishes IPv4 only, so
   every client keeps its real source address (§8).
 - Sign-out with a refresh token that a racing refresh already exchanged still
@@ -521,7 +531,7 @@ DocumentPages { pagesUpdatedAt: string|null, pages: DocumentPage[] }   // pages 
 |---|---|---|---|
 | `GET /health` | – | | `{ status: "ok" }` |
 | `GET /health/ready` | – | | `{ status, checks: { database, storage, kms } }` |
-| `GET /server-info` | – | | `{ name, apiVersion: "1", serverVersion, features: { serverOcr, ai, signup, recovery } }` |
+| `GET /server-info` | – | | `{ name, apiVersion: "1", serverVersion, features: { serverOcr, ai, signup, recovery, accountDeletion } }` |
 | `POST /auth/login` | – | `{ email, password, client: "mobile", device: { name, platform: "android", model, appVersion } }` | `Tokens` |
 | `POST /auth/register` | – | `{ email, name, password, client: "mobile", device }` | `Tokens` (201). Open sign-up: only when `SIGNUP_ENABLED`; a Member with `SIGNUP_QUOTA_BYTES`; 3 per IP and 20 in total per hour; an e-mail already registered answers `ID_CONFLICT`, closed sign-up `FORBIDDEN` |
 | `POST /auth/recover` | – | `{ email, recoveryCode, newPassword, client: "mobile", device }` | `Recovered` (§5.5); every refusal is `INVALID_CREDENTIALS` |
@@ -531,6 +541,8 @@ DocumentPages { pagesUpdatedAt: string|null, pages: DocumentPage[] }   // pages 
 | `PATCH /me` | ✓ | `{ name }` | `User` |
 | `POST /me/password` | ✓ | `{ currentPassword, newPassword }` | `Tokens` (other sessions revoked) |
 | `POST /me/recovery-code` | ✓ | `{ currentPassword }` | `{ code, createdAt }` (201), shown once; ends the code before. Members only |
+| `GET /me/export` | ✓ | | ZIP bytes (not enveloped, no length, `Cache-Control: private, no-store`): every document's PDF and `Documents.csv` |
+| `POST /me/delete` | ✓ | `{ currentPassword }` | `{ success: true }`. Deletes the own account for good (§5.5). Members only |
 | `GET /me/sessions` | ✓ | | `Session[]` |
 | `DELETE /me/sessions/:id` | ✓ | | `{ success: true }` |
 | `GET /ai/runtime` | owner | `?group=text\|image` (default `text`) | `AiRuntimeStatus` of that switch (§11.8) |
@@ -565,6 +577,17 @@ Behaviour:
   own, and sends them once the server is updated.
 - A server from before recovery codes has no `features.recovery` and answers its routes with
   404; the apps then point to the person who runs the server instead of offering a code.
+- A server from before `POST /me/delete` has no `features.accountDeletion`; the phone then does
+  not offer it.
+- `GET /me/export` makes the archive while it is sent, one document at a time, so nothing is
+  buffered or stored and its size does not matter. Each PDF (the searchable copy when there is
+  one) lies in its folder under its title; names are made safe for Windows, macOS and Linux and
+  numbered when they repeat. `Documents.csv` has what a PDF cannot carry: folder, tags,
+  favourite, note, reminder, date. The trash is left out. A damaged or missing file does not cost
+  the rest: it is named in the table and in a text file, and the export goes on. When the server
+  itself is in trouble, or the session ends, the stream breaks off, so an archive that looks
+  finished is complete. One export per user and 3 in total run at once (more answer 429
+  `RATE_LIMITED`).
 - `POST /me/password` with a wrong `currentPassword` answers 401 `INVALID_CREDENTIALS`. `q` is a
   keyword search: every word must match (blind index over title, tags, note and OCR text).
 - `PUT …/file` streams: body → SHA-256 check → encrypt → storage. It is never
@@ -608,6 +631,7 @@ Never routed by the edge. Every request carries `X-Scanova-Service-Token`.
 | Method & path | Extra auth | Purpose |
 |---|---|---|
 | `POST /internal/web/v1/auth/login` | – | Web sign-in for members and admins → `Tokens` with `cli: "web"` |
+| `POST /internal/web/v1/auth/register` | – | The same as `POST /auth/register`, from the web app: `{ email, name, password, device? }` → `Tokens` with `cli: "web"` (201). Same switch, quota and limits |
 | `POST /internal/web/v1/auth/recover` | – | The same as `POST /auth/recover`, from the web app: `{ email, recoveryCode, newPassword, device? }` → `Recovered` |
 | `GET /internal/admin/v1/users` | admin | List users |
 | `POST /internal/admin/v1/users` | admin | Create `{ email, name, userType }` → `{ user, temporaryPassword }` (shown once) |
@@ -741,11 +765,11 @@ apps/android/
 │   └── data/               # repositories, page editing, PDF writer, export, sync engine (WorkManager)
 └── feature/
     ├── pairing/            # connect to another server (QR or manual)
-    ├── auth/               # welcome, sign in, sign up, password change, recovery code
+    ├── auth/               # welcome, sign in, sign up, password change, recovery code, delete account
     ├── scan/               # camera, ID card, edge detection, filters, review, page editor
     ├── documents/          # Home, Files, search, filter, viewer, find in a document, notes, reminders
     ├── tools/              # Tools tab, share sheet, print, extract text, read aloud, code reader, import, merge, split
-    └── settings/           # Me tab, settings, sessions, server, app lock
+    └── settings/           # Me tab, settings, save everything, sessions, server, app lock
 ```
 
 Feature modules depend on core modules, never on each other. One feature reaches
@@ -812,6 +836,25 @@ another only through callbacks the app module wires (and the shared `AppTool` li
 - **Forgotten password.** Sign-up ends with the recovery code (§5.5), to copy or write down;
   "Forgot your password?" on the sign-in screen takes it back, and Settings → Recovery code
   makes a new one after asking for the password. The app never stores the code.
+- **Save everything** (Settings → Your data; `ArchiveExporter`). The same ZIP as the server's
+  export, made on the phone: it works without an account and without a connection, and holds
+  what was never backed up. Documents that are only on the server are downloaded on the way.
+  The archive goes straight to the place the user picks; nothing is written unencrypted in
+  between. What could not be saved is said on the screen and in a text file in the ZIP. A save
+  that is stopped or fails leaves no file behind.
+- **Delete account** (Settings, where the server offers it; `AccountDeletion`). The user chooses
+  what happens to the documents on this phone:
+  - *Keep them* (the default): first everything that is only on the server is fetched, and every
+    PDF is read from start to end, which proves that it opens. Only then is the server asked. If
+    one document cannot be brought here, nothing is deleted and that document is named. All of
+    this can be stopped until the server is asked.
+  - The kept documents become the phone's own (`detached`), with new ids: the server still holds
+    the old ones until its purge is done, and would refuse them from the next account. That
+    account then backs them up like any others.
+  - *Do not keep them*: the phone is wiped as at sign-out.
+  - The choice is written down before the server is asked. If its answer is lost, or the app is
+    closed at that moment, the phone carries the choice out as soon as it learns that the session
+    is gone; if the account turns out to be still there, the note is dropped.
 - **Pairing.** The user scans the QR from bootstrap (or types the URL and
   fingerprint). A pairing code, whether scanned or from a `scanova://pair` link,
   never connects on its own: the app shows the exact host and port and whether
@@ -989,6 +1032,8 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   on Android 11+ (rendered from memory). On Android 8–10 they can be shared or
   saved, not previewed, because that would need a plaintext file on disk; once
   their pages are restored (above), page images work on every version.
+- **Stopping a download.** Reading a file from the server ends as soon as nobody wants it any
+  more (`cancellableStream`), not after its last byte.
 - **Sign-out** erases the account's local documents, including unsynced ones,
   after a confirmation that shows how many. Tokens are cleared first, the wipe
   runs under the sync lock, and a token refresh that finishes afterwards is
@@ -1352,6 +1397,9 @@ stay on the site host, served by the edge as before.
   cookie. When the API answers `UNAUTHENTICATED`/`SESSION_REVOKED`/`ACCOUNT_DISABLED`,
   pages go to `/…/session/expired`, which removes the cookie only after the API
   confirms the session is gone (a cross-site link cannot sign anybody out).
+- **Sign-up** (`/app/sign-up`, member portal only): name, e-mail and password, then the recovery
+  code, shown once. The page asks the API whether sign-up is open (`GET /server-info`) and says so
+  when it is not. Whoever was signed in before in this browser is signed out.
 - "Forgot your password?" (`/app/forgot-password`, member portal only) takes the recovery code
   (§5.5) to `POST /internal/web/v1/auth/recover`, opens the session like a sign-in and shows
   the next code once. The address has no e-mail in it.
@@ -1434,7 +1482,8 @@ stay on the site host, served by the edge as before.
   written to disk.
 - **Account** (`/app/account`): name, storage used against the quota, password
   change (signs out the other sessions), recovery code, signed-in devices with sign-out per
-  device.
+  device; "Download everything" (`/app/export` streams `GET /me/export` through, never holding it);
+  and "Delete account", with the password and a tick, which ends on the sign-in page.
 
 ### 12.4 Admin console
 

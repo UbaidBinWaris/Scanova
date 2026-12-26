@@ -258,7 +258,12 @@ h3 {
   max-width: 70ch;
 }
 
+.text + .text {
+  margin-top: 12px;
+}
+
 .text a,
+.steps a,
 .note a {
   color: var(--primary);
 }

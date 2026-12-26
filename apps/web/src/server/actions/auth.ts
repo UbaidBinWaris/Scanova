@@ -4,9 +4,10 @@ import { redirect } from 'next/navigation';
 import type { ActionResult } from '@/lib/action-result';
 import { PATHS, safeReturnPath, userTypeFits } from '@/lib/surface';
 import { describeBrowser } from '@/lib/user-agent';
-import { ChangePasswordSchema, RecoverSchema, SignInSchema } from '@/lib/validation';
+import { ChangePasswordSchema, RecoverSchema, SignInSchema, SignUpSchema } from '@/lib/validation';
 import { getWebConfig } from '../config';
 import { getApi } from '../api/instance';
+import { getLogger } from '../logger';
 import { requestInfo } from '../request';
 import { payloadFromTokens } from '../session/payload';
 import { clearSession, readSession, requireSession, writeSession } from '../session/server';
@@ -111,6 +112,56 @@ export async function recover(input: unknown): Promise<ActionResult<{ recoveryCo
   }
   await writeSession(payloadFromTokens(result.data.tokens, info.surface, Date.now()), info);
   return { ok: true, data: { recoveryCode: result.data.recoveryCode } };
+}
+
+/**
+ * Creates an account and signs in here, with a first recovery code. The code exists nowhere
+ * else, so this does not redirect: the page shows it first. Without one (making it failed)
+ * the account is ready all the same, and the code can be made in the account settings.
+ */
+export async function signUp(
+  input: unknown,
+): Promise<ActionResult<{ recoveryCode: string | null }>> {
+  const parsed = SignUpSchema.safeParse(input);
+  if (!parsed.success) {
+    return invalid(parsed.error);
+  }
+  const info = await requestInfo();
+  if (info.surface !== 'site') {
+    return { ok: false, code: 'NOT_FOUND', message: 'Not found.' };
+  }
+  const { name, email, password } = parsed.data;
+  const api = getApi();
+  const result = await api.auth.webRegister(
+    { clientIp: info.clientIp },
+    { name, email, password, device: { name: describeBrowser(info.userAgent).slice(0, 100) } },
+  );
+  if (!result.ok) {
+    if (result.code === 'ID_CONFLICT') {
+      return {
+        ok: false,
+        code: result.code,
+        message: 'An account with this e-mail address already exists.',
+        fieldErrors: {
+          email: 'An account with this address already exists. Sign in, or use another address.',
+        },
+      };
+    }
+    return fromApiFailure(result, info.surface, 'sign-up');
+  }
+  const previous = await readSession(info);
+  if (previous !== null) {
+    await api.auth.logout({ clientIp: info.clientIp }, previous.refreshToken);
+  }
+  await writeSession(payloadFromTokens(result.data, info.surface, Date.now()), info);
+  const code = await api.me.createRecoveryCode(
+    { accessToken: result.data.accessToken, clientIp: info.clientIp },
+    password,
+  );
+  if (!code.ok) {
+    getLogger().event('warn', 'sign_up.no_recovery_code', { code: code.code, status: code.status });
+  }
+  return { ok: true, data: { recoveryCode: code.ok ? code.data.code : null } };
 }
 
 /** Ends the session at the API (revokes it) and removes the cookie. */

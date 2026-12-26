@@ -99,4 +99,37 @@
     <string name="feature_auth_current_password_wrong">The current password is incorrect.</string>
     <string name="feature_auth_change_password">Change password</string>
     <string name="feature_auth_sign_out">Sign out</string>
+
+    <!-- Delete the account -->
+    <string name="feature_auth_delete_title">Delete account</string>
+    <string name="feature_auth_delete_intro">This happens at once and cannot be undone, not even by the person who runs the server.</string>
+    <string name="feature_auth_delete_server_title">Everything on the server goes</string>
+    <string name="feature_auth_delete_server_body">Every document there, with its photos, notes and reminders.</string>
+    <string name="feature_auth_delete_devices_title">Every device is signed out</string>
+    <string name="feature_auth_delete_devices_body">Other phones keep only the documents they have stored themselves.</string>
+    <string name="feature_auth_delete_keep_title">Keep the documents on this phone</string>
+    <string name="feature_auth_delete_keep_body">All except the trash. From then on they are not backed up.</string>
+    <string name="feature_auth_delete_keep_off">Your documents are deleted from this phone too. Want a copy? Go back and choose “Save everything” in Settings first.</string>
+    <string name="feature_auth_delete_understood">I understand that my account and everything on the server are deleted for good</string>
+    <string name="feature_auth_delete_understood_missing">Tick this to delete your account.</string>
+    <string name="feature_auth_delete_submit">Delete account</string>
+    <!-- The title of a document, and then a sentence that says what went wrong. -->
+    <string name="feature_auth_delete_document_missing">Nothing was deleted, because “%1$s” could not be brought to this phone. %2$s</string>
+    <!-- A sentence that says what went wrong. -->
+    <string name="feature_auth_delete_not_asked">Nothing was deleted. %1$s</string>
+    <string name="feature_auth_delete_no_answer">The server did not answer, so your account may still be there. Check the connection, then try again.</string>
+    <string name="feature_auth_delete_fetching">Getting your documents from the server</string>
+    <string name="feature_auth_delete_checking">Checking that every document opens on this phone</string>
+    <string name="feature_auth_delete_deleting">Deleting your account</string>
+    <string name="feature_auth_delete_stopping">Stopping. Nothing is deleted.</string>
+    <plurals name="feature_auth_delete_left">
+        <item quantity="one">%1$d to go</item>
+        <item quantity="other">%1$d to go</item>
+    </plurals>
+    <string name="feature_auth_delete_stay">Keep Scanova open until this is finished.</string>
+    <string name="feature_auth_delete_stop">Stop and keep my account</string>
+    <string name="feature_auth_delete_done_title">Your account is deleted</string>
+    <string name="feature_auth_delete_done_kept">Your documents are now only on this phone, without a backup. Save a copy now and then with “Save everything” in Settings.</string>
+    <string name="feature_auth_delete_done_erased">Your documents are deleted from the server and from this phone.</string>
+    <string name="feature_auth_delete_done">Done</string>
 </resources>

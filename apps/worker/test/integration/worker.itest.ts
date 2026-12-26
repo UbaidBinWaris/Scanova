@@ -773,6 +773,33 @@ describe('permanent deletion', () => {
   });
 });
 
+describe('accounts whose purge job was lost', () => {
+  it('are queued again, and live accounts are left alone', async () => {
+    const doomed = await seedUser();
+    await seedDocument(doomed);
+    const alive = await seedUser();
+    await apiKeyring.destroyUser(doomed.id);
+    await database.user.update({ where: { id: doomed.dbId }, data: { deletedAt: new Date() } });
+
+    const purge = worker.get(PurgeService);
+    expect(await purge.requeueUserPurges()).toBeGreaterThanOrEqual(1);
+    const queued = async (userId: string): Promise<number> =>
+      (
+        await database.$queryRaw<unknown[]>`
+          SELECT 1 FROM pgboss.job WHERE name = 'user.purge' AND data->>'userId' = ${userId}`
+      ).length;
+    expect(await queued(doomed.id)).toBe(1);
+    expect(await queued(alive.id)).toBe(0);
+    // One that is already waiting is not queued twice.
+    await purge.requeueUserPurges();
+    expect(await queued(doomed.id)).toBe(1);
+
+    expect(await purge.purgeUser(doomed.id)).toBe(true);
+    expect(await database.user.findUnique({ where: { id: doomed.dbId } })).toBeNull();
+    expect(await database.user.findUnique({ where: { id: alive.dbId } })).not.toBeNull();
+  });
+});
+
 describe('jobs through the queue', () => {
   it('runs OCR, a requested key rotation and a user purge when their jobs arrive', async () => {
     // First the start, which queues a preview for every document the other tests left behind:

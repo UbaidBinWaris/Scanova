@@ -7,6 +7,7 @@ import app.scanova.core.common.util.sha256
 import app.scanova.core.common.util.toHex
 import app.scanova.core.network.api.ApiJson
 import app.scanova.core.network.api.CreateDocumentRequest
+import app.scanova.core.network.api.DeleteAccountRequest
 import app.scanova.core.network.api.DeviceDto
 import app.scanova.core.network.api.PageInputDto
 import kotlinx.coroutines.test.runTest
@@ -59,6 +60,8 @@ class EnvelopeMappingTest {
         assertEquals("1", info.apiVersion)
         assertTrue(info.features.serverOcr)
         assertFalse(info.features.ai)
+        // Servers from before it do not mention it.
+        assertFalse(info.features.accountDeletion)
         val request = server.takeRequest()
         assertEquals("GET", request.method)
         assertEquals("/api/v1/server-info", request.target)
@@ -230,6 +233,19 @@ class EnvelopeMappingTest {
         val body = request.body!!.utf8()
         assertTrue(body.contains(""""recoveryCode":"7KQ2-M9XD""""))
         assertTrue(body.contains(""""client":"mobile""""))
+    }
+
+    @Test
+    fun `deleting the account sends the password, and never prints it`() = runTest {
+        server.enqueue(json(200, """{"data":{"success":true},"error":null,"meta":{}}"""))
+
+        assertTrue(remote.deleteAccount("s3cret") is AppResult.Success)
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/me/delete", request.target)
+        assertEquals("""{"currentPassword":"s3cret"}""", request.body?.utf8())
+        assertFalse(DeleteAccountRequest("s3cret").toString().contains("s3cret"))
     }
 
     @Test

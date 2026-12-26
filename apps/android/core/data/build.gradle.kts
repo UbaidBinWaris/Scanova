@@ -24,4 +24,6 @@ dependencies {
 
     // Parses the PDFs PdfWriter writes, to prove they are valid. Tests only.
     testImplementation(libs.pdfbox)
+    // The encrypted value store takes a cipher; tests hand it one that does nothing.
+    testImplementation(libs.tink.android)
 }

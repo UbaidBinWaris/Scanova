@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { EnvelopeInterceptor } from './common/envelope.interceptor.js';
 import { ErrorFilter } from './common/error.filter.js';
 import { DocumentsModule } from './documents/documents.module.js';
+import { ExportModule } from './export/export.module.js';
 import { HealthModule } from './health/health.module.js';
 import { AdminModule } from './internal/admin/admin.module.js';
 import { WebModule } from './internal/web/web.module.js';
@@ -27,6 +28,7 @@ export class AppModule {
         AuthModule,
         MeModule,
         DocumentsModule,
+        ExportModule,
         HealthModule,
         ServerInfoModule,
         AiRuntimeModule,
