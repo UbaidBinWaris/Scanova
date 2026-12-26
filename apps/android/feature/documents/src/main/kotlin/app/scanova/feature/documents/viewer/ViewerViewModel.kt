@@ -17,6 +17,8 @@ import app.scanova.core.data.documents.DocumentEditor
 import app.scanova.core.data.documents.DocumentRepository
 import app.scanova.core.data.model.Document
 import app.scanova.core.data.model.DocumentPage
+import app.scanova.core.data.model.Reminder
+import app.scanova.core.data.reminders.Reminders
 import app.scanova.core.ml.text.PageReader
 import app.scanova.core.ml.text.PlacedWord
 import app.scanova.feature.documents.navigation.ViewerDestination
@@ -55,7 +57,7 @@ internal sealed interface ViewerContent {
     data class Failed(val error: AppError) : ViewerContent
 }
 
-internal enum class ViewerDialog { RENAME, TAGS, FOLDER, TRASH }
+internal enum class ViewerDialog { RENAME, TAGS, FOLDER, NOTE, REMINDER, TRASH }
 
 internal data class ViewerUiState(
     val document: Document? = null,
@@ -63,6 +65,10 @@ internal data class ViewerUiState(
     val dialog: ViewerDialog? = null,
     /** The folders in use, A to Z. */
     val folders: List<String> = emptyList(),
+    /** Notifications are switched off for the app: a reminder could not reach the user. */
+    val notificationsOff: Boolean = false,
+    /** The reminder that was just settled, until the way back was offered. */
+    val doneReminder: Reminder? = null,
     /** An edit (rename, tags, folder, trash, backup retry) is in progress. */
     val isWorking: Boolean = false,
     val actionError: AppError? = null,
@@ -121,6 +127,7 @@ internal class ViewerViewModel @Inject constructor(
     private val documentRepository: DocumentRepository,
     private val documentEditor: DocumentEditor,
     private val pageReader: PageReader,
+    private val reminders: Reminders,
     backupRepository: BackupRepository,
     private val dispatchers: AppDispatchers,
 ) : ViewModel() {
@@ -387,6 +394,37 @@ internal class ViewerViewModel @Inject constructor(
     }
 
     fun onMoveToTrash() = edit { documentRepository.moveToTrash(documentId) }
+
+    fun onSetNote(note: String) = edit { documentRepository.setNote(documentId, note) }
+
+    // ── Reminder ────────────────────────────────────────────────────────
+
+    fun onSetReminder(reminder: Reminder) = edit { documentRepository.setReminder(documentId, reminder) }
+
+    /** Paid, renewed, answered: the reminder has done its work. Offers the way back. */
+    fun onReminderDone() {
+        val reminder = mutableState.value.document?.reminder ?: return
+        edit {
+            documentRepository.setReminder(documentId, null).also { result ->
+                if (result is AppResult.Success) mutableState.update { it.copy(doneReminder = reminder) }
+            }
+        }
+    }
+
+    fun onDoneShown() {
+        mutableState.update { it.copy(doneReminder = null) }
+    }
+
+    fun onDismissSuggestion() = edit { documentRepository.dismissSuggestedReminder(documentId) }
+
+    /** The screen came back: notifications may have been switched on or off in the phone's settings meanwhile. */
+    fun onResumed() {
+        val off = !reminders.canNotify()
+        val turnedOn = mutableState.value.notificationsOff && !off
+        mutableState.update { it.copy(notificationsOff = off) }
+        // What could not be said until now.
+        if (turnedOn) viewModelScope.launch { reminders.refresh() }
+    }
 
     private fun edit(action: suspend () -> AppResult<Unit>) {
         mutableState.update { it.copy(dialog = null, isWorking = true, actionError = null) }

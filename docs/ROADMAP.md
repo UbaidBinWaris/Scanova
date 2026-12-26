@@ -21,9 +21,9 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Off-server backups | The database is dumped only at each deploy, onto the same disk: one broken disk loses everything | **needs a decision**: where to, and root on the server |
 | Download page says what the app does today | It asked for a server address and an account made by an administrator | **done** |
 | Password reset with a recovery code | A forgotten password locked a person out; there is no mail server, so a code is shown once at sign-up | **done** |
-| Export everything | Leaving must be as easy as joining: one ZIP with all PDFs | planned |
-| Delete my account | From the app and the web, without asking an administrator | planned |
-| Sign-up on the web | So that an account does not need the phone first | planned |
+| Export everything | Leaving must be as easy as joining: one ZIP with all PDFs | **next** |
+| Delete my account | From the app and the web, without asking an administrator | **next** |
+| Sign-up on the web | So that an account does not need the phone first | **next** |
 
 ## 2. A calmer look
 
@@ -43,9 +43,9 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 |---|---|
 | Folders, favourites, trash with restore, on phone and web | **done** |
 | Find words inside an open document, on phone and web | **done** |
-| Filter by type and date | **next** |
-| Move, tag and rename several documents at once | **next** |
-| Notes on a document | **next** |
+| Filter by type and date, on phone and web | **done** |
+| Move, tag and rename several documents at once, on phone and web | **done** |
+| Notes on a document, found by the search | **done** |
 | Find duplicates | planned |
 
 ## 4. PDF tools
@@ -77,7 +77,7 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 |---|---|
 | Read aloud, without the internet | **done** |
 | Read aloud with the screen off | planned |
-| Reminders: when a bill is due, when an ID card or passport expires | **next** |
+| Reminders: when a bill is due, when an ID card or passport expires. The phone suggests the date it read | **done** |
 | Receipts to a spreadsheet (date, shop, total) | planned |
 | Private folder behind the fingerprint | planned |
 
@@ -101,10 +101,8 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 
 ## Order of the next rounds
 
-Finished last: **Safe and findable** (recovery code, find inside a document, previews on the
-web, camera labels, download page).
+Finished last: **Everyday help** (reminders, filters, several documents at once, notes).
 
-1. **Everyday help (next):** reminders, filters, several documents at once, notes.
-2. **Yours to take along:** export everything, delete my account, sign-up on the web.
-3. **Bigger screens and capture:** tablet layout, book mode, whiteboard, widget.
-4. **Together:** links, then shared folders.
+1. **Yours to take along (next):** export everything, delete my account, sign-up on the web.
+2. **Bigger screens and capture:** tablet layout, book mode, whiteboard, widget.
+3. **Together:** links, then shared folders.

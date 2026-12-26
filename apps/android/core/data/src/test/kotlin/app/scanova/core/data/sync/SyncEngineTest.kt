@@ -3,7 +3,10 @@ package app.scanova.core.data.sync
 import app.scanova.core.common.result.ApiErrorCode
 import app.scanova.core.common.result.AppError
 import app.scanova.core.common.result.AppResult
+import app.scanova.core.data.model.Reminder
+import app.scanova.core.data.model.ReminderKind
 import app.scanova.core.data.model.SyncState
+import java.time.LocalDate
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +15,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SyncEngineTest {
+    private val rent = Reminder(LocalDate.of(2027, 1, 12), ReminderKind.DUE, daysBefore = 3)
+
 
     private val api = FakeSyncApi()
 
@@ -332,7 +337,10 @@ class SyncEngineTest {
 
     @Test
     fun `a failed pull keeps the old cursor so nothing is skipped`() = runTest {
-        val store = FakeSyncStore().apply { cursor = "2026-11-01T00:00:00.000Z" }
+        val store = FakeSyncStore().apply {
+            cursor = "2026-11-01T00:00:00.000Z"
+            notesQueued = true
+        }
         api.listPages = mutableListOf(
             AppResult.Success(RemotePage(listOf(remoteDocument("r1", updatedAt = "2026-11-10T09:05:00.000Z")), "page-2")),
             AppResult.Failure(AppError.NoConnection),
@@ -424,6 +432,106 @@ class SyncEngineTest {
         engine(store).run()
 
         assertEquals(SyncMetadata("Renamed", emptyList(), "Taxes", favorite = true), store.documents.getValue("a").metadata)
+    }
+
+    @Test
+    fun `note and reminder are sent, and taken over from another device`() = runTest {
+        val store = FakeSyncStore(
+            localDocument("a", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true, metadataDirty = true, note = "Paid", reminder = rent),
+            localDocument("b", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true, note = "Old", reminder = rent),
+        )
+        // Not the first contact with a server that keeps notes.
+        store.notesQueued = true
+        api.listPages = mutableListOf(
+            AppResult.Success(RemotePage(listOf(remoteDocument("b", notes = RemoteNotes("New", null))), null)),
+        )
+
+        engine(store).run()
+
+        assertEquals(SyncMetadata("Title a", emptyList(), note = "Paid", reminder = rent), api.patched["a"])
+        assertEquals(SyncMetadata("Title b", emptyList(), note = "New"), store.documents.getValue("b").metadata)
+    }
+
+    @Test
+    fun `a server without notes leaves the ones on the phone alone`() = runTest {
+        val store = FakeSyncStore(
+            localDocument("a", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true, note = "Paid", reminder = rent),
+        )
+        api.listPages = mutableListOf(
+            AppResult.Success(RemotePage(listOf(remoteDocument("a", title = "Renamed", notes = null)), null)),
+        )
+
+        engine(store).run()
+
+        assertEquals(SyncMetadata("Renamed", emptyList(), note = "Paid", reminder = rent), store.documents.getValue("a").metadata)
+        assertFalse(store.notesQueued)
+    }
+
+    @Test
+    fun `notes an older server dropped are sent again once it keeps them, and never wiped by it`() = runTest {
+        // "a" is on the page the server sends, "b" did not change there and is not.
+        val store = FakeSyncStore(
+            localDocument("a", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true, note = "Paid", reminder = rent),
+            localDocument("b", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true, reminder = rent),
+            localDocument("c", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true),
+        )
+        api.listPages = mutableListOf(AppResult.Success(RemotePage(listOf(remoteDocument("a")), null)))
+
+        engine(store).run()
+
+        assertEquals(SyncMetadata("Title a", emptyList(), note = "Paid", reminder = rent), store.documents.getValue("a").metadata)
+        assertEquals(setOf("a", "b"), api.patched.keys)
+        assertEquals(rent, api.patched.getValue("b").reminder)
+        assertTrue(store.documents.values.none { it.metadataDirty })
+
+        // Only once: from now on the server's word counts, also when it says there is no note.
+        api.patched.clear()
+        engine(store).run()
+        assertTrue(api.patched.isEmpty())
+        assertEquals(SyncMetadata("Title a", emptyList()), store.documents.getValue("a").metadata)
+    }
+
+    @Test
+    fun `notes an older app skipped are fetched by listing everything once`() = runTest {
+        // The note on "a" was written on the website; the app of that time synced past it.
+        val store = FakeSyncStore(
+            localDocument("a", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true),
+            localDocument("b", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true),
+            localDocument("c", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true),
+        )
+        store.cursor = "2026-12-20T00:00:00.000Z"
+        val latest = AppResult.Success(RemotePage(listOf(remoteDocument("b")), null))
+        val noted = remoteDocument("a", notes = RemoteNotes("From the website", rent))
+        val everything = AppResult.Success(RemotePage(listOf(noted, remoteDocument("b"), remoteDocument("c", deleted = true)), null))
+        api.listPages = mutableListOf(latest, everything, latest)
+
+        engine(store).run()
+
+        assertEquals(
+            listOf("list cursor=null since=2026-12-20T00:00:00.000Z", "list cursor=null since=$PULL_FROM_THE_START"),
+            api.calls.filter { it.startsWith("list") },
+        )
+        assertEquals(SyncMetadata("Title a", emptyList(), note = "From the website", reminder = rent), store.documents.getValue("a").metadata)
+        // Deleted elsewhere since the last pull: starting over must not lose that.
+        assertEquals(listOf("c"), store.removed)
+
+        // From then on only the changes again.
+        api.calls.clear()
+        engine(store).run()
+        assertEquals(listOf("list cursor=null since=${latest.value.documents.single().updatedAtIso}"), api.calls.filter { it.startsWith("list") })
+    }
+
+    @Test
+    fun `listing everything once starts over when it was interrupted`() = runTest {
+        val store = FakeSyncStore().apply { cursor = "2026-12-20T00:00:00.000Z" }
+        val page = AppResult.Success(RemotePage(listOf(remoteDocument("a")), null))
+        api.listPages = mutableListOf(page, AppResult.Failure(AppError.NoConnection), page)
+
+        assertEquals(SyncOutcome.RETRY_LATER, engine(store).run().outcome)
+        api.calls.clear()
+        engine(store).run()
+
+        assertEquals(listOf("list cursor=null since=$PULL_FROM_THE_START"), api.calls.filter { it.startsWith("list") })
     }
 
     @Test

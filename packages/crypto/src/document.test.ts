@@ -21,19 +21,21 @@ const OTHER_KEY = Buffer.alloc(32, 9);
 const INDEX_KEY = Buffer.from(Array.from({ length: 32 }, (_, index) => 64 + index));
 const DOCUMENT_ID = '6f1d7c1e-2f3a-4b5c-8d9e-0a1b2c3d4e5f';
 const OTHER_ID = '6f1d7c1e-2f3a-4b5c-8d9e-0a1b2c3d4e50';
+const NOTHING_ELSE = { tags: [], folder: null, note: null, reminder: null };
 
 describe('document fields', () => {
-  it('round-trips title, tags, folder and text under the derived field key', () => {
-    const sealed = sealDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, {
+  it('round-trips title, tags, folder, note, reminder and text under the derived field key', () => {
+    const metadata = {
       title: 'Invoice 2026',
       tags: ['tax', 'رسید'],
       folder: 'Taxes 2026',
-    });
-    expect(openDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, sealed)).toEqual({
-      title: 'Invoice 2026',
-      tags: ['tax', 'رسید'],
-      folder: 'Taxes 2026',
-    });
+      note: 'Paid half in cash.\nAsk for the rest.',
+      reminder: JSON.stringify({ date: '2027-01-12', kind: 'DUE', daysBefore: 3 }),
+    };
+    const sealed = sealDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, metadata);
+    expect(openDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, sealed)).toEqual(metadata);
+    expect(sealed.noteEnc!.includes(Buffer.from('cash'))).toBe(false);
+    expect(sealed.reminderEnc!.includes(Buffer.from('2027'))).toBe(false);
     const text = sealDocumentText(DOCUMENT_KEY, DOCUMENT_ID, 'Total due: 1,250.00');
     expect(openDocumentText(DOCUMENT_KEY, DOCUMENT_ID, text)).toBe('Total due: 1,250.00');
     // It is the documented derivation, not the DOCUMENT key itself.
@@ -51,44 +53,51 @@ describe('document fields', () => {
 
   it('binds each value to its document and its column', () => {
     const sealed = sealDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, {
+      ...NOTHING_ELSE,
       title: 'Invoice',
-      tags: [],
       folder: 'Work',
+      note: 'Call them',
     });
     expect(() => openDocumentMetadata(DOCUMENT_KEY, OTHER_ID, sealed)).toThrow(CryptoError);
     expect(() => openDocumentMetadata(OTHER_KEY, DOCUMENT_ID, sealed)).toThrow(CryptoError);
     // Title and tags swapped between columns do not decrypt.
     expect(() =>
       openDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, {
+        ...sealed,
         titleEnc: sealed.tagsEnc,
         tagsEnc: sealed.titleEnc,
-        folderEnc: null,
       }),
     ).toThrow(CryptoError);
     // Nor does a title moved into the folder column.
     expect(() =>
       openDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, { ...sealed, folderEnc: sealed.titleEnc }),
     ).toThrow(CryptoError);
+    // Nor does a note moved into the reminder column.
+    expect(() =>
+      openDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, { ...sealed, reminderEnc: sealed.noteEnc }),
+    ).toThrow(CryptoError);
     const text = sealDocumentText(DOCUMENT_KEY, DOCUMENT_ID, 'body');
     expect(() => openDocumentText(DOCUMENT_KEY, OTHER_ID, text)).toThrow(CryptoError);
   });
 
-  it('stores nothing for a document that is in no folder', () => {
+  it('stores nothing for what a document does not have', () => {
     const sealed = sealDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, {
+      ...NOTHING_ELSE,
       title: 'Loose page',
-      tags: [],
-      folder: null,
+      note: '',
     });
-    expect(sealed.folderEnc).toBeNull();
-    expect(openDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, sealed).folder).toBeNull();
+    expect(sealed).toMatchObject({ folderEnc: null, noteEnc: null, reminderEnc: null });
+    expect(openDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, sealed)).toEqual({
+      ...NOTHING_ELSE,
+      title: 'Loose page',
+    });
   });
 
   it('rejects stored tags that are not a list of strings', () => {
     const fieldKey = deriveFieldKey(DOCUMENT_KEY);
     const sealed = sealDocumentMetadata(DOCUMENT_KEY, DOCUMENT_ID, {
+      ...NOTHING_ELSE,
       title: 'x',
-      tags: [],
-      folder: null,
     });
     const tagsEnc = encryptField(
       fieldKey,
@@ -133,9 +142,8 @@ describe('page recipes', () => {
       CryptoError,
     );
     const title = sealDocumentMetadata(DOCUMENT_KEY, PAGE_ID, {
+      ...NOTHING_ELSE,
       title: recipe,
-      tags: [],
-      folder: null,
     }).titleEnc;
     expect(() => openPageEdits(DOCUMENT_KEY, [{ pageId: PAGE_ID, editEnc: title }])).toThrow(
       CryptoError,
@@ -144,17 +152,28 @@ describe('page recipes', () => {
 });
 
 describe('document search tokens', () => {
-  it('indexes the distinct words of title, tags and text', () => {
+  it('indexes the distinct words of title, tags, note and text', () => {
     const tokens = documentSearchTokens(INDEX_KEY, {
       title: 'Tax Return',
       tags: ['2026', 'tax'],
+      note: 'Accountant has a copy of 2026',
       text: 'return of income',
     });
-    const expected = ['tax', 'return', '2026', 'of', 'income'].map((word) =>
-      blindIndexToken(INDEX_KEY, word).toString('hex'),
-    );
+    const expected = [
+      'tax',
+      'return',
+      '2026',
+      'accountant',
+      'has',
+      'a',
+      'copy',
+      'of',
+      'income',
+    ].map((word) => blindIndexToken(INDEX_KEY, word).toString('hex'));
     expect(tokens.map((token) => token.toString('hex'))).toEqual(expected);
-    expect(documentSearchTokens(INDEX_KEY, { title: 'Tax', tags: [], text: null })).toHaveLength(1);
+    expect(
+      documentSearchTokens(INDEX_KEY, { title: 'Tax', tags: [], note: null, text: null }),
+    ).toHaveLength(1);
   });
 
   it('matches a query word to the same token, whatever its case or width', () => {
@@ -164,14 +183,20 @@ describe('document search tokens', () => {
     expect(querySearchTokens(INDEX_KEY, 'tax return tax')).toHaveLength(2);
   });
 
-  it('caps the tokens of one document but always keeps title and tags', () => {
+  it('caps the tokens of one document but always keeps title, tags and note', () => {
     const text = Array.from(
       { length: MAX_SEARCH_TOKENS_PER_DOCUMENT + 500 },
       (_, index) => `w${index}`,
     ).join(' ');
-    const tokens = documentSearchTokens(INDEX_KEY, { title: 'Deed', tags: ['house'], text });
+    const tokens = documentSearchTokens(INDEX_KEY, {
+      title: 'Deed',
+      tags: ['house'],
+      note: 'safe',
+      text,
+    });
     expect(tokens).toHaveLength(MAX_SEARCH_TOKENS_PER_DOCUMENT);
     expect(tokens[0]!.equals(blindIndexToken(INDEX_KEY, 'deed'))).toBe(true);
     expect(tokens[1]!.equals(blindIndexToken(INDEX_KEY, 'house'))).toBe(true);
+    expect(tokens[2]!.equals(blindIndexToken(INDEX_KEY, 'safe'))).toBe(true);
   });
 });

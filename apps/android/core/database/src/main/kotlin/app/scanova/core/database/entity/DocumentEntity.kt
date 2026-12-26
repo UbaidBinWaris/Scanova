@@ -40,7 +40,7 @@ data class DocumentEntity(
     val remoteCreated: Boolean,
     /** `PUT /documents/:id/file` has succeeded. */
     val fileUploaded: Boolean,
-    /** Title, tags, folder, favourite or trash were changed here after the last successful push. */
+    /** Title, tags, folder, favourite, trash, note or reminder were changed here after the last successful push. */
     val metadataDirty: Boolean,
     /** Server-side OCR status (`NONE`, `PENDING`, `DONE`, `FAILED`). */
     val ocrStatus: String,
@@ -84,4 +84,27 @@ data class DocumentEntity(
     /** When the document was moved to the trash; null while it is in the library. */
     @ColumnInfo(defaultValue = "NULL")
     val trashedAt: Long? = null,
+    /** What the user wrote about the document; empty for nothing. */
+    @ColumnInfo(defaultValue = "")
+    val note: String = "",
+    /** The day a reminder is about (`yyyy-MM-dd`); null while the document has none. */
+    @ColumnInfo(defaultValue = "NULL")
+    val reminderDate: String? = null,
+    /** What happens on that day: the server's name for it (`DUE`, `EXPIRY`, `OTHER`). */
+    @ColumnInfo(defaultValue = "NULL")
+    val reminderKind: String? = null,
+    /** How many days earlier the phone already speaks up; 0 for on the day only. */
+    @ColumnInfo(defaultValue = "0")
+    val reminderDaysBefore: Int = 0,
+    /**
+     * The last day (`yyyy-MM-dd`) this phone reminded, or the day the reminder was set here.
+     * Only this phone's business: every phone of an account reminds on its own.
+     */
+    @ColumnInfo(defaultValue = "NULL")
+    val reminderNotifiedOn: String? = null,
+    /** A due or expiry date the phone read in the text and offers as a reminder; null when there is none. */
+    @ColumnInfo(defaultValue = "NULL")
+    val suggestedDate: String? = null,
+    @ColumnInfo(defaultValue = "NULL")
+    val suggestedKind: String? = null,
 )

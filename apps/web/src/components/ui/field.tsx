@@ -1,4 +1,10 @@
-import type { InputHTMLAttributes, ReactNode, Ref, SelectHTMLAttributes } from 'react';
+import type {
+  InputHTMLAttributes,
+  ReactNode,
+  Ref,
+  SelectHTMLAttributes,
+  TextareaHTMLAttributes,
+} from 'react';
 import { cn } from '@/lib/cn';
 
 const CONTROL =
@@ -24,6 +30,16 @@ export function Select({
     <select ref={ref} className={cn(CONTROL, 'pr-8', className)} {...props}>
       {children}
     </select>
+  );
+}
+
+export function Textarea({
+  className,
+  ref,
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }): ReactNode {
+  return (
+    <textarea ref={ref} className={cn(CONTROL, 'resize-y py-2 leading-6', className)} {...props} />
   );
 }
 

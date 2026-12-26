@@ -10,11 +10,13 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Deselect
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -54,6 +56,8 @@ internal class SelectionActions(
     val onShare: () -> Unit,
     val onMoveToTrash: () -> Unit,
     val onMoveToFolder: () -> Unit,
+    val onEditTags: () -> Unit,
+    val onRename: () -> Unit,
     val onToggleFavorite: () -> Unit,
     val onSaveToDevice: () -> Unit,
 )
@@ -136,6 +140,8 @@ private fun MoreMenu(allFavorites: Boolean, enabled: Boolean, actions: Selection
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             item(R.string.feature_documents_move_to_folder, Icons.Rounded.Folder, actions.onMoveToFolder)
+            item(R.string.feature_documents_edit_tags, Icons.Rounded.Sell, actions.onEditTags)
+            item(R.string.feature_documents_rename, Icons.Rounded.DriveFileRenameOutline, actions.onRename)
             if (allFavorites) {
                 item(R.string.feature_documents_favorite_remove, Icons.Rounded.StarOutline, actions.onToggleFavorite)
             } else {

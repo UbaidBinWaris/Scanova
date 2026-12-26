@@ -35,13 +35,15 @@ enum class SyncOutcome {
  *
  * 1. **Deletes** — documents deleted here are deleted on the server.
  * 2. **Push** — new documents are created (`POST /documents`) and their PDF is
- *    uploaded (`PUT …/file`); edits to title, tags, folder, favourite and trash
- *    are sent (`PATCH`).
+ *    uploaded (`PUT …/file`); edits to title, tags, folder, favourite, trash,
+ *    note and reminder are sent (`PATCH`).
  * 3. **Pages** — for synced documents, the page list with its recipes and the
  *    original photos are backed up ([PagePusher]). A server without page
  *    backup only makes this step wait; it never fails a document.
  * 4. **Pull** — changes made elsewhere are fetched with `updatedSince`,
- *    including deletions.
+ *    including deletions. The first pull from a server that keeps notes sends
+ *    those an older version of it had dropped, and fetches those an older
+ *    version of the app had skipped.
  * 5. **Restore** — documents from the server get their pages on this phone,
  *   best effort and bounded ([PageRestorer]).
  *
@@ -58,13 +60,21 @@ internal class SyncEngine(
     private val pages: PagePusher? = null,
     private val restorer: PageRestorer? = null,
 ) {
+    /** Notes an older server dropped wait to be sent; runs never overlap ([SyncRunner]). */
+    private var notesQueued = false
+
     /** [restorePages] = false leaves the restore to a background run (a pull-to-refresh should not wait for it). */
     suspend fun run(restorePages: Boolean = true): SyncReport {
         pushDeletes()?.let { return it }
         pushChanges()?.let { return it }
         pages?.push()?.let { return stop(it) }
         val pulled = pull()
-        if (pulled.outcome != SyncOutcome.COMPLETE || restorer == null) return pulled
+        if (pulled.outcome != SyncOutcome.COMPLETE) return pulled
+        if (notesQueued) {
+            notesQueued = false
+            pushChanges()?.let { return it }
+        }
+        if (restorer == null) return pulled
         if (!restorePages) return pulled.copy(restorePending = true)
         return when (val restored = restorer.run()) {
             RestoreResult.Done -> pulled
@@ -223,6 +233,12 @@ internal class SyncEngine(
             val page = when (val result = api.list(cursor, since)) {
                 is AppResult.Success -> result.value
                 is AppResult.Failure -> return stop(result.error)
+            }
+            // Before anything of the page is applied: its empty notes must not replace the phone's.
+            if (page.documents.any { it.notes != null } && store.meetNotes()) {
+                notesQueued = true
+                // This list has only the latest changes, and notes may be missing from before them.
+                if (since != null) return pull()
             }
             for (remote in page.documents) {
                 applyRemote(remote)

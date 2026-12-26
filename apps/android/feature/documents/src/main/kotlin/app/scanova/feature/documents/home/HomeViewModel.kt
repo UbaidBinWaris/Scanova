@@ -38,6 +38,8 @@ internal data class HomeUiState(
     val loadFailed: Boolean = false,
     /** The newest few documents. */
     val recent: List<Document> = emptyList(),
+    /** The documents with a reminder, or with a date the phone found on them. */
+    val dated: List<Document> = emptyList(),
     val favorites: List<Document> = emptyList(),
     val folders: List<FolderSummary> = emptyList(),
     val documentCount: Int = 0,
@@ -97,6 +99,7 @@ internal class HomeViewModel @Inject constructor(
                             isLoading = false,
                             loadFailed = false,
                             recent = recentDocuments(documents),
+                            dated = documents.filter { it.reminder != null || it.suggestedReminder != null },
                             favorites = favoriteDocuments(documents),
                             folders = folderSummaries(documents),
                             documentCount = documents.size,

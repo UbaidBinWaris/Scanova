@@ -11,29 +11,10 @@ import {
   searchFromHash,
   type LibraryView,
 } from './library';
+import { testDocument } from './test-document';
 
 function document(title: string, folder: string | null, favorite = false): Document {
-  const at = '2026-12-25T00:00:00.000Z';
-  return {
-    id: '6f1d7c1e-2f3a-4b5c-8d9e-0a1b2c3d4e00',
-    title,
-    tags: [],
-    folder,
-    favorite,
-    pageCount: 1,
-    sizeBytes: 1,
-    contentSha256: null,
-    status: 'READY',
-    ocrStatus: 'DONE',
-    hasSearchablePdf: false,
-    hasPreview: false,
-    capturedAt: at,
-    createdAt: at,
-    updatedAt: at,
-    trashedAt: null,
-    deletedAt: null,
-    pagesUpdatedAt: null,
-  };
+  return testDocument({ title, folder, favorite });
 }
 
 const documents = [

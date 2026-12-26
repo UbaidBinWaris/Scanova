@@ -82,6 +82,18 @@ abstract class DocumentDao {
     )
     abstract suspend fun getPendingPush(): List<DocumentEntity>
 
+    /**
+     * Sends note and reminder of every synced document once more: a server from before
+     * them accepted the change and dropped both. Returns how many documents that is.
+     */
+    @Query(
+        """
+        UPDATE documents SET metadataDirty = 1
+        WHERE syncState = 'SYNCED' AND metadataDirty = 0 AND (note != '' OR reminderDate IS NOT NULL)
+        """,
+    )
+    abstract suspend fun markNotesUnsent(): Int
+
     @Query("SELECT * FROM documents WHERE syncState = 'PENDING_DELETE'")
     abstract suspend fun getPendingDelete(): List<DocumentEntity>
 

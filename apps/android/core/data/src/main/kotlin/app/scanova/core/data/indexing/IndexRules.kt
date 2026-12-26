@@ -2,9 +2,12 @@ package app.scanova.core.data.indexing
 
 import app.scanova.core.data.documents.decodeTags
 import app.scanova.core.data.documents.encodeTags
+import app.scanova.core.data.model.ReminderKind
 import app.scanova.core.ml.insight.AutomaticTitles
 import app.scanova.core.ml.insight.DocumentInsight
 import app.scanova.core.ml.insight.DocumentType
+import app.scanova.core.ml.insight.ReminderHint
+import app.scanova.core.ml.insight.ReminderHintKind
 import app.scanova.core.database.entity.DocumentEntity
 import app.scanova.core.database.entity.PageEntity
 
@@ -18,9 +21,10 @@ internal object IndexRules {
      * Version of the rules that analyse documents. Bumping it analyses every
      * document once more, but only titles that are still automatic can change
      * then; type tags are added on a document's first analysis only, so a tag
-     * the user removed never comes back.
+     * the user removed never comes back. 2: due and expiry dates are suggested
+     * as reminders.
      */
-    const val ANALYSIS_VERSION = 1
+    const val ANALYSIS_VERSION = 2
 
     /** Same limits as for tags a person sets (DocumentRepository). */
     private const val MAX_TAGS = 20
@@ -51,6 +55,15 @@ internal object IndexRules {
         return if (document.ocrText.isBlank() || document.ocrText == old) document.copy(ocrText = new) else document
     }
 
+    /** What kind of paper the document is: what its tags say, as a person may have put it right, else the rules. */
+    fun typeOf(document: DocumentEntity, insight: DocumentInsight): DocumentType =
+        DocumentType.fromTags(decodeTags(document.tags)) ?: insight.type
+
+    private fun reminderKind(kind: ReminderHintKind): ReminderKind = when (kind) {
+        ReminderHintKind.DUE -> ReminderKind.DUE
+        ReminderHintKind.EXPIRY -> ReminderKind.EXPIRY
+    }
+
     /**
      * Applies [insight] to [document]:
      * - the type becomes a tag on the first analysis, unless the document
@@ -59,9 +72,16 @@ internal object IndexRules {
      * - the title is replaced only while it is still one the app gave
      *   ("Scan …", "Imported …", "Merged …"), never one a person typed;
      * - a change is a metadata edit like any other: it is sent to the server
-     *   with the next sync.
+     *   with the next sync;
+     * - a due or expiry date ([hint]) is offered as a reminder, unless the
+     *   document has one. Offers are this phone's own and are not sent.
      */
-    fun analysed(document: DocumentEntity, insight: DocumentInsight, nowMillis: Long): DocumentEntity {
+    fun analysed(
+        document: DocumentEntity,
+        insight: DocumentInsight,
+        hint: ReminderHint?,
+        nowMillis: Long,
+    ): DocumentEntity {
         val tags = decodeTags(document.tags)
         val typeTag = insight.type.tag
         val newTags = if (
@@ -79,10 +99,13 @@ internal object IndexRules {
             document.title
         }
         val changed = newTags != tags || newTitle != document.title
+        val offer = hint?.takeIf { document.reminderDate == null }
         return document.copy(
             title = newTitle,
             tags = encodeTags(newTags),
             analysisVersion = ANALYSIS_VERSION,
+            suggestedDate = offer?.date?.toString(),
+            suggestedKind = offer?.let { reminderKind(it.kind).name },
             updatedAt = if (changed) nowMillis else document.updatedAt,
             // Before the document exists on the server the create request carries the latest values.
             metadataDirty = document.metadataDirty || (changed && document.remoteCreated),

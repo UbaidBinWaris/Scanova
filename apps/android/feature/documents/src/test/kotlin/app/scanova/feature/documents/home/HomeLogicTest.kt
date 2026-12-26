@@ -1,8 +1,11 @@
 package app.scanova.feature.documents.home
 
 import app.scanova.core.data.model.Document
+import app.scanova.core.data.model.Reminder
+import app.scanova.core.data.model.ReminderKind
 import app.scanova.core.data.model.SyncState
 import java.time.Instant
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -81,6 +84,33 @@ class HomeLogicTest {
         )
         assertEquals(listOf("home" to 2, "work" to 1), folderSummaries(documents).map { it.name.lowercase() to it.documentCount })
         assertEquals(emptyList<FolderSummary>(), folderSummaries(listOf(document("d", "D"))))
+    }
+
+    // ── Coming up ───────────────────────────────────────────────────────
+
+    private val today = LocalDate.of(2026, 12, 26)
+
+    private fun due(id: String, inDays: Long, daysBefore: Int = 3) =
+        document(id, id).copy(reminder = Reminder(today.plusDays(inDays), ReminderKind.DUE, daysBefore))
+
+    private fun offered(id: String, inDays: Long) =
+        document(id, id).copy(suggestedReminder = Reminder(today.plusDays(inDays), ReminderKind.DUE, 3))
+
+    @Test
+    fun `overdue comes first, then what is next, then the dates the phone found`() {
+        val documents = listOf(offered("found", 1), due("soon", 2), invoice, due("past", -2), due("today", 0))
+        assertEquals(listOf("past", "today", "soon"), comingUp(documents, today).map { it.document.id })
+        val all = comingUp(documents, today, limit = 9)
+        assertEquals(listOf("past", "today", "soon", "found"), all.map { it.document.id })
+        assertEquals(listOf(false, false, false, true), all.map { it.offered })
+    }
+
+    @Test
+    fun `days far away or long gone are no news`() {
+        val documents = listOf(due("years", 1_800), due("ages ago", -31), offered("far", 61), offered("gone", -1))
+        assertTrue(comingUp(documents, today).isEmpty())
+        // Unless the user wanted to know this early.
+        assertEquals(listOf("early"), comingUp(listOf(due("early", 200, daysBefore = 210)), today).map { it.document.id })
     }
 
     private fun document(id: String, title: String, captured: String = "2026-11-15T10:00:00Z") = Document(

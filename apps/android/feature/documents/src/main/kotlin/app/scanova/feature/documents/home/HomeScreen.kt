@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
@@ -52,13 +53,14 @@ import app.scanova.feature.documents.common.NoResults
 import app.scanova.feature.documents.common.SearchPill
 import app.scanova.feature.documents.common.hairline
 import app.scanova.feature.documents.common.rememberEntranceWindow
+import app.scanova.feature.documents.common.rememberToday
 import app.scanova.feature.documents.common.staggeredEntrance
 import app.scanova.feature.documents.files.LibraryView
 
 /**
  * Where the app starts: the app's name with the backup chip, search, four ways
- * to add or sign something, then the user's own things: favourites, folders and
- * the newest documents.
+ * to add or sign something, then the user's own things: what is due soon,
+ * favourites, folders and the newest documents.
  */
 @Composable
 internal fun HomeRoute(
@@ -181,6 +183,8 @@ private fun HomeDashboard(
     onRetryLoad: () -> Unit,
 ) {
     val entrance = rememberEntranceWindow()
+    val today = rememberToday()
+    val comingUp = remember(state.dated, today) { comingUp(state.dated, today) }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -189,6 +193,20 @@ private fun HomeDashboard(
     ) {
         item(key = "actions", contentType = "actions") {
             QuickActionsCard(onTool = onTool, modifier = Modifier.staggeredEntrance(0, entrance))
+        }
+        if (comingUp.isNotEmpty()) {
+            item(key = "coming_up", contentType = "coming_up") {
+                Column(Modifier.staggeredEntrance(1, entrance), verticalArrangement = Arrangement.spacedBy(ItemSpacing)) {
+                    SectionTitle(
+                        text = stringResource(R.string.feature_documents_coming_up),
+                        // Dates the phone only offers are not in that list.
+                        actionLabel = stringResource(R.string.feature_documents_see_all).takeIf { state.dated.any { it.reminder != null } },
+                        onAction = { onOpenLibrary(LibraryView.Reminders) },
+                        modifier = Modifier.padding(top = Spacing.md),
+                    )
+                    ComingUpCard(comingUp, today, onOpenDocument)
+                }
+            }
         }
         if (state.favorites.isNotEmpty()) {
             item(key = "favorites", contentType = "favorites") {

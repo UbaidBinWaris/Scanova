@@ -113,6 +113,8 @@ describe('request schemas', () => {
   it('requires at least one field when patching a document', () => {
     expect(UpdateDocumentRequestSchema.safeParse({}).success).toBe(false);
     expect(UpdateDocumentRequestSchema.safeParse({ tags: [] }).success).toBe(true);
+    expect(UpdateDocumentRequestSchema.safeParse({ note: '' }).success).toBe(true);
+    expect(UpdateDocumentRequestSchema.safeParse({ reminder: null }).success).toBe(true);
   });
 
   it('parses upload headers and lower-cases the checksum', () => {

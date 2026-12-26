@@ -13,6 +13,8 @@ class SyncRunner internal constructor(
     private val engine: SyncEngine,
     /** Called after a run that brought phone and server fully in line. */
     private val onComplete: () -> Unit = {},
+    /** Called after every run, also one that stopped early: what it changed so far is here to stay. */
+    private val afterRun: suspend () -> Unit = {},
 ) {
     private val mutex = Mutex()
 
@@ -20,6 +22,7 @@ class SyncRunner internal constructor(
     suspend fun run(restorePages: Boolean = true): SyncReport = mutex.withLock {
         val report = engine.run(restorePages)
         if (report.outcome == SyncOutcome.COMPLETE) onComplete()
+        afterRun()
         ScanovaLog.info(TAG, "sync_finished outcome=${report.outcome}")
         report
     }

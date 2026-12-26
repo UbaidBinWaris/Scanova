@@ -10,6 +10,8 @@ const DOCUMENT = {
   tags: [],
   folder: null,
   favorite: false,
+  note: '',
+  reminder: null,
   pageCount: 1,
   sizeBytes: 1024,
   contentSha256: null,

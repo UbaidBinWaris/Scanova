@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -37,8 +39,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,6 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -66,10 +72,12 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.scanova.core.common.result.AppError
 import app.scanova.core.data.documents.TRASH_RETENTION_DAYS
 import app.scanova.core.data.model.Document
+import app.scanova.core.data.model.Reminder
 import app.scanova.core.data.model.SyncState
 import app.scanova.core.designsystem.R as DesignR
 import app.scanova.core.designsystem.component.ErrorState
@@ -94,7 +102,9 @@ import app.scanova.feature.documents.common.SyncBadge
 import app.scanova.feature.documents.common.SyncBadgeKind
 import app.scanova.feature.documents.common.formatDate
 import app.scanova.feature.documents.common.hairline
+import app.scanova.feature.documents.common.rememberNotificationAccess
 import app.scanova.feature.documents.common.syncBadgeKind
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 
 /**
@@ -119,7 +129,26 @@ internal fun ViewerRoute(
         if (state.closed) onBack()
     }
 
+    LifecycleResumeEffect(Unit) {
+        viewModel.onResumed()
+        onPauseOrDispose {}
+    }
+    val notificationAccess = rememberNotificationAccess(onAnswered = viewModel::onResumed)
+    val setReminder = { reminder: Reminder ->
+        viewModel.onSetReminder(reminder)
+        // The first moment at which it is plain what the notifications are for.
+        notificationAccess.ask()
+    }
+
     val snackbarHostState = remember { SnackbarHostState() }
+    val doneText = stringResource(R.string.feature_documents_reminder_done_message)
+    val undo = stringResource(R.string.feature_documents_undo)
+    LaunchedEffect(state.doneReminder) {
+        val done = state.doneReminder ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(doneText, actionLabel = undo, duration = SnackbarDuration.Long)
+        viewModel.onDoneShown()
+        if (result == SnackbarResult.ActionPerformed) viewModel.onSetReminder(done)
+    }
     val editUnavailableText = stringResource(R.string.feature_documents_edit_unavailable)
 
     val pages = state.content as? ViewerContent.Pages
@@ -190,6 +219,10 @@ internal fun ViewerRoute(
                     onRename = { viewModel.onShowDialog(ViewerDialog.RENAME) },
                     onEditTags = { viewModel.onShowDialog(ViewerDialog.TAGS) },
                     onMoveToFolder = { viewModel.onShowDialog(ViewerDialog.FOLDER) },
+                    hasReminder = document.reminder != null,
+                    onEditReminder = { viewModel.onShowDialog(ViewerDialog.REMINDER) },
+                    hasNote = document.note.isNotEmpty(),
+                    onEditNote = { viewModel.onShowDialog(ViewerDialog.NOTE) },
                     onSaveToDevice = { onSaveToDevice() },
                     onRetryUpload = viewModel::onRetryUpload,
                     onMoveToTrash = { viewModel.onShowDialog(ViewerDialog.TRASH) },
@@ -204,55 +237,66 @@ internal fun ViewerRoute(
                 .padding(padding),
         ) {
             if (!pageOnly) WorkingIndicator(state.isWorking)
-            if (document != null && !pageOnly && find == null) {
-                DocumentInfo(
-                    document = document,
-                    signedIn = state.signedIn,
-                    actionError = state.actionError,
-                    working = state.isWorking,
-                    onRetryUpload = viewModel::onRetryUpload,
-                )
-            }
-            // The desk the pages lie on.
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .background(MaterialTheme.colorScheme.surfaceContainer),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                ) {
-                    when (val content = state.content) {
-                        ViewerContent.Loading -> LoadingState(message = stringResource(R.string.feature_documents_viewer_loading))
-                        is ViewerContent.Failed -> ErrorState(message = content.error.message(), onRetry = viewModel::onRetryLoad)
-                        ViewerContent.PreviewUnsupported -> PreviewUnsupported(
-                            enabled = !state.isWorking,
-                            onShare = { document?.let { onShareDocument(it.id) } },
-                            onSaveToDevice = { onSaveToDevice() },
-                        )
-                        is ViewerContent.Pages -> PagePager(
-                            pages = content,
-                            pagerState = pagerState,
-                            loadPage = viewModel::pageBitmap,
-                            loadPageDetail = viewModel::pageDetail,
-                            find = find,
-                            pageOnly = pageOnly,
-                            onTogglePageOnly = { pageOnlyWanted = !pageOnlyWanted },
+            DetailsAndPages(
+                details = if (document == null || pageOnly || find != null) {
+                    null
+                } else {
+                    {
+                        DocumentInfo(
+                            document = document,
+                            signedIn = state.signedIn,
+                            actionError = state.actionError,
+                            working = state.isWorking,
+                            notificationsOff = state.notificationsOff,
+                            extrasActions = ExtrasActions(
+                                onEditReminder = { viewModel.onShowDialog(ViewerDialog.REMINDER) },
+                                onReminderDone = viewModel::onReminderDone,
+                                onAcceptSuggestion = { document.suggestedReminder?.let(setReminder) },
+                                onDismissSuggestion = viewModel::onDismissSuggestion,
+                                onTurnOnNotifications = notificationAccess.turnOn,
+                                onEditNote = { viewModel.onShowDialog(ViewerDialog.NOTE) },
+                            ),
+                            onRetryUpload = viewModel::onRetryUpload,
                         )
                     }
-                }
-                if (pages != null && pages.aspectRatios.size > 1 && !pageOnly && find == null) {
-                    ThumbnailStrip(pages = pages, pagerState = pagerState, loadPage = viewModel::pageBitmap)
+                },
+            ) { modifier ->
+                // The desk the pages lie on.
+                Column(modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    ) {
+                        when (val content = state.content) {
+                            ViewerContent.Loading -> LoadingState(message = stringResource(R.string.feature_documents_viewer_loading))
+                            is ViewerContent.Failed -> ErrorState(message = content.error.message(), onRetry = viewModel::onRetryLoad)
+                            ViewerContent.PreviewUnsupported -> PreviewUnsupported(
+                                enabled = !state.isWorking,
+                                onShare = { document?.let { onShareDocument(it.id) } },
+                                onSaveToDevice = { onSaveToDevice() },
+                            )
+                            is ViewerContent.Pages -> PagePager(
+                                pages = content,
+                                pagerState = pagerState,
+                                loadPage = viewModel::pageBitmap,
+                                loadPageDetail = viewModel::pageDetail,
+                                find = find,
+                                pageOnly = pageOnly,
+                                onTogglePageOnly = { pageOnlyWanted = !pageOnlyWanted },
+                            )
+                        }
+                    }
+                    if (pages != null && pages.aspectRatios.size > 1 && !pageOnly && find == null) {
+                        ThumbnailStrip(pages = pages, pagerState = pagerState, loadPage = viewModel::pageBitmap)
+                    }
                 }
             }
         }
     }
 
     if (document != null) {
-        ViewerDialogs(state.dialog, document, state.folders, viewModel)
+        ViewerDialogs(state.dialog, document, state.folders, viewModel, onSetReminder = setReminder)
     }
 }
 
@@ -302,7 +346,27 @@ private fun WorkingIndicator(working: Boolean) {
     }
 }
 
-/** Date, pages, size and backup state; the tags; and anything that needs the user's attention. */
+/** The details above the pages. In a window too low for both, such as a phone on its side, they stand next to each other. */
+@Composable
+private fun DetailsAndPages(details: (@Composable () -> Unit)?, pages: @Composable (Modifier) -> Unit) {
+    // The window, not the room that is left: the keyboard must not turn the layout around.
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    if (windowHeight < StackedMinHeight) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (details != null) {
+                Column(modifier = Modifier.width(DetailsWidth).verticalScroll(rememberScrollState())) { details() }
+            }
+            pages(Modifier.weight(1f).fillMaxHeight())
+        }
+    } else {
+        Column(modifier = Modifier.fillMaxSize()) {
+            details?.invoke()
+            pages(Modifier.fillMaxWidth().weight(1f))
+        }
+    }
+}
+
+/** Date, pages, size and backup state; the tags; the reminder and the note; and anything that needs the user's attention. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DocumentInfo(
@@ -310,6 +374,8 @@ private fun DocumentInfo(
     signedIn: Boolean,
     actionError: AppError?,
     working: Boolean,
+    notificationsOff: Boolean,
+    extrasActions: ExtrasActions,
     onRetryUpload: () -> Unit,
 ) {
     Column(
@@ -340,6 +406,7 @@ private fun DocumentInfo(
                 document.tags.forEach { tag -> TagPill(tag) }
             }
         }
+        DocumentExtras(document, notificationsOff, enabled = !working, actions = extrasActions)
         if (document.syncState == SyncState.FAILED) {
             BackupFailedNotice(error = document.syncError, enabled = !working, onRetry = onRetryUpload)
         }
@@ -452,7 +519,13 @@ private fun PreviewUnsupported(enabled: Boolean, onShare: () -> Unit, onSaveToDe
 }
 
 @Composable
-private fun ViewerDialogs(dialog: ViewerDialog?, document: Document, folders: List<String>, viewModel: ViewerViewModel) {
+private fun ViewerDialogs(
+    dialog: ViewerDialog?,
+    document: Document,
+    folders: List<String>,
+    viewModel: ViewerViewModel,
+    onSetReminder: (Reminder) -> Unit,
+) {
     val cancel = stringResource(DesignR.string.core_designsystem_action_cancel)
     val save = stringResource(DesignR.string.core_designsystem_action_save)
     when (dialog) {
@@ -500,6 +573,18 @@ private fun ViewerDialogs(dialog: ViewerDialog?, document: Document, folders: Li
             onChoose = viewModel::onFolderChosen,
             onDismiss = viewModel::onDismissDialog,
         )
+        ViewerDialog.NOTE -> NoteDialog(
+            note = document.note,
+            onSave = viewModel::onSetNote,
+            onDismiss = viewModel::onDismissDialog,
+        )
+        ViewerDialog.REMINDER -> ReminderDialog(
+            // A date read on the document saves typing it.
+            initial = document.reminder ?: document.suggestedReminder?.takeIf { it.date >= LocalDate.now() },
+            isNew = document.reminder == null,
+            onSave = onSetReminder,
+            onDismiss = viewModel::onDismissDialog,
+        )
         ViewerDialog.TRASH -> AlertDialog(
             onDismissRequest = viewModel::onDismissDialog,
             title = { Text(stringResource(R.string.feature_documents_trash_title)) },
@@ -517,3 +602,9 @@ private fun ViewerDialogs(dialog: ViewerDialog?, document: Document, folders: Li
 }
 
 private val PreviewTileSize = 56.dp
+
+/** Below this height the pages would hardly be seen under the details. */
+private val StackedMinHeight = 480.dp
+
+/** The width of the details next to the pages: that of a small phone. */
+private val DetailsWidth = 320.dp

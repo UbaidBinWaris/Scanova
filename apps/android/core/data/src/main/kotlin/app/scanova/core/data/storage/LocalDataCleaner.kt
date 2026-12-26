@@ -3,6 +3,7 @@ package app.scanova.core.data.storage
 import android.content.Context
 import app.scanova.core.common.coroutines.AppDispatchers
 import app.scanova.core.common.log.ScanovaLog
+import app.scanova.core.data.reminders.Reminders
 import app.scanova.core.data.signature.SignatureStore
 import app.scanova.core.data.sync.SyncRunner
 import app.scanova.core.data.sync.SyncScheduler
@@ -20,10 +21,11 @@ class LocalDataCleaner internal constructor(
     private val dispatchers: AppDispatchers,
     private val syncRunner: SyncRunner,
     private val signatures: SignatureStore,
+    private val reminders: Reminders,
 ) {
     /**
      * Removes everything that belongs to the signed-in account: documents,
-     * pages, files, the saved signature and sync bookkeeping. The pairing and the app settings stay.
+     * pages, files, reminders, the saved signature and sync bookkeeping. The pairing and the app settings stay.
      * Runs under the sync lock, so a sync that was mid-way cannot put any of the
      * account's titles, tags or pull cursor back after the wipe.
      */
@@ -32,6 +34,8 @@ class LocalDataCleaner internal constructor(
         syncRunner.exclusive {
             database.documentDao().deleteAll()
             database.syncMetaDao().deleteAll()
+            // Finds no document any more, so it takes back every notification and the next wake-up.
+            reminders.refresh()
             withContext(dispatchers.io) {
                 vault.deleteAllFiles()
                 exports.deleteAll()
@@ -63,6 +67,7 @@ class LocalDataCleaner internal constructor(
     suspend fun resetAfterKeyLoss() = withContext(dispatchers.io) {
         ScanovaLog.error(TAG, "local_keys_unrecoverable_resetting")
         syncScheduler.cancelAll()
+        reminders.forgetAll()
         runCatching { database.close() }
         context.deleteDatabase(ScanovaDatabase.FILE_NAME)
         vault.deleteAllFiles()

@@ -2,6 +2,7 @@ package app.scanova.core.data.model
 
 import app.scanova.core.common.result.AppError
 import java.time.Instant
+import java.time.LocalDate
 
 /** Where a document stands between this phone and the server (docs/ARCHITECTURE.md §9). */
 enum class SyncState {
@@ -21,6 +22,32 @@ enum class SyncState {
     PENDING_DELETE,
 }
 
+/** What happens on the day of a [Reminder]. The names are the server's. */
+enum class ReminderKind {
+    /** Something has to be done or paid by then. */
+    DUE,
+
+    /** Something runs out: a card, a passport, a warranty. */
+    EXPIRY,
+
+    /** Anything else worth remembering. */
+    OTHER,
+    ;
+
+    companion object {
+        /** The kind called [name]; one a newer server may have added counts as [OTHER]. */
+        fun of(name: String?): ReminderKind = entries.firstOrNull { it.name == name } ?: OTHER
+    }
+}
+
+/** A day to remember about a document. */
+data class Reminder(
+    val date: LocalDate,
+    val kind: ReminderKind,
+    /** How many days earlier the phone already speaks up; 0 for on the day only. */
+    val daysBefore: Int = 0,
+)
+
 data class Document(
     val id: String,
     val title: String,
@@ -30,7 +57,7 @@ data class Document(
     val capturedAt: Instant,
     val updatedAt: Instant,
     val syncState: SyncState,
-    /** Title, tags, folder, favourite or trash were changed here and the change has not reached the server yet. */
+    /** Something other than the pages was changed here and the change has not reached the server yet. */
     val hasUnsyncedChanges: Boolean,
     /** Why the last upload failed, when [syncState] is [SyncState.FAILED]. */
     val syncError: AppError?,
@@ -41,6 +68,11 @@ data class Document(
     val favorite: Boolean = false,
     /** When the document was moved to the trash; null while it is in the library. */
     val trashedAt: Instant? = null,
+    /** What the user wrote about the document; empty for nothing. */
+    val note: String = "",
+    val reminder: Reminder? = null,
+    /** A due or expiry date the phone read on the document and offers as a reminder. Never set with [reminder]. */
+    val suggestedReminder: Reminder? = null,
 )
 
 data class DocumentPage(

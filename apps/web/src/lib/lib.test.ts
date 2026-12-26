@@ -193,6 +193,8 @@ describe('document sorting', () => {
     tags: [],
     folder: null,
     favorite: false,
+    note: '',
+    reminder: null,
     pageCount: 1,
     sizeBytes,
     contentSha256: null,

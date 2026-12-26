@@ -1,11 +1,19 @@
 import { z } from 'zod';
 import { IsoDateTimeSchema, PageQuerySchema, UuidSchema, utf8ByteLength } from './common.js';
-import { DocumentStatusSchema, OcrStatusSchema, TextSourceSchema } from './enums.js';
+import {
+  DocumentStatusSchema,
+  OcrStatusSchema,
+  ReminderKindSchema,
+  TextSourceSchema,
+} from './enums.js';
 
 export const MAX_TITLE_LENGTH = 200;
 export const MAX_TAGS = 32;
 export const MAX_TAG_LENGTH = 64;
 export const MAX_FOLDER_LENGTH = 80;
+export const MAX_NOTE_LENGTH = 2000;
+/** The earliest a reminder can come before its day. */
+export const MAX_REMINDER_DAYS_BEFORE = 365;
 export const MAX_PAGE_COUNT = 10_000;
 /** `clientOcrText` limit: 1 MiB of UTF-8 (§7.3). */
 export const MAX_CLIENT_OCR_TEXT_BYTES = 1_048_576;
@@ -26,12 +34,33 @@ export const DocumentFolderSchema = z
   .nullable()
   .transform((name) => (name === null || name === '' ? null : name));
 
+/** The person's own words about the document. Empty means "no note". */
+export const DocumentNoteSchema = z.string().trim().max(MAX_NOTE_LENGTH);
+
+/**
+ * A day the person wants to be reminded of. It is a calendar day without a time
+ * zone ("due on the 12th" is the 12th wherever the phone is). The phone reminds
+ * `daysBefore` that day, and on the day itself.
+ */
+export const DocumentReminderSchema = z.object({
+  date: z.iso.date(),
+  kind: ReminderKindSchema,
+  daysBefore: z.number().int().min(0).max(MAX_REMINDER_DAYS_BEFORE),
+});
+export type DocumentReminder = z.infer<typeof DocumentReminderSchema>;
+
 export const DocumentSchema = z.object({
   id: UuidSchema,
   title: z.string(),
   tags: z.array(z.string()),
   folder: z.string().nullable(),
   favorite: z.boolean(),
+  /**
+   * Empty when there is none, never null: phones cannot tell null from missing, and
+   * a missing note is how they recognise a server from before notes and reminders.
+   */
+  note: z.string(),
+  reminder: DocumentReminderSchema.nullable(),
   pageCount: z.number().int().nonnegative(),
   sizeBytes: z.number().int().nonnegative().nullable(),
   contentSha256: z.string().nullable(),
@@ -70,6 +99,8 @@ export const CreateDocumentRequestSchema = z.object({
   tags: DocumentTagsSchema.optional(),
   folder: DocumentFolderSchema.optional(),
   favorite: z.boolean().optional(),
+  note: DocumentNoteSchema.optional(),
+  reminder: DocumentReminderSchema.nullable().optional(),
   clientOcrText: z
     .string()
     .refine(
@@ -86,11 +117,14 @@ export const UpdateDocumentRequestSchema = z
     tags: DocumentTagsSchema.optional(),
     folder: DocumentFolderSchema.optional(),
     favorite: z.boolean().optional(),
+    note: DocumentNoteSchema.optional(),
+    /** `null` takes the reminder away. */
+    reminder: DocumentReminderSchema.nullable().optional(),
     /** `true` puts the document in the trash, `false` takes it out again. */
     trashed: z.boolean().optional(),
   })
   .refine((value) => Object.values(value).some((field) => field !== undefined), {
-    message: 'Provide a title, tags, a folder, favorite or trashed to change.',
+    message: 'Provide a title, tags, a folder, favorite, a note, a reminder or trashed to change.',
   });
 export type UpdateDocumentRequest = z.infer<typeof UpdateDocumentRequestSchema>;
 

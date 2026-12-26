@@ -6,6 +6,7 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
 import app.scanova.core.database.ScanovaDatabase
 import app.scanova.core.database.dao.DocumentDao
+import app.scanova.core.database.dao.ReminderDao
 import app.scanova.core.database.dao.SyncMetaDao
 import app.scanova.core.database.dao.TextIndexDao
 import app.scanova.core.security.keys.DatabasePassphraseStore
@@ -57,4 +58,7 @@ internal object DatabaseModule {
 
     @Provides
     fun provideTextIndexDao(database: ScanovaDatabase): TextIndexDao = database.textIndexDao()
+
+    @Provides
+    fun provideReminderDao(database: ScanovaDatabase): ReminderDao = database.reminderDao()
 }

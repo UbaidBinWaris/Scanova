@@ -30,6 +30,15 @@ class TextIndexerTest {
         Thank you for shopping with us!
     """.trimIndent()
 
+    private val billText = """
+        K-ELECTRIC
+        ELECTRICITY BILL
+        Billing Month: OCT 2026
+        Issue Date: 05/11/2026
+        Due Date: 20/11/2026
+        Units Consumed 330
+    """.trimIndent()
+
     private val dao = FakeTextIndexDao()
     private val sync = CountingSyncScheduler()
     private val now = Instant.parse("2026-11-16T12:00:00Z")
@@ -235,6 +244,43 @@ class TextIndexerTest {
         indexer().run()
 
         assertEquals("Receipt – Imtiaz Store – 16 Nov 2026 (pages 1–2)", dao.documents.getValue("d1").title)
+    }
+
+    @Test
+    fun `the day a bill is due is offered as a reminder, on this phone only`() = runTest {
+        dao.add(
+            document("d1", title = "Electricity", tags = listOf("Bill"), ocrText = billText, remoteCreated = true, state = LocalSyncState.SYNCED),
+            page("p1", "d1", 0, billText),
+        )
+
+        indexer().run()
+
+        val document = dao.documents.getValue("d1")
+        assertEquals("2026-11-20", document.suggestedDate)
+        assertEquals("DUE", document.suggestedKind)
+        assertNull(document.reminderDate)
+        assertFalse(document.metadataDirty)
+        assertEquals(0, sync.requests)
+    }
+
+    @Test
+    fun `documents analysed before get the offer once, and one with a reminder gets none`() = runTest {
+        dao.add(document("d1", title = "Electricity", ocrText = billText, analysisVersion = 1), page("p1", "d1", 0, billText))
+        dao.add(
+            document("d2", title = "Electricity", ocrText = billText, analysisVersion = 1).copy(reminderDate = "2026-11-18", reminderKind = "DUE"),
+            page("p2", "d2", 0, billText),
+        )
+
+        indexer().run()
+
+        assertEquals("2026-11-20", dao.documents.getValue("d1").suggestedDate)
+        // The type tag was taken off by hand after the first analysis: it stays off.
+        assertEquals(emptyList<String>(), decodeTags(dao.documents.getValue("d1").tags))
+        assertNull(dao.documents.getValue("d2").suggestedDate)
+
+        dao.documents["d1"] = dao.documents.getValue("d1").copy(suggestedDate = null, suggestedKind = null)
+        indexer().run()
+        assertNull(dao.documents.getValue("d1").suggestedDate)
     }
 
     @Test

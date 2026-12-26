@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Reminders, notes, the filter, and changing several documents at once. -->
+<resources>
+    <!-- What a reminder says, on the document and in the notification. %1$s is a date such as "12 Jan 2027". -->
+    <string name="feature_documents_reminder_due">Due %1$s</string>
+    <string name="feature_documents_reminder_due_today">Due today</string>
+    <string name="feature_documents_reminder_due_tomorrow">Due tomorrow</string>
+    <string name="feature_documents_reminder_due_past">Was due %1$s</string>
+    <string name="feature_documents_reminder_expires">Expires %1$s</string>
+    <string name="feature_documents_reminder_expires_today">Expires today</string>
+    <string name="feature_documents_reminder_expires_tomorrow">Expires tomorrow</string>
+    <string name="feature_documents_reminder_expired">Expired %1$s</string>
+    <string name="feature_documents_reminder_other">Reminder %1$s</string>
+    <string name="feature_documents_reminder_other_today">Reminder today</string>
+    <string name="feature_documents_reminder_other_tomorrow">Reminder tomorrow</string>
+    <!-- How far away the day is, after the words above: "Due 12 Jan 2027 · in 17 days". -->
+    <plurals name="feature_documents_reminder_in_days">
+        <item quantity="one">in %1$d day</item>
+        <item quantity="other">in %1$d days</item>
+    </plurals>
+    <string name="feature_documents_reminder_yesterday">yesterday</string>
+    <plurals name="feature_documents_reminder_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+
+    <!-- Setting a reminder -->
+    <string name="feature_documents_reminder_add">Add reminder</string>
+    <string name="feature_documents_reminder_change">Change reminder</string>
+    <string name="feature_documents_reminder_save">Save reminder</string>
+    <string name="feature_documents_reminder_kind">What for</string>
+    <string name="feature_documents_reminder_kind_due">Something is due</string>
+    <string name="feature_documents_reminder_kind_expiry">Something runs out</string>
+    <string name="feature_documents_reminder_kind_other">Something else</string>
+    <string name="feature_documents_reminder_day">Day</string>
+    <string name="feature_documents_reminder_day_choose">Choose a day</string>
+    <!-- The button under the calendar. -->
+    <string name="feature_documents_day_confirm">Choose this day</string>
+    <string name="feature_documents_reminder_day_passed">This day has passed. Choose today or a later day.</string>
+    <string name="feature_documents_reminder_before">Remind me</string>
+    <string name="feature_documents_reminder_before_none">On the day</string>
+    <plurals name="feature_documents_reminder_before_days">
+        <item quantity="one">%1$d day before</item>
+        <item quantity="other">%1$d days before</item>
+    </plurals>
+    <string name="feature_documents_reminder_before_week">1 week before</string>
+    <string name="feature_documents_reminder_before_month">1 month before</string>
+    <string name="feature_documents_reminder_before_hint">And once more on the day itself. Always in the morning, around nine.</string>
+    <string name="feature_documents_reminder_on_day_hint">In the morning, around nine.</string>
+    <!-- Takes the reminder away: the bill is paid, the passport renewed. -->
+    <string name="feature_documents_reminder_done">Done</string>
+    <string name="feature_documents_reminder_done_message">Reminder done</string>
+    <!-- The phone read the date on the document and offers to remind of it. -->
+    <string name="feature_documents_reminder_suggested">Found on this document</string>
+    <string name="feature_documents_reminder_accept">Remind me</string>
+    <string name="feature_documents_reminder_dismiss">Do not suggest this date</string>
+    <string name="feature_documents_notifications_off">Notifications are off, so Scanova cannot remind you.</string>
+    <string name="feature_documents_notifications_turn_on">Turn on</string>
+
+    <!-- Note -->
+    <string name="feature_documents_note">Note</string>
+    <string name="feature_documents_note_add">Add note</string>
+    <string name="feature_documents_note_edit">Edit note</string>
+    <string name="feature_documents_note_save">Save note</string>
+    <string name="feature_documents_note_hint">Anything worth remembering: a customer number, who to call. You can search for it later.</string>
+    <!-- %1$d of %2$d letters used. -->
+    <string name="feature_documents_note_length">%1$d of %2$d characters</string>
+
+    <!-- Home: documents whose day is near. -->
+    <string name="feature_documents_coming_up">Coming up</string>
+    <!-- After the date the phone found: "Due 12 Jan 2027 · Set a reminder?" -->
+    <string name="feature_documents_coming_up_offer">Set a reminder?</string>
+
+    <!-- Files: the documents with a reminder, by date. -->
+    <string name="feature_documents_view_reminders">Reminders</string>
+    <string name="feature_documents_reminders_empty_title">Nothing to remember</string>
+    <string name="feature_documents_reminders_empty_body">Open a document, tap “More” and then “Add reminder”. Scanova tells you when a bill is due or a passport expires.</string>
+
+    <!-- Filter -->
+    <string name="feature_documents_filter">Filter</string>
+    <!-- Read by screen readers for the filter button while a filter is on. -->
+    <string name="feature_documents_filter_on">Filter, on</string>
+    <string name="feature_documents_filter_type">Type</string>
+    <string name="feature_documents_filter_tags">Tags</string>
+    <string name="feature_documents_filter_scanned">Scanned</string>
+    <string name="feature_documents_filter_any_time">Any time</string>
+    <string name="feature_documents_filter_week">Last 7 days</string>
+    <string name="feature_documents_filter_month">Last 30 days</string>
+    <string name="feature_documents_filter_this_year">This year</string>
+    <string name="feature_documents_filter_last_year">Last year</string>
+    <string name="feature_documents_filter_dates">Chosen dates</string>
+    <string name="feature_documents_filter_from">From</string>
+    <string name="feature_documents_filter_to">Until</string>
+    <!-- %1$s and %2$s are dates. -->
+    <string name="feature_documents_filter_between">%1$s – %2$s</string>
+    <string name="feature_documents_filter_since">From %1$s</string>
+    <string name="feature_documents_filter_until">Until %1$s</string>
+    <string name="feature_documents_filter_clear">Clear filter</string>
+    <!-- On a removable chip; %1$s is what it filters by, such as "Bill". -->
+    <string name="feature_documents_filter_remove">%1$s, remove filter</string>
+    <!-- Closes the filter; the list behind it is filtered already. -->
+    <plurals name="feature_documents_filter_show">
+        <item quantity="one">Show %1$d document</item>
+        <item quantity="other">Show %1$d documents</item>
+    </plurals>
+    <string name="feature_documents_filter_empty_title">No document matches the filter</string>
+    <string name="feature_documents_filter_empty_body">Choose another type, tag or time, or clear the filter to see everything here.</string>
+
+    <!-- Tags of several documents -->
+    <plurals name="feature_documents_tags_several_title">
+        <item quantity="one">Tags of %1$d document</item>
+        <item quantity="other">Tags of %1$d documents</item>
+    </plurals>
+    <string name="feature_documents_tags_several_hint">Tap a tag to put it on all of them, tap it again to take it off.</string>
+    <!-- After a tag that only some of the picked documents have. -->
+    <string name="feature_documents_tags_on_some">%1$s · on some</string>
+    <string name="feature_documents_tags_new">New tag</string>
+    <string name="feature_documents_tags_add">Add tag</string>
+    <string name="feature_documents_tags_save">Save tags</string>
+    <string name="feature_documents_tags_saved">Tags saved</string>
+    <!-- %1$d is a number of letters. -->
+    <string name="feature_documents_tags_too_long">A tag can have at most %1$d characters.</string>
+
+    <!-- Renaming several documents -->
+    <plurals name="feature_documents_rename_several_title">
+        <item quantity="one">Rename %1$d document</item>
+        <item quantity="other">Rename %1$d documents</item>
+    </plurals>
+    <string name="feature_documents_rename_how">New titles made of</string>
+    <string name="feature_documents_rename_numbered">One name, numbered</string>
+    <string name="feature_documents_rename_numbered_hint">For example: Lease</string>
+    <string name="feature_documents_rename_name">Name</string>
+    <string name="feature_documents_rename_prefix">Words in front</string>
+    <string name="feature_documents_rename_prefix_hint">For example: Taxes 2026</string>
+    <string name="feature_documents_rename_preview">New titles</string>
+    <string name="feature_documents_rename_preview_numbered">New titles, from the oldest scan to the newest</string>
+    <!-- Read by screen readers before the old title. -->
+    <string name="feature_documents_rename_was">Was: %1$s</string>
+    <plurals name="feature_documents_rename_more">
+        <item quantity="one">and %1$d more</item>
+        <item quantity="other">and %1$d more</item>
+    </plurals>
+    <plurals name="feature_documents_renamed">
+        <item quantity="one">%1$d document renamed</item>
+        <item quantity="other">%1$d documents renamed</item>
+    </plurals>
+</resources>

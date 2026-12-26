@@ -7,6 +7,8 @@ import app.scanova.core.common.result.AppResult
 import app.scanova.core.common.util.TimeSource
 import app.scanova.core.data.model.Document
 import app.scanova.core.data.model.DocumentPage
+import app.scanova.core.data.model.Reminder
+import app.scanova.core.data.reminders.Reminders
 import app.scanova.core.data.storage.DocumentFiles
 import app.scanova.core.data.storage.ExportFiles
 import app.scanova.core.data.storage.FileNames
@@ -25,6 +27,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.GeneralSecurityException
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -62,6 +65,18 @@ interface DocumentRepository {
     suspend fun setFolder(id: String, folder: String): AppResult<Unit>
 
     suspend fun setFavorite(id: String, favorite: Boolean): AppResult<Unit>
+
+    /** Writes the document's note, or removes it when [note] is blank. */
+    suspend fun setNote(id: String, note: String): AppResult<Unit>
+
+    /**
+     * Sets the document's reminder, or removes it when null. The person who sets it knows what
+     * is due today, so this phone first speaks up on a later day.
+     */
+    suspend fun setReminder(id: String, reminder: Reminder?): AppResult<Unit>
+
+    /** The reminder the phone suggests for the document is not wanted. */
+    suspend fun dismissSuggestedReminder(id: String): AppResult<Unit>
 
     /**
      * Moves the document to the trash, on every device. Nothing is lost: [restore] brings it
@@ -125,6 +140,7 @@ internal class DocumentRepositoryImpl(
     private val syncRunner: SyncRunner,
     private val dispatchers: AppDispatchers,
     private val clock: TimeSource,
+    private val reminders: Reminders,
 ) : DocumentRepository {
 
     override fun observeDocuments(query: String): Flow<List<Document>> {
@@ -166,6 +182,23 @@ internal class DocumentRepositoryImpl(
     override suspend fun setFavorite(id: String, favorite: Boolean): AppResult<Unit> =
         edit(id) { it.copy(favorite = favorite) }
 
+    override suspend fun setNote(id: String, note: String): AppResult<Unit> {
+        val clean = note.replace("\r\n", "\n").trim().take(MAX_NOTE_LENGTH).trimEnd()
+        return edit(id) { it.copy(note = clean) }
+    }
+
+    override suspend fun setReminder(id: String, reminder: Reminder?): AppResult<Unit> {
+        val today = clock.now().atZone(ZoneId.systemDefault()).toLocalDate()
+        return edit(id) { it.withReminder(reminder, toldOn = today) }
+    }
+
+    override suspend fun dismissSuggestedReminder(id: String): AppResult<Unit> {
+        // Only this phone knows the suggestion: nothing to send.
+        dao.modify(id) { it.copy(suggestedDate = null, suggestedKind = null) }
+            ?: return AppResult.Failure(AppError.NotFound)
+        return AppResult.Success(Unit)
+    }
+
     override suspend fun moveToTrash(id: String): AppResult<Unit> =
         edit(id) { it.copy(trashedAt = it.trashedAt ?: clock.now().toEpochMilli()) }
 
@@ -177,7 +210,9 @@ internal class DocumentRepositoryImpl(
     }
 
     private suspend fun edit(id: String, change: (DocumentEntity) -> DocumentEntity): AppResult<Unit> {
+        var hadReminder = false
         val updated = dao.modify(id) { current ->
+            hadReminder = current.reminderDate != null
             val changed = change(current)
             if (changed == current) {
                 current
@@ -191,6 +226,8 @@ internal class DocumentRepositoryImpl(
             }
         } ?: return AppResult.Failure(AppError.NotFound)
         if (updated.metadataDirty) syncScheduler.requestSync()
+        // Set, changed or settled, or its document went to the trash or came back.
+        if (hadReminder || updated.reminderDate != null) reminders.refresh()
         return AppResult.Success(Unit)
     }
 
@@ -211,6 +248,7 @@ internal class DocumentRepositoryImpl(
             documentFiles.deleteFilesOnly(updated.id)
             syncScheduler.requestSync()
         }
+        if (updated.reminderDate != null) reminders.refresh()
         return AppResult.Success(Unit)
     }
 
@@ -341,12 +379,15 @@ internal class DocumentRepositoryImpl(
 
     private companion object {
         const val TAG = "Documents"
-        const val MAX_TITLE_LENGTH = 200
-        const val MAX_TAGS = 20
-        const val MAX_TAG_LENGTH = 40
         val UPLOADING = app.scanova.core.data.model.SyncState.UPLOADING
     }
 }
+
+/** Limits of the server's API; the forms keep to them too. */
+const val MAX_TITLE_LENGTH: Int = 200
+const val MAX_TAGS: Int = 20
+const val MAX_TAG_LENGTH: Int = 40
+const val MAX_NOTE_LENGTH: Int = 2000
 
 /** The file name to suggest when the user saves a copy of a document titled [title]. */
 fun exportDisplayName(title: String): String = exportFileName(title)

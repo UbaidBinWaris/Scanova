@@ -115,7 +115,7 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
         if (!state.signedIn) navController.navigate(ServerDestination(code))
     }
 
-    // The share menu, a shortcut or the quick-settings tile.
+    // The share menu, a shortcut, the quick-settings tile or a reminder.
     LaunchedEffect(state.pendingRequest) {
         val request = state.pendingRequest ?: return@LaunchedEffect
         rootViewModel.onEntryRequestStarted()
@@ -124,6 +124,7 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
             EntryRequest.ScanIdCard -> navController.navigateToScan(idCard = true)
             EntryRequest.ChooseFiles -> navController.navigateToTool(AppTool.IMPORT_FILES)
             is EntryRequest.ImportFiles -> navController.navigateToImport(request.uris)
+            is EntryRequest.OpenDocument -> navController.navigateToDocument(request.documentId)
         }
     }
 

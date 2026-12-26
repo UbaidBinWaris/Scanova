@@ -5,6 +5,7 @@ import app.scanova.core.common.result.AppError
 import app.scanova.core.common.result.AppResult
 import app.scanova.core.common.util.sha256
 import app.scanova.core.common.util.toHex
+import app.scanova.core.data.model.Reminder
 import app.scanova.core.data.model.SyncState
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -30,9 +31,11 @@ internal fun localDocument(
     folder: String = "",
     favorite: Boolean = false,
     trashed: Boolean = false,
+    note: String = "",
+    reminder: Reminder? = null,
 ) = SyncDocument(
     id = id,
-    metadata = SyncMetadata(title, tags, folder, favorite, trashed),
+    metadata = SyncMetadata(title, tags, folder, favorite, trashed, note, reminder),
     pageCount = 2,
     capturedAtIso = "2026-11-10T09:00:00Z",
     ocrText = ocrText,
@@ -61,6 +64,7 @@ internal fun remoteDocument(
     contentSha256: String? = "ab".repeat(32),
     pagesUpdatedAt: String? = null,
     organisation: RemoteOrganisation? = RemoteOrganisation(folder = "", favorite = false, trashedAtIso = null),
+    notes: RemoteNotes? = RemoteNotes(note = "", reminder = null),
 ) = RemoteDocument(
     id = id,
     title = title,
@@ -76,6 +80,7 @@ internal fun remoteDocument(
     updatedAtIso = updatedAt,
     deleted = deleted,
     organisation = organisation,
+    notes = notes,
     pagesUpdatedAtIso = pagesUpdatedAt,
 )
 
@@ -126,6 +131,7 @@ internal class FakeSyncStore(vararg initial: SyncDocument) : SyncStore, PageStor
     val removed = mutableListOf<String>()
     var cursor: String? = null
     var backfilled = false
+    var notesQueued = false
 
     fun state(id: String): SyncState? = documents[id]?.state
 
@@ -197,6 +203,17 @@ internal class FakeSyncStore(vararg initial: SyncDocument) : SyncStore, PageStor
                 hasSearchablePdf = remote.hasSearchablePdf,
             )
         }
+    }
+
+    override suspend fun meetNotes(): Boolean {
+        if (notesQueued) return false
+        notesQueued = true
+        if (cursor != null) cursor = PULL_FROM_THE_START
+        val unsent = documents.values.filter {
+            it.state == SyncState.SYNCED && !it.metadataDirty && (it.metadata.note.isNotEmpty() || it.metadata.reminder != null)
+        }
+        unsent.forEach { documents[it.id] = it.copy(metadataDirty = true) }
+        return true
     }
 
     override suspend fun setOcrText(id: String, text: String) {
@@ -289,6 +306,8 @@ internal class FakeSyncStore(vararg initial: SyncDocument) : SyncStore, PageStor
         folder = remote.organisation?.folder ?: folder,
         favorite = remote.organisation?.favorite ?: favorite,
         trashed = remote.organisation?.let { it.trashedAtIso != null } ?: trashed,
+        note = remote.notes?.note ?: note,
+        reminder = if (remote.notes != null) remote.notes.reminder else reminder,
     )
 
     private fun SyncDocument.progress() = SyncProgress(

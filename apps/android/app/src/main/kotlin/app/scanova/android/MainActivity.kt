@@ -47,8 +47,10 @@ class MainActivity : FragmentActivity() {
         // someone who blocks them is never exposed during start-up.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
-        // Only on a fresh start: a recreated activity must not replay the link or the request.
-        if (savedInstanceState == null) handleIntent(intent)
+        // Only on a fresh start: an activity recreated, or picked from the recent apps, must not
+        // replay the link or the request.
+        val fromRecentApps = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromRecentApps) handleIntent(intent)
         setContent {
             val blockScreenshots by themeViewModel.blockScreenshots.collectAsStateWithLifecycle()
             LaunchedEffect(blockScreenshots) {

@@ -8,6 +8,8 @@ import { UuidSchema } from '@scanova/contracts/common';
 import {
   CreateDocumentRequestSchema,
   DocumentFolderSchema,
+  DocumentNoteSchema,
+  DocumentReminderSchema,
   DocumentTagsSchema,
   DocumentTitleSchema,
   MAX_TAGS,
@@ -104,9 +106,30 @@ export const CreateDocumentInputSchema = CreateDocumentRequestSchema.pick({
 export type CreateDocumentValues = z.input<typeof CreateDocumentInputSchema>;
 
 export const DocumentTagsInputSchema = z.object({ id: UuidSchema, tags: DocumentTagsSchema });
-export const DocumentFolderInputSchema = z.object({ id: UuidSchema, folder: DocumentFolderSchema });
 export const DocumentFavoriteInputSchema = z.object({ id: UuidSchema, favorite: z.boolean() });
 export const DocumentTrashedInputSchema = z.object({ id: UuidSchema, trashed: z.boolean() });
+export const DocumentNoteInputSchema = z.object({ id: UuidSchema, note: DocumentNoteSchema });
+export const DocumentReminderInputSchema = z.object({
+  id: UuidSchema,
+  reminder: DocumentReminderSchema.nullable(),
+});
+
+/** How many documents one request changes; a larger selection is sent in several. */
+export const DOCUMENTS_PER_CHANGE = 20;
+
+const DocumentChangeSchema = z.object({
+  id: UuidSchema,
+  title: DocumentTitleSchema.optional(),
+  tags: DocumentTagsSchema.optional(),
+  folder: DocumentFolderSchema.optional(),
+  favorite: z.boolean().optional(),
+  trashed: z.boolean().optional(),
+});
+/** One change for each of several documents. */
+export type DocumentChange = z.input<typeof DocumentChangeSchema>;
+
+export const DocumentChangesSchema = z.array(DocumentChangeSchema).min(1).max(DOCUMENTS_PER_CHANGE);
+export const DocumentIdsSchema = z.array(UuidSchema).min(1).max(DOCUMENTS_PER_CHANGE);
 
 /** Tags typed by a person: trimmed, case-insensitively unique, within the API's limits. */
 export function normaliseTags(tags: readonly string[]): string[] {

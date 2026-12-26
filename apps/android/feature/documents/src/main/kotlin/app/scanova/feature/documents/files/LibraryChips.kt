@@ -4,32 +4,31 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.feature.documents.R
+import app.scanova.feature.documents.common.ChipLabel
 
-/** The parts of the library side by side: everything, favourites, each folder, the trash. */
+/** The parts of the library side by side: everything, favourites, reminders once there are any, each folder, the trash. */
 @Composable
 internal fun LibraryChips(
     view: LibraryView,
     folders: List<String>,
+    hasReminders: Boolean,
     enabled: Boolean,
     onViewChange: (LibraryView) -> Unit,
     modifier: Modifier = Modifier,
@@ -37,6 +36,7 @@ internal fun LibraryChips(
     val views = buildList {
         add(LibraryView.All)
         add(LibraryView.Favorites)
+        if (hasReminders || view == LibraryView.Reminders) add(LibraryView.Reminders)
         folders.forEach { add(LibraryView.Folder(it)) }
         add(LibraryView.Trash)
     }
@@ -52,14 +52,7 @@ internal fun LibraryChips(
                 selected = option == view,
                 enabled = enabled,
                 onClick = { onViewChange(option) },
-                label = {
-                    Text(
-                        text = libraryViewLabel(option),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = ChipLabelMaxWidth),
-                    )
-                },
+                label = { ChipLabel(libraryViewLabel(option), maxLines = 1) },
                 leadingIcon = libraryViewIcon(option)?.let { icon ->
                     { Icon(icon, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
                 },
@@ -72,6 +65,7 @@ internal fun LibraryChips(
 internal fun libraryViewLabel(view: LibraryView): String = when (view) {
     LibraryView.All -> stringResource(R.string.feature_documents_view_all)
     LibraryView.Favorites -> stringResource(R.string.feature_documents_view_favorites)
+    LibraryView.Reminders -> stringResource(R.string.feature_documents_view_reminders)
     LibraryView.Trash -> stringResource(R.string.feature_documents_view_trash)
     is LibraryView.Folder -> view.name
 }
@@ -79,8 +73,8 @@ internal fun libraryViewLabel(view: LibraryView): String = when (view) {
 private fun libraryViewIcon(view: LibraryView): ImageVector? = when (view) {
     LibraryView.All -> null
     LibraryView.Favorites -> Icons.Rounded.Star
+    LibraryView.Reminders -> Icons.Rounded.Notifications
     LibraryView.Trash -> Icons.Rounded.Delete
     is LibraryView.Folder -> Icons.Rounded.Folder
 }
 
-private val ChipLabelMaxWidth = 160.dp

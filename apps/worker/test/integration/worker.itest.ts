@@ -210,10 +210,17 @@ interface SeededDocument {
 
 async function seedDocument(
   user: SeededUser,
-  options: { title?: string; clientText?: string; deletedAt?: Date; trashedAt?: Date } = {},
+  options: {
+    title?: string;
+    note?: string;
+    clientText?: string;
+    deletedAt?: Date;
+    trashedAt?: Date;
+  } = {},
 ): Promise<SeededDocument> {
   const id = randomUUID();
   const title = options.title ?? 'Scanned letter';
+  const note = options.note ?? null;
   const file = Buffer.concat([Buffer.from('%PDF-1.7\n'), randomBytes(150_000)]);
   await apiKeyring.createDocumentKey(user.id, id);
   const objectId = randomUUID();
@@ -222,13 +229,13 @@ async function seedDocument(
     const streamKey = deriveObjectKey(key, objectId);
     await objects.put({ objectKey, objectId, streamKey }, Readable.from([file]));
     return {
-      ...sealDocumentMetadata(key, id, { title, tags: [], folder: null }),
+      ...sealDocumentMetadata(key, id, { title, tags: [], folder: null, note, reminder: null }),
       textEnc:
         options.clientText === undefined ? null : sealDocumentText(key, id, options.clientText),
     };
   });
   const tokens = await apiKeyring.useIndexKey(user.id, (key) =>
-    documentSearchTokens(key, { title, tags: [], text: options.clientText ?? null }),
+    documentSearchTokens(key, { title, tags: [], note, text: options.clientText ?? null }),
   );
   const document = await database.document.create({
     data: {
@@ -236,6 +243,7 @@ async function seedDocument(
       userId: user.dbId,
       titleEnc: sealed.titleEnc,
       tagsEnc: sealed.tagsEnc,
+      noteEnc: sealed.noteEnc,
       pageCount: 1,
       capturedAt: new Date(),
       status: 'READY',
@@ -342,6 +350,7 @@ describe('OCR job', () => {
     const user = await seedUser();
     const document = await seedDocument(user, {
       title: 'Water bill',
+      note: 'askneighbour first',
       clientText: 'phoneonly words',
     });
     engine.inputs = [];
@@ -390,7 +399,7 @@ describe('OCR job', () => {
     );
     expect(text).toBe('Recognised words from the server\nsecond page رسید');
 
-    // The blind index now covers title + server text, and no longer the phone-only word.
+    // The blind index now covers title, note and server text, and no longer the phone-only word.
     const tokens = new Set(
       row.searchTokens.map((entry) => Buffer.from(entry.token).toString('hex')),
     );
@@ -399,6 +408,7 @@ describe('OCR job', () => {
     expect(tokens.has(await tokenOf('recognised'))).toBe(true);
     expect(tokens.has(await tokenOf('رسید'))).toBe(true);
     expect(tokens.has(await tokenOf('water'))).toBe(true);
+    expect(tokens.has(await tokenOf('askneighbour'))).toBe(true);
     expect(tokens.has(await tokenOf('phoneonly'))).toBe(false);
 
     // Delivered twice: nothing happens.

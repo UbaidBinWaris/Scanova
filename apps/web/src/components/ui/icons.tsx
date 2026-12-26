@@ -63,6 +63,17 @@ export const FolderIcon = (props: IconProps): ReactNode => (
     <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
   </Icon>
 );
+export const BellIcon = (props: IconProps): ReactNode => (
+  <Icon {...props}>
+    <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0" />
+  </Icon>
+);
+export const NoteIcon = (props: IconProps): ReactNode => (
+  <Icon {...props}>
+    <path d="M5 4h14a1 1 0 0 1 1 1v9l-6 6H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1" />
+    <path d="M14 20v-6h6M8 9h8M8 13h3" />
+  </Icon>
+);
 export const PencilIcon = (props: IconProps): ReactNode => (
   <Icon {...props}>
     <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" />

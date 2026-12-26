@@ -2,11 +2,15 @@ package app.scanova.core.data.sync
 
 import app.scanova.core.common.result.AppResult
 import app.scanova.core.common.result.map
+import app.scanova.core.data.model.Reminder
+import app.scanova.core.data.model.ReminderKind
+import app.scanova.core.data.util.parseDayOrNull
 import app.scanova.core.network.ScanovaRemote
 import app.scanova.core.network.api.CreateDocumentRequest
 import app.scanova.core.network.api.DocumentDto
 import app.scanova.core.network.api.DocumentPageDto
 import app.scanova.core.network.api.DocumentPagesDto
+import app.scanova.core.network.api.DocumentReminderDto
 import app.scanova.core.network.api.PageInputDto
 import app.scanova.core.network.api.UpdateDocumentRequest
 import java.io.InputStream
@@ -30,6 +34,8 @@ internal class RemoteSyncApi(
                 tags = document.metadata.tags.takeIf { it.isNotEmpty() },
                 folder = document.metadata.folder.takeIf { it.isNotEmpty() },
                 favorite = document.metadata.favorite.takeIf { it },
+                note = document.metadata.note.takeIf { it.isNotEmpty() },
+                reminder = document.metadata.reminder?.toDto(),
                 clientOcrText = clientOcrText,
             ),
         ).map { it.toRemote() }
@@ -51,6 +57,11 @@ internal class RemoteSyncApi(
                 folder = metadata.folder,
                 favorite = metadata.favorite,
                 trashed = metadata.trashed,
+                note = metadata.note,
+                // An explicit null, not left out: that is how a reminder is removed.
+                reminder = metadata.reminder
+                    ?.let { RecipeJson.encodeToJsonElement(DocumentReminderDto.serializer(), it.toDto()) }
+                    ?: JsonNull,
             ),
         ).map { it.toRemote() }
 
@@ -111,8 +122,15 @@ internal class RemoteSyncApi(
         updatedAtIso = updatedAt,
         deleted = deletedAt != null,
         organisation = favorite?.let { RemoteOrganisation(folder.orEmpty(), it, trashedAt) },
+        notes = note?.let { RemoteNotes(it, reminder?.toReminder()) },
         pagesUpdatedAtIso = pagesUpdatedAt,
     )
+
+    /** Null for a day this phone cannot read: better no reminder than one on the wrong day. */
+    private fun DocumentReminderDto.toReminder(): Reminder? =
+        parseDayOrNull(date)?.let { Reminder(it, ReminderKind.of(kind), daysBefore) }
+
+    private fun Reminder.toDto(): DocumentReminderDto = DocumentReminderDto(date.toString(), kind.name, daysBefore)
 
     private fun DocumentPagesDto.toRemote(): RemotePageList =
         RemotePageList(pagesUpdatedAt, pages.sortedBy { it.position }.map { it.toRemote() })

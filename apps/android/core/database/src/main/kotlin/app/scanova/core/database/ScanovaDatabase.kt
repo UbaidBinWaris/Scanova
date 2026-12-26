@@ -4,6 +4,7 @@ import androidx.room3.AutoMigration
 import androidx.room3.Database
 import androidx.room3.RoomDatabase
 import app.scanova.core.database.dao.DocumentDao
+import app.scanova.core.database.dao.ReminderDao
 import app.scanova.core.database.dao.SyncMetaDao
 import app.scanova.core.database.dao.TextIndexDao
 import app.scanova.core.database.entity.DocumentEntity
@@ -22,7 +23,7 @@ import app.scanova.core.database.entity.SyncMetaEntity
         DocumentFtsEntity::class,
         SyncMetaEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
     autoMigrations = [
         // 2: pages keep their original and edit recipe; documents track page-list changes.
@@ -33,6 +34,8 @@ import app.scanova.core.database.entity.SyncMetaEntity
         AutoMigration(from = 3, to = 4),
         // 5: folders, favourites and the trash.
         AutoMigration(from = 4, to = 5),
+        // 6: a note (searchable) and a reminder on a document, and a reminder the phone suggests.
+        AutoMigration(from = 5, to = 6),
     ],
 )
 abstract class ScanovaDatabase : RoomDatabase() {
@@ -41,6 +44,8 @@ abstract class ScanovaDatabase : RoomDatabase() {
     abstract fun syncMetaDao(): SyncMetaDao
 
     abstract fun textIndexDao(): TextIndexDao
+
+    abstract fun reminderDao(): ReminderDao
 
     companion object {
         const val FILE_NAME = "scanova.db"

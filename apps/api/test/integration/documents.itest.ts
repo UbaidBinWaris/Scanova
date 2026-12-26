@@ -63,6 +63,8 @@ describe('creating documents', () => {
       tags: ['bills'],
       folder: null,
       favorite: false,
+      note: '',
+      reminder: null,
       pageCount: 2,
       sizeBytes: null,
       contentSha256: null,
@@ -547,6 +549,74 @@ describe('metadata, text, search and sync', () => {
     expect(
       (await hana.client.patch(`/api/v1/documents/${id}`, { folder: 'x'.repeat(81) })).status,
     ).toBe(400);
+  });
+
+  it('keeps a note and a reminder, encrypted, until they are taken away', async () => {
+    const nadia = await createMember(api);
+    const id = randomUUID();
+    const reminder = { date: '2027-01-12', kind: 'DUE', daysBefore: 3 };
+    const created = await nadia.client.post<Document>('/api/v1/documents', {
+      id,
+      title: 'Water bill',
+      pageCount: 1,
+      capturedAt: '2026-12-26T10:00:00.000Z',
+      note: '  Meter reading was wrong.\nCalled them on Monday.  ',
+      reminder,
+    });
+    expect(created.status).toBe(201);
+    expect(created.body!.data).toMatchObject({
+      note: 'Meter reading was wrong.\nCalled them on Monday.',
+      reminder,
+    });
+    const row = await mainDb().document.findUniqueOrThrow({ where: { publicId: id } });
+    expect(Buffer.from(row.noteEnc!).includes(Buffer.from('Meter'))).toBe(false);
+    expect(Buffer.from(row.reminderEnc!).includes(Buffer.from('2027'))).toBe(false);
+
+    const patch = async (change: object): Promise<Document> => {
+      const response = await nadia.client.patch<Document>(`/api/v1/documents/${id}`, change);
+      expect(response.status).toBe(200);
+      return response.body!.data;
+    };
+    const find = async (q: string): Promise<string[]> =>
+      (await nadia.client.get<Document[]>(`/api/v1/documents?q=${q}`)).body!.data.map(
+        (document) => document.id,
+      );
+    // The person's own words are found like the title is.
+    expect(await find('monday')).toEqual([id]);
+
+    // Changing one leaves the others alone.
+    expect(await patch({ title: 'Water bill January' })).toMatchObject({
+      note: 'Meter reading was wrong.\nCalled them on Monday.',
+      reminder,
+    });
+    expect(await find('monday')).toEqual([id]);
+    const later = { date: '2027-02-01', kind: 'OTHER', daysBefore: 0 };
+    expect(await patch({ reminder: later })).toMatchObject({ reminder: later });
+    expect(await patch({ note: 'Settled.' })).toMatchObject({ note: 'Settled.', reminder: later });
+    expect(await find('monday')).toEqual([]);
+
+    expect(await patch({ note: '' })).toMatchObject({ note: '', reminder: later });
+    expect(await patch({ reminder: null })).toMatchObject({ note: '', reminder: null });
+    expect(await mainDb().document.findUniqueOrThrow({ where: { publicId: id } })).toMatchObject({
+      noteEnc: null,
+      reminderEnc: null,
+    });
+  });
+
+  it('refuses notes and reminders that make no sense', async () => {
+    const { id } = await createDocument(alice, { file: null });
+    for (const change of [
+      { note: 'x'.repeat(2001) },
+      { note: null },
+      { reminder: { date: '2027-02-30', kind: 'DUE', daysBefore: 0 } },
+      { reminder: { date: '2027-02-01T10:00:00Z', kind: 'DUE', daysBefore: 0 } },
+      { reminder: { date: '2027-02-01', kind: 'BIRTHDAY', daysBefore: 0 } },
+      { reminder: { date: '2027-02-01', kind: 'DUE', daysBefore: 366 } },
+      { reminder: { date: '2027-02-01', kind: 'DUE' } },
+    ]) {
+      const response = await alice.client.patch(`/api/v1/documents/${id}`, change);
+      expect(response.status, JSON.stringify(change).slice(0, 80)).toBe(400);
+    }
   });
 
   it('puts documents in the trash and restores them complete', async () => {

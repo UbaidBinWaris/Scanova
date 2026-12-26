@@ -174,7 +174,7 @@ the config schema, and (if a container needs it) in `infra/compose.yaml`.
 | Data | At rest | In transit |
 |---|---|---|
 | Scanned files (PDF, searchable PDF, page originals, preview pictures) | AES-256-GCM, unique key per object, in Garage | TLS phone↔edge |
-| Titles, tags, folder names, OCR text, page edit recipes, e-mail, names, device names, audit payloads | AES-256-GCM per field, in PostgreSQL | TLS api↔postgres |
+| Titles, tags, folder names, notes, reminders, OCR text, page edit recipes, e-mail, names, device names, audit payloads | AES-256-GCM per field, in PostgreSQL | TLS api↔postgres |
 | Search index | keyed HMAC tokens (blind index), per user | — |
 | Passwords | Argon2id hashes | TLS |
 | Refresh tokens | SHA-256 hashes | TLS |
@@ -376,7 +376,7 @@ There are two databases. They share nothing but public UUIDs.
 | `users` | accounts | `email_index` (unique), `email_enc`, `name_enc`, `user_type`, `status`, `password_hash`, `must_change_password`, `recovery_code_hash` and `recovery_code_created_at` (null = no code), quota |
 | `sessions` | one per signed-in device | `client`, `refresh_token_hash`, device name and model (encrypted), `platform` and `app_version` (plain), `revoked_at`, `last_used_at` |
 | `spent_refresh_tokens` | hashes of every rotated-out refresh token | `session_id`, `token_hash`; a replay revokes the session |
-| `documents` | one per scan | `title_enc`, `tags_enc`, `folder_enc`, `favorite`, `page_count`, `status`, `ocr_status`, `pages_updated_at`, `trashed_at`, `deleted_at` |
+| `documents` | one per scan | `title_enc`, `tags_enc`, `folder_enc`, `note_enc` and `reminder_enc` (null = none), `favorite`, `page_count`, `status`, `ocr_status`, `pages_updated_at`, `trashed_at`, `deleted_at` |
 | `document_texts` | OCR text | `text_enc`, `source` (`CLIENT` \| `SERVER`) |
 | `file_objects` | one per stored PDF | `document_id`, `variant` (`ORIGINAL` \| `SEARCHABLE`), `object_key`, `size_bytes`, `sha256` |
 | `document_previews` | a small picture of the first page, for lists | `document_id` (unique), `source_object_id` (the PDF it was drawn from), `object_id`, `object_key`, `size_bytes`, `sha256` (all four null: that PDF has no page that can be drawn) |
@@ -399,6 +399,12 @@ phone and the browser do. Leaving the library has two steps:
 - `deleted_at`: deleted for good. Devices remove their copies at the next sync;
   the row stays that long as a tombstone, until the same job purges it
   `TRASH_RETENTION_DAYS` later.
+
+**Notes and reminders.** A document can carry one note (the person's own words, at most
+2,000 characters, found by the search) and one reminder: a calendar day without a time zone,
+what happens on it (`DUE`, `EXPIRY` or `OTHER`) and how many days earlier to say so the first
+time. Both are encrypted with the document's key, so the server knows neither that a bill is
+due nor when. Reminding is therefore the phone's work (§9); the server only stores and syncs.
 
 **Pages.** The phone keeps, per page, the untouched original photo, the recipe
 that turns it into the page (crop outline, rotation, filter and strength,
@@ -488,7 +494,11 @@ User     { id, email, name, userType: "ADMIN"|"MEMBER", status: "ACTIVE"|"DISABL
 Tokens   { accessToken, accessTokenExpiresAt, refreshToken, refreshTokenExpiresAt, user: User }
 Recovered { tokens: Tokens, recoveryCode: string }   // the next code, shown once
 Session  { id, deviceName, platform, model, createdAt, lastUsedAt, current: boolean }
-Document { id, title, tags: string[], folder: string|null, favorite: boolean, pageCount: number, sizeBytes: number|null,
+Reminder { date: "2027-01-12",            // a day, not a moment
+           kind: "DUE"|"EXPIRY"|"OTHER", daysBefore: 0–365 }
+Document { id, title, tags: string[], folder: string|null, favorite: boolean,
+           note: string,             // "" when there is none, never null (see below)
+           reminder: Reminder|null, pageCount: number, sizeBytes: number|null,
            contentSha256: string|null, status: "PENDING_UPLOAD"|"READY",
            ocrStatus: "NONE"|"PENDING"|"DONE"|"FAILED", hasSearchablePdf: boolean,
            hasPreview: boolean, capturedAt, createdAt, updatedAt,
@@ -528,9 +538,9 @@ DocumentPages { pagesUpdatedAt: string|null, pages: DocumentPage[] }   // pages 
 | `POST /ai/runtime/heartbeat` | owner | `?group=` | `AiRuntimeStatus`; keeps that switch's models loaded 15 more minutes |
 | `POST /ai/images/enhance` | owner | raw `image/jpeg` body, the flattened page (≤ 16 MB) | the cleaned JPEG (not enveloped, `Cache-Control: no-store`); only while the `image` switch is `READY`, otherwise `AI_NOT_READY` (§11.8) |
 | `GET /documents` | ✓ | `?limit&cursor&updatedSince&q&trashed` | `Document[]` |
-| `POST /documents` | ✓ | `{ id, title, pageCount, capturedAt, tags?, folder?, favorite?, clientOcrText? }` | `Document` (201; 200 if it already exists) |
+| `POST /documents` | ✓ | `{ id, title, pageCount, capturedAt, tags?, folder?, favorite?, note?, reminder?, clientOcrText? }` | `Document` (201; 200 if it already exists) |
 | `GET /documents/:id` | ✓ | | `Document` |
-| `PATCH /documents/:id` | ✓ | `{ title?, tags?, folder?, favorite?, trashed? }` | `Document` |
+| `PATCH /documents/:id` | ✓ | `{ title?, tags?, folder?, favorite?, note?, reminder?, trashed? }` | `Document` |
 | `DELETE /documents/:id` | ✓ | | `{ success: true }` (for good, on every device; the trash is `PATCH { trashed: true }`) |
 | `PUT /documents/:id/file` | ✓ | raw `application/pdf` body; headers `Content-Length`, `X-Content-SHA256` (hex) | `Document` |
 | `GET /documents/:id/file` | ✓ | `?variant=original\|searchable` | PDF bytes (not enveloped) |
@@ -550,10 +560,13 @@ Behaviour:
 - `folder: null` or `""` means no folder. Fields left out of a `PATCH` stay as they are.
   Clients of before folders ignore the new fields, and a phone takes a missing `favorite`
   as "this server does not know folders yet" and keeps its own values.
+- `note: ""` and `reminder: null` take them away. An answer always has a `note`, so that a
+  phone can tell a server from before notes and reminders by a missing one: it then keeps its
+  own, and sends them once the server is updated.
 - A server from before recovery codes has no `features.recovery` and answers its routes with
   404; the apps then point to the person who runs the server instead of offering a code.
 - `POST /me/password` with a wrong `currentPassword` answers 401 `INVALID_CREDENTIALS`. `q` is a
-  keyword search: every word must match (blind index over title, tags and OCR text).
+  keyword search: every word must match (blind index over title, tags, note and OCR text).
 - `PUT …/file` streams: body → SHA-256 check → encrypt → storage. It is never
   buffered whole. At most 2 uploads per user and 8 in total run at once (more
   answer 429 `RATE_LIMITED`), and a body that sends nothing for 60 s is cut off.
@@ -730,7 +743,7 @@ apps/android/
     ├── pairing/            # connect to another server (QR or manual)
     ├── auth/               # welcome, sign in, sign up, password change, recovery code
     ├── scan/               # camera, ID card, edge detection, filters, review, page editor
-    ├── documents/          # Home, Files, search, viewer, find in a document
+    ├── documents/          # Home, Files, search, filter, viewer, find in a document, notes, reminders
     ├── tools/              # Tools tab, share sheet, print, extract text, read aloud, code reader, import, merge, split
     └── settings/           # Me tab, settings, sessions, server, app lock
 ```
@@ -743,9 +756,9 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   work on the phone for free. The built-in server (`DefaultServer`, https://api.scanova.ubaidbinwaris.com,
   public certificate) is used until someone chooses another one in Settings, which is
   only possible while signed out. A first-launch welcome screen is shown once.
-- **Layout.** A bottom bar with four tabs — Home (search, quick actions, favourites,
-  folders, recent documents), Files (all documents, favourites, each folder, the trash:
-  sort, list/grid, multi-select), Tools (three groups: scan and import, PDF, read and share) and Me
+- **Layout.** A bottom bar with four tabs — Home (search, quick actions, up to
+  three documents whose day is near, favourites, folders, recent documents), Files (all documents,
+  favourites, reminders, each folder, the trash: sort, filter, list/grid, multi-select), Tools (three groups: scan and import, PDF, read and share) and Me
   (account, backup, appearance, scanning defaults) — around a round Scan button.
   Full-screen flows (camera, viewer, editor) slide the bar away. Light, dark or the
   phone's setting (Me → Appearance); switching cross-fades every colour. Tabs restore
@@ -754,10 +767,35 @@ another only through callbacks the app module wires (and the shared `AppTool` li
 - **Entry from outside.** Pictures and PDFs shared or opened from other apps, the
   launcher icon's shortcuts and the quick-settings tile all go through the invisible
   `EntryActivity`, which accepts only `content://` addresses that are not Scanova's own
-  and hands them to `MainActivity`. A share becomes an import like any other.
+  and hands them to `MainActivity`. A share becomes an import like any other. A request, and
+  the tap on a reminder, always arrives as a second intent after an ordinary start: Android
+  remembers the first intent of a task and would replay it later, for example after an update.
+- **Filter.** Files narrows the part of the library on screen by one tag and by when a
+  document was scanned (last 7 or 30 days, this or last year, or two chosen days). A document
+  type is a tag (below), so filtering by type is filtering by tag. The website offers the same.
+- **Several documents at once.** With documents selected: move, add and remove tags, rename,
+  trash. Renaming gives one name with a number, counted from the oldest scan ("Lease 01"), or
+  puts the same words in front, and shows the new titles before anything changes. Phone and
+  website plan these changes by the same rules (`SeveralLogic.kt`, `several.ts`).
+- **Reminders** (`core/data/reminders`). `ReminderRules` decides, `ReminderWorker` (WorkManager,
+  one wake-up at a time) wakes the phone, `ReminderNotifications` (app module) shows them:
+  - A reminder speaks up twice: `daysBefore` its day, and on the day, at nine in the morning. A
+    phone that was off, or got the reminder late, catches up between 9 and 21 o'clock and only
+    for a week. Each phone keeps for itself which day it has told of
+    (`documents.reminderNotifiedOn`, never synced), so every phone of an account reminds.
+  - Setting a reminder counts as told for that day. While notifications are not allowed nothing
+    counts as told, and the viewer says so under the reminder. The permission (`POST_NOTIFICATIONS`)
+    is asked for when the first reminder is saved, not before.
+  - "Done" in the notification takes the reminder away; the phone must be unlocked for it. With
+    the app lock on, the notification says what is due but not on which document, and has no
+    "Done". On the lock screen the title is hidden whenever the phone hides private content.
+  - WorkManager is inexact on purpose: some phones delay it to save battery, by minutes to
+    hours. In return the app needs no permission for exact alarms.
 - **Viewer.** Pinch or double-tap to zoom, full screen on tap. A zoomed page takes a drag
   only while it can still move that way; otherwise the pager turns the page. The sharp
-  picture for a zoomed page is at most 12 megapixels and exists only while zoomed.
+  picture for a zoomed page is at most 12 megapixels and exists only while zoomed. The
+  document's details (tags, reminder, note) stand above the page, and next to it in a window
+  lower than 480 dp, such as a phone on its side.
 - **Find in a document.** The search icon in the viewer marks every place where the words
   occur and steps through them, starting at the page on screen; a zoomed page moves to the
   place. Capitals and accents do not matter. The words are looked for as a phrase first; when
@@ -896,6 +934,10 @@ another only through callbacks the app module wires (and the shared `AppTool` li
     still automatic ("Scan …", "Imported …"). `documents.analysisVersion` records
     which version of the rules ran. The offline evaluation's honest number (a set
     never used for tuning) is 67 % type accuracy; untyped is the safe failure.
+  - *Dates worth a reminder.* `ReminderFinder` looks in the same text for the day a bill is
+    due or a card runs out: a date whose own words or heading say so, and only days that lie
+    ahead. The viewer offers it, to accept or to dismiss for good; nothing is remembered without
+    a yes. The offer (`documents.suggestedDate`) stays on the phone.
 - **Local storage.** Room on SQLCipher; database passphrase and file keys wrapped
   by a hardware-backed Android Keystore key. Page images and PDFs are encrypted
   with Tink streaming AEAD. Tokens live in an encrypted store. `allowBackup` is
@@ -906,8 +948,12 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   backoff, and pulls remote changes with `updatedSince`. Offline or 5xx returns a
   document to `LOCAL_ONLY` with a scheduled retry; `FAILED` means the server
   rejected it and the user must retry. Local edits win until pushed; server
-  deletions always win. Title, tags, folder, favourite and trash are one pushed change
-  (`PATCH`); a document trashed on one device leaves the library on all of them.
+  deletions always win. Title, tags, folder, favourite, note, reminder and trash are one
+  pushed change (`PATCH`); a document trashed on one device leaves the library on all of them.
+  The first time a phone meets a server that keeps notes and reminders it catches up in both
+  directions, once: it sends its own again (an older server had dropped them), and puts its
+  pull cursor back to 1970 to list everything (an older app had skipped them). Not to "no
+  cursor": such a list leaves out the documents that were deleted.
 - **Page backup.** Each page keeps its original photo, its recipe (`PageEdit`) and
   its current image; the PDF is built from the current images. After a document's
   PDF is on the server, sync sends the page list with the recipes
@@ -1344,14 +1390,18 @@ stay on the site host, served by the edge as before.
 
 ### 12.3 Member portal
 
-- **Documents** (`/app`): all documents, favourites, each folder and the trash
-  (`?view=`, `?folder=`), keyword search (`q`, the blind index: whole words) and sorting.
+- **Documents** (`/app`): all documents, favourites, reminders, each folder and the trash
+  (`?view=`, `?folder=`), a filter by tag and by when it was scanned (`?tag=`, `?scanned=`,
+  `?from=`, `?to=`), keyword search (`q`, the blind index: whole words) and sorting.
   Titles and folder names are encrypted at rest, so the browser loads the whole list — up
   to 5 000, in cursor pages of 200 — and groups and sorts it. Uploads still in progress
   (`PENDING_UPLOAD`) are hidden, like in the app. Each row shows the server's preview
   (`/app/documents/:id/preview`, streamed like the files; `?v=` is the start of the PDF's
   SHA-256, so a new version is a new address). After an upload the list asks again until
   the picture is there.
+- **Several documents at once:** move, tag, rename (with a preview of the new titles), trash;
+  in the trash, restore or delete for good. The browser sends them in batches, a server action
+  makes one API call per document, and what failed is counted and said.
 - **Uploading:** the "Upload files" button, or files dropped anywhere on the page; into the
   open folder. The browser does the preparation: it counts the PDF's pages with pdf.js
   (locked or damaged files are refused with the reason), turns a picture into a one-page
@@ -1364,7 +1414,7 @@ stay on the site host, served by the edge as before.
   request is raised to the API's 30 minutes (`server/upload-time.ts`).
 - **Document** (`/app/documents/:id`): the PDF rendered in the browser by pdf.js
   (page thumbnails, zoom, arrow keys), the text tab (`GET /text`), rename, tags,
-  folder, favourite, trash (with undo by restoring); deleting for good is offered only in
+  folder, note, reminder (the phone does the reminding), favourite, trash (with undo by restoring); deleting for good is offered only in
   the trash and asks first. Downloads: the PDF (and the
   searchable copy when there is one); **a page as JPEG**, rendered in the browser
   from the PDF at 300 dpi (at most 4096 px) — the page as it was finished on the

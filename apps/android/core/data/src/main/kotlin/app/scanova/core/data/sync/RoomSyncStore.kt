@@ -3,8 +3,10 @@ package app.scanova.core.data.sync
 import app.scanova.core.common.util.TimeSource
 import app.scanova.core.data.documents.decodeTags
 import app.scanova.core.data.documents.encodeTags
+import app.scanova.core.data.documents.reminder
 import app.scanova.core.data.documents.toDomain
 import app.scanova.core.data.documents.toLocal
+import app.scanova.core.data.documents.withReminder
 import app.scanova.core.data.storage.DocumentFiles
 import app.scanova.core.data.util.parseInstantOrNull
 import app.scanova.core.database.dao.DocumentDao
@@ -115,12 +117,24 @@ internal class RoomSyncStore(
 
     private fun DocumentEntity.withMetadataOf(remote: RemoteDocument, now: Long): DocumentEntity {
         val named = copy(title = remote.title, tags = encodeTags(remote.tags))
-        val organisation = remote.organisation ?: return named
-        return named.copy(
-            folder = organisation.folder,
-            favorite = organisation.favorite,
-            trashedAt = organisation.trashedAtIso?.let { parseInstantOrNull(it)?.toEpochMilli() ?: now },
-        )
+        val filed = remote.organisation?.let { organisation ->
+            named.copy(
+                folder = organisation.folder,
+                favorite = organisation.favorite,
+                trashedAt = organisation.trashedAtIso?.let { parseInstantOrNull(it)?.toEpochMilli() ?: now },
+            )
+        } ?: named
+        val notes = remote.notes ?: return filed
+        return filed.copy(note = notes.note).withReminder(notes.reminder)
+    }
+
+    override suspend fun meetNotes(): Boolean {
+        if (meta.get(NOTES_BACKFILL) != null) return false
+        documents.markNotesUnsent()
+        if (pullCursor() != null) setPullCursor(PULL_FROM_THE_START)
+        // Last: a run that dies before this does all of it again.
+        meta.put(SyncMetaEntity(NOTES_BACKFILL, "1"))
+        return true
     }
 
     override suspend fun setOcrText(id: String, text: String) {
@@ -238,6 +252,8 @@ internal class RoomSyncStore(
         folder = folder,
         favorite = favorite,
         trashed = trashedAt != null,
+        note = note,
+        reminder = reminder(),
     )
 
     private fun DocumentEntity.progress(): SyncProgress = SyncProgress(
@@ -304,6 +320,9 @@ internal class RoomSyncStore(
 
         /** Set once the documents restored before page restore existed were queued for it. */
         const val PAGES_BACKFILL = "pages.restore_backfill.v1"
+
+        /** Set once a server that keeps notes and reminders was seen, and older ones were queued for it. */
+        const val NOTES_BACKFILL = "notes.backfill.v1"
 
         /** Stays below SQLite's limit on bound variables per statement. */
         const val ID_QUERY_CHUNK = 500

@@ -6,6 +6,7 @@ import app.scanova.core.data.sync.SyncScheduler
 import app.scanova.core.database.dao.TextIndexDao
 import app.scanova.core.ml.insight.DocumentInsights
 import java.time.Duration
+import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 
@@ -54,8 +55,9 @@ internal data class IndexReport(
  *    on its own, compare-and-set on its image, so an edit or a restore that
  *    lands meanwhile always wins, and an interrupted run resumes where it
  *    stopped. The sync lock is never taken: sync never waits for this.
- * 2. **Type and title.** Documents whose text the rules have not looked at
- *    yet get [DocumentInsights] applied through [IndexRules.analysed].
+ * 2. **Type, title and dates to remember.** Documents whose text the rules
+ *    have not looked at yet get [DocumentInsights] applied through
+ *    [IndexRules.analysed].
  *
  * Each run is bounded ([maxPages], [budget]); [IndexReport.moreWork] says when
  * another run is needed. Nothing leaves the phone except through the normal,
@@ -143,9 +145,11 @@ internal class TextIndexer(
         var syncNeeded = false
         val documents = dao.documentsToAnalyse(IndexRules.ANALYSIS_VERSION, maxDocuments + 1)
         if (documents.size > maxDocuments) moreWork = true
+        val today = clock.now().atZone(ZoneId.systemDefault()).toLocalDate()
         for (document in documents.take(maxDocuments)) {
-            val insight = try {
-                DocumentInsights.analyze(document.ocrText)
+            val (insight, hint) = try {
+                val insight = DocumentInsights.analyze(document.ocrText)
+                insight to DocumentInsights.findReminder(IndexRules.typeOf(document, insight), document.ocrText, today)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: RuntimeException) {
@@ -158,7 +162,7 @@ internal class TextIndexer(
                 if (current.ocrText != document.ocrText || current.analysisVersion >= IndexRules.ANALYSIS_VERSION) {
                     null
                 } else {
-                    IndexRules.analysed(current, insight, clock.now().toEpochMilli())
+                    IndexRules.analysed(current, insight, hint, clock.now().toEpochMilli())
                 }
             } ?: continue
             analysed++

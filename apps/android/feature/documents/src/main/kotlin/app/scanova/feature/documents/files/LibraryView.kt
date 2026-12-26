@@ -11,12 +11,16 @@ internal sealed interface LibraryView {
 
     data class Folder(val name: String) : LibraryView
 
+    /** The documents with a reminder, the nearest day first. */
+    data object Reminders : LibraryView
+
     data object Trash : LibraryView
 
     /** As text, to survive the app being closed in the background. */
     fun save(): String = when (this) {
         All -> "all"
         Favorites -> "favorites"
+        Reminders -> "reminders"
         Trash -> "trash"
         is Folder -> FOLDER_PREFIX + name
     }
@@ -26,6 +30,7 @@ internal sealed interface LibraryView {
 
         fun restore(saved: String?): LibraryView = when {
             saved == "favorites" -> Favorites
+            saved == "reminders" -> Reminders
             saved == "trash" -> Trash
             saved != null && saved.startsWith(FOLDER_PREFIX) -> Folder(saved.removePrefix(FOLDER_PREFIX))
             else -> All
@@ -38,5 +43,10 @@ internal fun documentsIn(view: LibraryView, documents: List<Document>): List<Doc
     LibraryView.All -> documents
     LibraryView.Favorites -> documents.filter { it.favorite }
     is LibraryView.Folder -> documents.filter { isSameFolder(it.folder, view.name) }
+    LibraryView.Reminders -> byReminder(documents)
     LibraryView.Trash -> emptyList()
 }
+
+/** The documents that have a reminder: what is overdue first, then what comes next. */
+internal fun byReminder(documents: List<Document>): List<Document> =
+    documents.filter { it.reminder != null }.sortedWith(compareBy<Document> { it.reminder?.date }.thenBy { it.title }.thenBy { it.id })

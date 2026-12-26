@@ -1,18 +1,21 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { FolderIcon, StarIcon, TrashIcon } from '@/components/ui/icons';
+import { BellIcon, FolderIcon, StarIcon, TrashIcon } from '@/components/ui/icons';
 import { cn } from '@/lib/cn';
 import { ALL_DOCUMENTS, isSameView, type Folder, type LibraryView } from '@/lib/library';
 
-/** The parts of the library as a row of buttons: everything, favourites, each folder, the trash. */
+/** The parts of the library as a row of buttons: everything, favourites, reminders, each folder, the trash. */
 export function LibraryViews({
   view,
   folders,
+  reminders,
   onChange,
 }: {
   view: LibraryView;
   folders: readonly Folder[];
+  /** How many documents have a reminder; the button is only there when one does. */
+  reminders: number;
   onChange: (view: LibraryView) => void;
 }): ReactNode {
   const item = (
@@ -51,6 +54,9 @@ export function LibraryViews({
       <ul className="flex gap-2">
         {item(ALL_DOCUMENTS, 'All documents')}
         {item({ kind: 'favorites' }, 'Favourites', <StarIcon width={16} height={16} />)}
+        {reminders > 0 || view.kind === 'reminders'
+          ? item({ kind: 'reminders' }, 'Reminders', <BellIcon width={16} height={16} />, reminders)
+          : null}
         {folders.map((folder) =>
           item(
             { kind: 'folder', name: folder.name },

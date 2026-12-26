@@ -13,6 +13,7 @@ import { fetchEnvelope } from '@/lib/client-api';
 import { cn } from '@/lib/cn';
 import { formatBytes, pluralize } from '@/lib/format';
 import { DocumentActions } from './document-actions';
+import { DocumentExtras } from './document-extras';
 import { DocumentViewer } from './document-viewer';
 import { OcrBadge } from './ocr-badge';
 
@@ -74,6 +75,8 @@ export function DocumentDetails({
           </p>
         </Alert>
       ) : null}
+
+      <DocumentExtras document={document} />
 
       <div role="tablist" aria-label="Document view" className="flex gap-1 border-b border-border">
         {(

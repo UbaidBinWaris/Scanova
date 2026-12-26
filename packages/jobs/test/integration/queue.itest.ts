@@ -116,7 +116,7 @@ describe('job queue on PostgreSQL', () => {
   });
 
   it('lets new work go before background work that was queued earlier', async () => {
-    const backlog = [randomUUID(), randomUUID(), randomUUID()];
+    const backlog: string[] = [randomUUID(), randomUUID(), randomUUID()];
     for (const documentId of backlog) {
       await producer.enqueue(JOB_NAMES.documentPreview, { documentId }, { background: true });
     }

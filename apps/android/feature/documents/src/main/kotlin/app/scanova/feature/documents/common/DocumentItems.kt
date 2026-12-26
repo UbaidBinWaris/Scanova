@@ -88,8 +88,8 @@ internal typealias CoverLoader = suspend (Document) -> Bitmap?
 internal enum class ItemSelection { NONE, UNSELECTED, SELECTED }
 
 /**
- * A document as a row: its first page, title, date and pages, and its backup
- * badge. Tapping opens it; [onLongClick] (Files only) starts a selection.
+ * A document as a row: its first page, title, date and pages, and its reminder,
+ * folder, type and backup badges. Tapping opens it; [onLongClick] (Files only) starts a selection.
  */
 @Composable
 internal fun DocumentListItem(
@@ -139,13 +139,16 @@ internal fun DocumentListItem(
                 val type = documentType(document)
                 val syncKind = syncBadgeKind(document, signedIn)
                 val folder = document.folder.takeIf { showFolder && it.isNotEmpty() }
-                if (type != null || syncKind != null || folder != null) {
+                // In the trash nobody is reminded of anything.
+                val reminder = document.reminder.takeIf { document.trashedAt == null }
+                if (type != null || syncKind != null || folder != null || reminder != null) {
                     // Wraps on a narrow screen instead of cutting the second badge off.
                     FlowRow(
                         modifier = Modifier.padding(top = Spacing.xs),
                         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                     ) {
+                        if (reminder != null) ReminderBadge(reminder)
                         if (folder != null) FolderBadge(folder)
                         if (type != null) TypeBadge(type)
                         SyncBadge(syncKind)
@@ -157,7 +160,7 @@ internal fun DocumentListItem(
     }
 }
 
-/** A document as a grid cell: a large cover with the badge on it, the title and details under it. */
+/** A document as a grid cell: a large cover with the backup and reminder badges on it, the title and details under it. */
 @Composable
 internal fun DocumentGridItem(
     document: Document,
@@ -188,6 +191,14 @@ internal fun DocumentGridItem(
                         end = if (selection == ItemSelection.NONE) Spacing.sm else Spacing.sm + SelectionMarkSize + Spacing.xs,
                     ),
                 )
+                document.reminder?.takeIf { document.trashedAt == null }?.let { reminder ->
+                    ReminderBadge(
+                        reminder,
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(Spacing.sm),
+                    )
+                }
                 if (selection != ItemSelection.NONE) {
                     SelectionMark(
                         selected = selection == ItemSelection.SELECTED,

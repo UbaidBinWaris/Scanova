@@ -80,6 +80,7 @@ describe('main database: migrations and grants', () => {
       { migration_name: '20261225180000_document_organisation' },
       { migration_name: '20261226020000_recovery_code' },
       { migration_name: '20261226030000_document_previews' },
+      { migration_name: '20261226040000_notes_and_reminders' },
     ]);
   });
 

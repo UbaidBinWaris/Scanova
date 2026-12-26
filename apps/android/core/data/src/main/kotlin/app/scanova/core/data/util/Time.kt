@@ -1,6 +1,7 @@
 package app.scanova.core.data.util
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 
@@ -15,5 +16,15 @@ fun parseInstantOrNull(text: String?): Instant? {
         } catch (e: DateTimeParseException) {
             null
         }
+    }
+}
+
+/** Parses a calendar day (`yyyy-MM-dd`). Returns null instead of throwing on bad input. */
+fun parseDayOrNull(text: String?): LocalDate? {
+    if (text.isNullOrBlank()) return null
+    return try {
+        LocalDate.parse(text)
+    } catch (e: DateTimeParseException) {
+        null
     }
 }

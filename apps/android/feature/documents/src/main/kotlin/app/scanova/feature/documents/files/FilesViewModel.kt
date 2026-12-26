@@ -15,6 +15,7 @@ import app.scanova.core.data.settings.LibraryLayout
 import app.scanova.core.data.settings.SettingsRepository
 import app.scanova.feature.documents.common.DocumentThumbnails
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -46,19 +47,31 @@ internal sealed interface FilesMessage {
 
     /** [folder] is empty when the documents were taken out of theirs. */
     data class Moved(val count: Int, val folder: String) : FilesMessage
+
+    data class Renamed(val count: Int) : FilesMessage
+
+    data object TagsSaved : FilesMessage
 }
+
+/** What is being asked about the picked documents. */
+internal enum class SelectionDialog { FOLDER, TAGS, RENAME }
 
 internal data class FilesUiState(
     val isLoading: Boolean = true,
     /** The local database could not be read. */
     val loadFailed: Boolean = false,
     val query: String = "",
-    /** What is listed: every document, or the matches of [query], in [sort] order. */
+    /** What is listed: every document, or the matches of [query], that pass the [filter], in [sort] order. */
     val documents: List<Document> = emptyList(),
     val view: LibraryView = LibraryView.All,
     /** The folders in use, A to Z. */
     val folders: List<String> = emptyList(),
+    /** At least one document has a reminder. */
+    val hasReminders: Boolean = false,
     val trashCount: Int = 0,
+    val filter: DocumentFilter = DocumentFilter(),
+    /** What there is to filter by. */
+    val tagsInUse: TagsInUse = TagsInUse(),
     val sort: DocumentSort = DocumentSort.NEWEST,
     val layout: LibraryLayout = LibraryLayout.LIST,
     /** Picked documents; the selection is open while this is not empty. */
@@ -68,7 +81,7 @@ internal data class FilesUiState(
     val isRefreshing: Boolean = false,
     /** The documents the user is asked about before they are deleted for good; empty when not asking. */
     val confirmingDelete: List<String> = emptyList(),
-    val choosingFolder: Boolean = false,
+    val dialog: SelectionDialog? = null,
     /** The picked documents are being changed. */
     val isWorking: Boolean = false,
     val message: FilesMessage? = null,
@@ -81,7 +94,7 @@ internal data class FilesUiState(
 
     /** Nothing scanned yet (as opposed to a search with no results, or an empty folder). */
     val isEmptyLibrary: Boolean
-        get() = !isLoading && !loadFailed && documents.isEmpty() && query.isBlank() && view == LibraryView.All
+        get() = !isLoading && !loadFailed && documents.isEmpty() && query.isBlank() && view == LibraryView.All && !filter.isActive
 
     /** The row that switches between the parts of the library; pointless while there is nothing in any of them. */
     val showViews: Boolean get() = !isLoading && !loadFailed && !(isEmptyLibrary && trashCount == 0)
@@ -106,7 +119,8 @@ internal class FilesViewModel @Inject constructor(
             ?: DocumentSort.NEWEST,
     )
     private val view = MutableStateFlow(LibraryView.restore(savedStateHandle[KEY_VIEW]))
-    private val mutableState = MutableStateFlow(FilesUiState(sort = sort.value, view = view.value))
+    private val filter = MutableStateFlow(DocumentFilter.restore(savedStateHandle.get<ArrayList<String>>(KEY_FILTER)))
+    private val mutableState = MutableStateFlow(FilesUiState(sort = sort.value, view = view.value, filter = filter.value))
     val state: StateFlow<FilesUiState> = mutableState.asStateFlow()
 
     private var documentsJob: Job? = null
@@ -117,6 +131,7 @@ internal class FilesViewModel @Inject constructor(
             libraryRequests.view.filterNotNull().collect { part ->
                 libraryRequests.onShown()
                 onQueryChange("")
+                onFilterChange(DocumentFilter())
                 onViewChange(part)
             }
         }
@@ -136,6 +151,13 @@ internal class FilesViewModel @Inject constructor(
             combine(documentRepository.observeFolders(), documentRepository.observeTrash(), ::Pair)
                 .catch { error -> ScanovaLog.warn(TAG, "views_failed", error) }
                 .collect { (folders, trash) -> onViewsChanged(folders, trash.size) }
+        }
+        viewModelScope.launch {
+            documentRepository.observeDocuments("")
+                .map { documents -> documents.any { it.reminder != null } to tagsInUse(documents) }
+                .distinctUntilChanged()
+                .catch { error -> ScanovaLog.warn(TAG, "tags_failed", error) }
+                .collect { (reminders, tags) -> mutableState.update { it.copy(hasReminders = reminders, tagsInUse = tags) } }
         }
     }
 
@@ -161,7 +183,11 @@ internal class FilesViewModel @Inject constructor(
                     val documents = if (part == LibraryView.Trash) {
                         documentRepository.observeTrash()
                     } else {
-                        combine(matches, sort) { documents, order -> sortDocuments(documentsIn(part, documents), order) }
+                        combine(matches, sort, filter) { documents, order, wanted ->
+                            val listed = filterDocuments(documentsIn(part, documents), wanted, LocalDate.now())
+                            // Reminders have an order of their own.
+                            if (part == LibraryView.Reminders) listed else sortDocuments(listed, order)
+                        }
                     }
                     documents.map { part to it }
                 }
@@ -200,6 +226,12 @@ internal class FilesViewModel @Inject constructor(
         view.value = value
     }
 
+    fun onFilterChange(value: DocumentFilter) {
+        savedStateHandle[KEY_FILTER] = ArrayList(value.save())
+        filter.value = value
+        mutableState.update { it.copy(filter = value) }
+    }
+
     fun onSortChange(value: DocumentSort) {
         savedStateHandle[KEY_SORT] = value.name
         sort.value = value
@@ -227,7 +259,7 @@ internal class FilesViewModel @Inject constructor(
     }
 
     fun onClearSelection() {
-        mutableState.update { it.copy(selectedIds = emptySet(), confirmingDelete = emptyList(), choosingFolder = false) }
+        mutableState.update { it.copy(selectedIds = emptySet(), confirmingDelete = emptyList(), dialog = null) }
     }
 
     /** The picked documents in list order, and closes the selection (the share sheet takes over). */
@@ -257,18 +289,37 @@ internal class FilesViewModel @Inject constructor(
         change(action = { id -> documentRepository.setFavorite(id, favorite) }, message = { null })
     }
 
-    fun onChooseFolder() {
-        if (mutableState.value.selectionMode) mutableState.update { it.copy(choosingFolder = true) }
+    fun onShowDialog(dialog: SelectionDialog) {
+        if (mutableState.value.selectionMode) mutableState.update { it.copy(dialog = dialog) }
     }
 
-    fun onFolderDismissed() {
-        mutableState.update { it.copy(choosingFolder = false) }
+    fun onDismissDialog() {
+        mutableState.update { it.copy(dialog = null) }
     }
 
     fun onFolderChosen(folder: String) = change(
         action = { id -> documentRepository.setFolder(id, folder) },
         message = { ids -> FilesMessage.Moved(ids.size, cleanFolderName(folder)) },
     )
+
+    /** Puts tags on the picked documents, or takes them off. */
+    fun onTagsChanged(change: TagChange) {
+        val tags = planTags(mutableState.value.selectedDocuments, change)
+        change(
+            action = { id -> tags[id]?.let { documentRepository.setTags(id, it) } ?: AppResult.Success(Unit) },
+            message = { FilesMessage.TagsSaved },
+        )
+    }
+
+    /** Gives the picked documents the titles the dialog showed. */
+    fun onRename(titles: List<NewTitle>) {
+        val byId = titles.associate { it.id to it.title }
+        change(
+            ids = titles.map { it.id },
+            action = { id -> documentRepository.rename(id, byId.getValue(id)) },
+            message = { ids -> FilesMessage.Renamed(ids.size) },
+        )
+    }
 
     fun onDeleteRequested() = confirmDelete(selectedIds())
 
@@ -294,7 +345,7 @@ internal class FilesViewModel @Inject constructor(
         message: (changed: List<String>) -> FilesMessage?,
     ) {
         mutableState.update {
-            it.copy(confirmingDelete = emptyList(), choosingFolder = false, isWorking = ids.isNotEmpty())
+            it.copy(confirmingDelete = emptyList(), dialog = null, isWorking = ids.isNotEmpty())
         }
         if (ids.isEmpty()) return
         viewModelScope.launch {
@@ -343,6 +394,7 @@ internal class FilesViewModel @Inject constructor(
         const val TAG = "Files"
         const val KEY_SORT = "files_sort"
         const val KEY_VIEW = "files_view"
+        const val KEY_FILTER = "files_filter"
         const val SEARCH_DEBOUNCE_MILLIS = 250L
     }
 }

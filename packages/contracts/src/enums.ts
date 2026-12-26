@@ -17,6 +17,10 @@ export type DocumentStatus = z.infer<typeof DocumentStatusSchema>;
 export const OcrStatusSchema = z.enum(['NONE', 'PENDING', 'DONE', 'FAILED']);
 export type OcrStatus = z.infer<typeof OcrStatusSchema>;
 
+/** What the day of a reminder is: something has to be paid or done, runs out, or anything else. */
+export const ReminderKindSchema = z.enum(['DUE', 'EXPIRY', 'OTHER']);
+export type ReminderKind = z.infer<typeof ReminderKindSchema>;
+
 export const TextSourceSchema = z.enum(['CLIENT', 'SERVER']);
 export type TextSource = z.infer<typeof TextSourceSchema>;
 

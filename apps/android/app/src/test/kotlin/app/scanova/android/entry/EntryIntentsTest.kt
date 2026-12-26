@@ -28,4 +28,13 @@ class EntryIntentsTest {
         assertFalse(accepts("content", "app.scanova.android.updates"))
         assertFalse(accepts("content", "10@app.scanova.android.updates"))
     }
+
+    @Test
+    fun `a reminder opens a document by its id and nothing else`() {
+        assertTrue(EntryIntents.isDocumentId("0b0f8f3e-6c1f-4f0e-9a51-0d6f3c1c2b7a"))
+        assertTrue(EntryIntents.isDocumentId("0B0F8F3E-6C1F-4F0E-9A51-0D6F3C1C2B7A"))
+        for (text in listOf("", "1", "../../etc", "0b0f8f3e-6c1f-4f0e-9a51-0d6f3c1c2b7a/x", "0b0f8f3e6c1f4f0e9a510d6f3c1c2b7a")) {
+            assertFalse(text, EntryIntents.isDocumentId(text))
+        }
+    }
 }

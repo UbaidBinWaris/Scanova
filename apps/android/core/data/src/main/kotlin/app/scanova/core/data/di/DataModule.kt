@@ -16,6 +16,9 @@ import app.scanova.core.data.pairing.PairingRepository
 import app.scanova.core.data.pairing.PairingRepositoryImpl
 import app.scanova.core.data.scan.ScanRepository
 import app.scanova.core.data.scan.ScanRepositoryImpl
+import app.scanova.core.data.reminders.ReminderNotifier
+import app.scanova.core.data.reminders.Reminders
+import app.scanova.core.data.reminders.WorkManagerReminderAlarm
 import app.scanova.core.data.settings.SettingsRepository
 import app.scanova.core.data.settings.SettingsRepositoryImpl
 import app.scanova.core.data.signature.EncryptedSignatureStore
@@ -37,6 +40,7 @@ import app.scanova.core.data.sync.SyncScheduler
 import app.scanova.core.data.sync.WorkManagerSyncScheduler
 import app.scanova.core.database.ScanovaDatabase
 import app.scanova.core.database.dao.DocumentDao
+import app.scanova.core.database.dao.ReminderDao
 import app.scanova.core.database.dao.SyncMetaDao
 import app.scanova.core.database.dao.TextIndexDao
 import app.scanova.core.data.indexing.IndexingSyncScheduler
@@ -66,6 +70,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -101,7 +106,27 @@ internal object DataModule {
         dispatchers: AppDispatchers,
         syncRunner: SyncRunner,
         signatures: SignatureStore,
-    ): LocalDataCleaner = LocalDataCleaner(context, database, vault, syncScheduler, exports, dispatchers, syncRunner, signatures)
+        reminders: Reminders,
+    ): LocalDataCleaner = LocalDataCleaner(
+        context, database, vault, syncScheduler, exports, dispatchers, syncRunner, signatures, reminders,
+    )
+
+    /** The app provides the [ReminderNotifier]. */
+    @Provides
+    @Singleton
+    fun provideReminders(
+        @ApplicationContext context: Context,
+        dao: ReminderDao,
+        notifier: ReminderNotifier,
+        clock: TimeSource,
+        settings: SettingsRepository,
+    ): Reminders = Reminders(
+        dao = dao,
+        notifier = notifier,
+        alarm = WorkManagerReminderAlarm(context),
+        clock = clock,
+        appLocked = { settings.settings.first().appLockEnabled },
+    )
 
     @Provides
     @Singleton
@@ -127,6 +152,7 @@ internal object DataModule {
         remote: ScanovaRemote,
         clock: TimeSource,
         values: EncryptedKeyValueStore,
+        reminders: Reminders,
     ): SyncRunner {
         val syncFiles = EncryptedSyncFiles(files)
         val store = RoomSyncStore(dao, metaDao, documentFiles, syncFiles, clock)
@@ -142,6 +168,8 @@ internal object DataModule {
             ),
             // Record when a backup last finished completely (Settings and the library show it).
             onComplete = { values.put(BackupRepository.KEY_LAST_BACKUP, clock.now().toEpochMilli().toString()) },
+            // Reminders may have been set, changed or settled on another device.
+            afterRun = reminders::refresh,
         )
     }
 
@@ -220,8 +248,9 @@ internal object DataModule {
         syncRunner: SyncRunner,
         dispatchers: AppDispatchers,
         clock: TimeSource,
+        reminders: Reminders,
     ): DocumentRepository = DocumentRepositoryImpl(
-        dao, files, documentFiles, exports, remote, syncScheduler, syncRunner, dispatchers, clock,
+        dao, files, documentFiles, exports, remote, syncScheduler, syncRunner, dispatchers, clock, reminders,
     )
 
     @Provides

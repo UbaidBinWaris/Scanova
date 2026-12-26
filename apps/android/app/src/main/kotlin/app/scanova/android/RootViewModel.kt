@@ -10,6 +10,7 @@ import app.scanova.core.data.documents.DocumentRepository
 import app.scanova.core.data.indexing.TextIndexScheduler
 import app.scanova.core.data.model.AuthState
 import app.scanova.core.data.pairing.PairingRepository
+import app.scanova.core.data.reminders.Reminders
 import app.scanova.core.data.settings.SettingsRepository
 import app.scanova.core.data.storage.LocalDataCleaner
 import app.scanova.core.security.keys.VaultUnavailableException
@@ -55,7 +56,7 @@ data class RootUiState(
     val openSignInOnStart: Boolean = false,
     /** A `scanova://pair?…` link the app was opened with and has not used yet. */
     val pendingPairingCode: String? = null,
-    /** Asked for from outside (share menu, shortcut, tile) and not started yet: it waits for the welcome screen and the app lock. */
+    /** Asked for from outside (share menu, shortcut, tile, reminder) and not started yet: it waits for the welcome screen and the app lock. */
     val pendingRequest: EntryRequest? = null,
 )
 
@@ -73,6 +74,7 @@ class RootViewModel @Inject constructor(
     private val documentRepository: DocumentRepository,
     private val localDataCleaner: LocalDataCleaner,
     private val textIndexScheduler: TextIndexScheduler,
+    private val reminders: Reminders,
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(RootUiState())
@@ -183,6 +185,18 @@ class RootViewModel @Inject constructor(
         // Documents from before this version (and phones never signed in, which never sync) get their
         // text, type and title read in the background too. Idempotent: a run already queued is kept.
         textIndexScheduler.requestIndexing()
+        refreshReminders()
+    }
+
+    /** The phone wakes the reminders up by itself; this catches what it missed (switched off, another time zone). */
+    private fun refreshReminders() {
+        viewModelScope.launch {
+            try {
+                reminders.refresh()
+            } catch (e: Exception) {
+                ScanovaLog.warn(TAG, "reminders_failed", e)
+            }
+        }
     }
 
     /** Removes temporary share copies and files orphaned by an interrupted scan. */

@@ -1,6 +1,7 @@
 package app.scanova.core.data.sync
 
 import app.scanova.core.common.result.AppResult
+import app.scanova.core.data.model.Reminder
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -20,6 +21,9 @@ internal data class SyncMetadata(
     val folder: String = "",
     val favorite: Boolean = false,
     val trashed: Boolean = false,
+    /** Empty for none. */
+    val note: String = "",
+    val reminder: Reminder? = null,
 )
 
 /** A document as the sync engine needs to see it. */
@@ -55,6 +59,16 @@ internal data class RemoteOrganisation(
     val trashedAtIso: String?,
 )
 
+/** What the account remembers about a document. */
+internal data class RemoteNotes(
+    /** Empty for none. */
+    val note: String,
+    val reminder: Reminder?,
+)
+
+/** The pull cursor before every change there ever was: everything is listed, deletions included. */
+internal const val PULL_FROM_THE_START = "1970-01-01T00:00:00.000Z"
+
 /** A document as the server describes it. */
 internal data class RemoteDocument(
     val id: String,
@@ -72,6 +86,8 @@ internal data class RemoteDocument(
     val deleted: Boolean,
     /** Null on servers from before folders, favourites and the trash: what the phone has stays then. */
     val organisation: RemoteOrganisation? = null,
+    /** Null on servers from before notes and reminders: what the phone has stays then. */
+    val notes: RemoteNotes? = null,
     /** Null on servers without page backup, and for documents that never had a page list there. */
     val pagesUpdatedAtIso: String? = null,
 )
@@ -104,6 +120,18 @@ internal interface SyncStore {
      * on the server, is marked for a page restore (see [remoteContentChange]).
      */
     suspend fun applyRemote(remote: RemoteDocument)
+
+    /**
+     * The server knows notes and reminders. The first time, both sides have something to catch up on:
+     * - Those written here while it did not are queued to be sent again: it accepted the change
+     *   back then and dropped both.
+     * - Those written elsewhere may have passed this phone by while its app was too old to keep
+     *   them, so the pull cursor goes back to [PULL_FROM_THE_START]. Not to none at all: a list
+     *   without a cursor leaves out deletions, and those since the last pull would be missed.
+     *
+     * Returns whether this was the first time.
+     */
+    suspend fun meetNotes(): Boolean
 
     suspend fun setOcrText(id: String, text: String)
 

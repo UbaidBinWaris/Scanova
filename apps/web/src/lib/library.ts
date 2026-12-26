@@ -4,6 +4,8 @@ import type { Document } from '@scanova/contracts/documents';
 export type LibraryView =
   | { readonly kind: 'all' }
   | { readonly kind: 'favorites' }
+  /** What has a reminder, by its day. */
+  | { readonly kind: 'reminders' }
   | { readonly kind: 'folder'; readonly name: string }
   | { readonly kind: 'trash' };
 
@@ -17,7 +19,7 @@ export function parseLibraryView(params: {
   if (params.folder !== null && params.folder.trim() !== '') {
     return { kind: 'folder', name: params.folder.trim().slice(0, 80) };
   }
-  return params.view === 'favorites' || params.view === 'trash'
+  return params.view === 'favorites' || params.view === 'reminders' || params.view === 'trash'
     ? { kind: params.view }
     : ALL_DOCUMENTS;
 }
@@ -30,6 +32,7 @@ export function libraryViewParams(view: LibraryView): Record<string, string> {
     case 'folder':
       return { folder: view.name };
     case 'favorites':
+    case 'reminders':
     case 'trash':
       return { view: view.kind };
   }
@@ -112,6 +115,8 @@ export function filterByView(documents: readonly Document[], view: LibraryView):
   switch (view.kind) {
     case 'favorites':
       return documents.filter((document) => document.favorite);
+    case 'reminders':
+      return documents.filter((document) => document.reminder !== null);
     case 'folder':
       return documents.filter((document) => isSameFolder(document.folder, view.name));
     case 'all':

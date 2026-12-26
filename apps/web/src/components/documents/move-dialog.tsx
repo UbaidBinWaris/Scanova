@@ -9,17 +9,20 @@ import { Field, fieldAria, Input } from '@/components/ui/field';
 import { CheckIcon, FolderIcon } from '@/components/ui/icons';
 import { fetchEnvelope } from '@/lib/client-api';
 import { cn } from '@/lib/cn';
+import { pluralize } from '@/lib/format';
 import { isSameFolder, listFolders } from '@/lib/library';
-import { setDocumentFolder } from '@/server/actions/documents';
+import { changeDocuments } from './several';
 import { useDocumentUpdate } from './use-document-update';
 
-/** Files the document in a folder: one that exists, or a new one named here. */
+/** Files one or several documents in a folder: one that exists, or a new one named here. */
 export function MoveDialog({
-  document,
+  documents,
   onClose,
+  onMoved,
 }: {
-  document: Document;
+  documents: readonly Document[];
   onClose: () => void;
+  onMoved?: () => void;
 }): ReactNode {
   const { pending, run } = useDocumentUpdate();
   const [name, setName] = useState('');
@@ -32,9 +35,15 @@ export function MoveDialog({
   const folders = useMemo(() => listFolders(recent.data?.data ?? []), [recent.data]);
 
   const move = (folder: string | null): void => {
-    run(() => setDocumentFolder({ id: document.id, folder }), {
-      done: folder === null ? 'Taken out of its folder' : `Moved to “${folder}”`,
-      onDone: onClose,
+    const changes = documents
+      .filter((document) => !isSameFolder(document.folder, folder))
+      .map(({ id }) => ({ id, folder }));
+    run(() => changeDocuments(changes), {
+      done: folder === null ? 'Taken out of the folder' : `Moved to “${folder}”`,
+      onDone: () => {
+        onClose();
+        onMoved?.();
+      },
     });
   };
   const submit = (event: FormEvent): void => {
@@ -47,7 +56,7 @@ export function MoveDialog({
   };
 
   const choice = (label: string, folder: string | null): ReactNode => {
-    const current = isSameFolder(document.folder, folder);
+    const current = documents.every((document) => isSameFolder(document.folder, folder));
     return (
       <li key={folder ?? ''}>
         <button
@@ -73,7 +82,15 @@ export function MoveDialog({
   };
 
   return (
-    <Dialog open onClose={onClose} title="Move to a folder">
+    <Dialog
+      open
+      onClose={onClose}
+      title={
+        documents.length === 1
+          ? 'Move to a folder'
+          : `Move ${pluralize(documents.length, 'document')}`
+      }
+    >
       <ul className="-mx-2 flex max-h-64 flex-col overflow-y-auto" aria-label="Folders">
         {choice('No folder', null)}
         {folders.map((folder) => choice(folder.name, folder.name))}

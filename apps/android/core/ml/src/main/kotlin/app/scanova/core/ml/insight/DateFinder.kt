@@ -15,6 +15,8 @@ internal data class FoundDate(
     val line: Int,
     /** What the words around it say it is. */
     val role: DateRole,
+    /** Where it stands on that line. */
+    val range: IntRange,
 ) {
     /** "16 Nov 2026", or "Oct 2026" for a month (or always, with [monthOnly]). */
     fun format(monthOnly: Boolean = false): String = if (monthOnly || date == null) month.format(MONTH) else date.format(DAY)
@@ -87,7 +89,7 @@ internal object DateFinder {
             fun add(range: IntRange, date: LocalDate?, month: YearMonth?) {
                 if (month == null || taken.any { it.first <= range.last && range.first <= it.last }) return
                 taken += range
-                found += FoundDate(date, month, index, roleOf(line, range.first, lines.getOrNull(index - 1)))
+                found += FoundDate(date, month, index, roleOf(line, range.first, lines.getOrNull(index - 1)), range)
             }
             for (match in NUMERIC.findAll(line)) {
                 val date = numericDate(match.groupValues[1], match.groupValues[3], match.groupValues[4])
@@ -200,7 +202,7 @@ internal object DateFinder {
     }
 
     /** O, o, l, I and | next to a digit are digits that OCR misread: "1O/1l/2026" → "10/11/2026". */
-    private fun fixDigits(line: String): String {
+    fun fixDigits(line: String): String {
         if (line.none(Char::isDigit)) return line
         val chars = line.toCharArray()
         for (i in chars.indices) {

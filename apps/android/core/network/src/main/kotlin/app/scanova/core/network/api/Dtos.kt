@@ -85,6 +85,21 @@ data class DocumentDto(
     val trashedAt: String? = null,
     /** Last change to the page list or a page's original; absent on servers without page backup. */
     val pagesUpdatedAt: String? = null,
+    /** Empty for none. Null only on servers from before notes and reminders. */
+    val note: String? = null,
+    /** Null for none, and on servers without reminders (then [note] is missing too). */
+    val reminder: DocumentReminderDto? = null,
+)
+
+/** What to remember about a document. */
+@Serializable
+data class DocumentReminderDto(
+    /** `yyyy-MM-dd`. */
+    val date: String,
+    /** `DUE`, `EXPIRY` or `OTHER`; a newer server may know more. */
+    val kind: String,
+    /** How many days earlier to speak up already; 0 for on the day only. */
+    val daysBefore: Int = 0,
 )
 
 /** One page of `PUT documents/:id/pages`. [edit] is the page's recipe as JSON, left out when there is none. */
@@ -221,6 +236,8 @@ data class CreateDocumentRequest(
     val tags: List<String>? = null,
     val folder: String? = null,
     val favorite: Boolean? = null,
+    val note: String? = null,
+    val reminder: DocumentReminderDto? = null,
     val clientOcrText: String? = null,
 )
 
@@ -233,6 +250,10 @@ data class UpdateDocumentRequest(
     val favorite: Boolean? = null,
     /** Moves the document to the trash, or back. */
     val trashed: Boolean? = null,
+    /** An empty note removes it. */
+    val note: String? = null,
+    /** A [DocumentReminderDto] as JSON, or `JsonNull` to remove the reminder; left out when null. */
+    val reminder: JsonElement? = null,
 )
 
 @Serializable

@@ -1,5 +1,7 @@
 package app.scanova.core.ml.insight
 
+import java.time.LocalDate
+
 /** What the phone makes of a document's text. */
 data class DocumentInsight(
     val type: DocumentType,
@@ -22,6 +24,13 @@ object DocumentInsights {
         val title = TitleBuilder.build(type, start) ?: TitleBuilder.build(DocumentType.OTHER, start)
         return DocumentInsight(type, title)
     }
+
+    /**
+     * The day a document of [type] should be remembered for, when its [text] names one from
+     * [today] on: when a bill is due, when a card runs out.
+     */
+    fun findReminder(type: DocumentType, text: String, today: LocalDate): ReminderHint? =
+        ReminderFinder.find(type, text.take(MAX_CHARS), today)
 
     private const val MAX_CHARS = 8000
 

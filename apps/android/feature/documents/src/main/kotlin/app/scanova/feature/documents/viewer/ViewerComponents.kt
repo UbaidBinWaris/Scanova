@@ -33,6 +33,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.StickyNote2
 import androidx.compose.material.icons.automirrored.rounded.TextSnippet
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Delete
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Share
@@ -409,6 +411,10 @@ internal fun ViewerActionBar(
     onRename: () -> Unit,
     onEditTags: () -> Unit,
     onMoveToFolder: () -> Unit,
+    hasReminder: Boolean,
+    onEditReminder: () -> Unit,
+    hasNote: Boolean,
+    onEditNote: () -> Unit,
     onSaveToDevice: () -> Unit,
     onRetryUpload: () -> Unit,
     onMoveToTrash: () -> Unit,
@@ -452,6 +458,10 @@ internal fun ViewerActionBar(
                     onRename = onRename,
                     onEditTags = onEditTags,
                     onMoveToFolder = onMoveToFolder,
+                    hasReminder = hasReminder,
+                    onEditReminder = onEditReminder,
+                    hasNote = hasNote,
+                    onEditNote = onEditNote,
                     onSaveToDevice = onSaveToDevice,
                     onRetryUpload = onRetryUpload,
                     onMoveToTrash = onMoveToTrash,
@@ -469,6 +479,10 @@ private fun MoreAction(
     onRename: () -> Unit,
     onEditTags: () -> Unit,
     onMoveToFolder: () -> Unit,
+    hasReminder: Boolean,
+    onEditReminder: () -> Unit,
+    hasNote: Boolean,
+    onEditNote: () -> Unit,
     onSaveToDevice: () -> Unit,
     onRetryUpload: () -> Unit,
     onMoveToTrash: () -> Unit,
@@ -506,6 +520,16 @@ private fun MoreAction(
             item(R.string.feature_documents_rename, Icons.Rounded.DriveFileRenameOutline, action = onRename)
             item(R.string.feature_documents_edit_tags, Icons.Rounded.Sell, action = onEditTags)
             item(R.string.feature_documents_move_to_folder, Icons.Rounded.Folder, action = onMoveToFolder)
+            item(
+                if (hasReminder) R.string.feature_documents_reminder_change else R.string.feature_documents_reminder_add,
+                Icons.Rounded.Notifications,
+                action = onEditReminder,
+            )
+            item(
+                if (hasNote) R.string.feature_documents_note_edit else R.string.feature_documents_note_add,
+                Icons.AutoMirrored.Rounded.StickyNote2,
+                action = onEditNote,
+            )
             item(R.string.feature_documents_save_to_device, Icons.Rounded.SaveAlt, action = onSaveToDevice)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             item(R.string.feature_documents_move_to_trash, Icons.Rounded.Delete, destructive = true, action = onMoveToTrash)

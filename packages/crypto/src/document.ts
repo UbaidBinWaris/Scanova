@@ -2,7 +2,7 @@ import { FIELDS } from './bindings.js';
 import { blindIndexToken, tokenizeWords } from './blind-index.js';
 import { CryptoError } from './errors.js';
 import { decryptFieldToString, encryptField } from './field.js';
-import { deriveFieldKey } from './hierarchy.js';
+import { deriveFieldKey, type FieldBinding } from './hierarchy.js';
 
 /** Upper bound of search tokens per document: keeps one huge OCR text from flooding the index. */
 export const MAX_SEARCH_TOKENS_PER_DOCUMENT = 20_000;
@@ -12,16 +12,22 @@ export interface DocumentMetadata {
   readonly tags: readonly string[];
   /** Null: not in a folder. */
   readonly folder: string | null;
+  /** Null or empty: no note. */
+  readonly note: string | null;
+  /** The reminder as JSON text; null: none. */
+  readonly reminder: string | null;
 }
 
 export interface SealedDocumentMetadata {
   readonly titleEnc: Buffer<ArrayBuffer>;
   readonly tagsEnc: Buffer<ArrayBuffer>;
   readonly folderEnc: Buffer<ArrayBuffer> | null;
+  readonly noteEnc: Buffer<ArrayBuffer> | null;
+  readonly reminderEnc: Buffer<ArrayBuffer> | null;
 }
 
 /**
- * Encrypts a document's title, tags and folder name under `HKDF(DOCUMENT key, "scanova/v1/field")`.
+ * Encrypts a document's title, tags, folder name, note and reminder under `HKDF(DOCUMENT key, "scanova/v1/field")`.
  * The derived key exists only for the duration of the call.
  */
 export function sealDocumentMetadata(
@@ -30,6 +36,9 @@ export function sealDocumentMetadata(
   metadata: DocumentMetadata,
 ): SealedDocumentMetadata {
   const fieldKey = deriveFieldKey(documentKey);
+  /** What the document does not have is stored as null, not as an encrypted nothing. */
+  const optional = (binding: FieldBinding, value: string | null): Buffer<ArrayBuffer> | null =>
+    value === null || value === '' ? null : encryptField(fieldKey, binding, value);
   try {
     return {
       titleEnc: encryptField(fieldKey, FIELDS.documentTitle(documentId), metadata.title),
@@ -38,10 +47,9 @@ export function sealDocumentMetadata(
         FIELDS.documentTags(documentId),
         JSON.stringify(metadata.tags),
       ),
-      folderEnc:
-        metadata.folder === null
-          ? null
-          : encryptField(fieldKey, FIELDS.documentFolder(documentId), metadata.folder),
+      folderEnc: optional(FIELDS.documentFolder(documentId), metadata.folder),
+      noteEnc: optional(FIELDS.documentNote(documentId), metadata.note),
+      reminderEnc: optional(FIELDS.documentReminder(documentId), metadata.reminder),
     };
   } finally {
     fieldKey.fill(0);
@@ -55,9 +63,19 @@ export function openDocumentMetadata(
     readonly titleEnc: Uint8Array;
     readonly tagsEnc: Uint8Array;
     readonly folderEnc: Uint8Array | null;
+    readonly noteEnc: Uint8Array | null;
+    readonly reminderEnc: Uint8Array | null;
   },
-): { title: string; tags: string[]; folder: string | null } {
+): {
+  title: string;
+  tags: string[];
+  folder: string | null;
+  note: string | null;
+  reminder: string | null;
+} {
   const fieldKey = deriveFieldKey(documentKey);
+  const optional = (binding: FieldBinding, value: Uint8Array | null): string | null =>
+    value === null ? null : decryptFieldToString(fieldKey, binding, value);
   try {
     const tags: unknown = JSON.parse(
       decryptFieldToString(fieldKey, FIELDS.documentTags(documentId), sealed.tagsEnc),
@@ -68,10 +86,9 @@ export function openDocumentMetadata(
     return {
       title: decryptFieldToString(fieldKey, FIELDS.documentTitle(documentId), sealed.titleEnc),
       tags,
-      folder:
-        sealed.folderEnc === null
-          ? null
-          : decryptFieldToString(fieldKey, FIELDS.documentFolder(documentId), sealed.folderEnc),
+      folder: optional(FIELDS.documentFolder(documentId), sealed.folderEnc),
+      note: optional(FIELDS.documentNote(documentId), sealed.noteEnc),
+      reminder: optional(FIELDS.documentReminder(documentId), sealed.reminderEnc),
     };
   } finally {
     fieldKey.fill(0);
@@ -139,18 +156,21 @@ export function openPageEdits(
 
 /**
  * The blind-index tokens of a document: one per distinct word of its title,
- * tags and text, keyed with the owner's INDEX key. Title and tag words come
- * first, so they are always indexed even when a very long text hits the cap.
+ * tags, note and text, keyed with the owner's INDEX key. The person's own words
+ * come first, so they are always indexed even when a very long text hits the cap.
  */
 export function documentSearchTokens(
   indexKey: Uint8Array,
   content: {
     readonly title: string;
     readonly tags: readonly string[];
+    readonly note: string | null;
     readonly text: string | null;
   },
 ): Buffer<ArrayBuffer>[] {
-  const words = tokenizeWords([content.title, ...content.tags, content.text ?? ''].join('\n'));
+  const words = tokenizeWords(
+    [content.title, ...content.tags, content.note ?? '', content.text ?? ''].join('\n'),
+  );
   return words
     .slice(0, MAX_SEARCH_TOKENS_PER_DOCUMENT)
     .map((word) => blindIndexToken(indexKey, word));

@@ -1,12 +1,14 @@
 import { once } from 'node:events';
 import type { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
-import type {
-  CreateDocumentRequest,
-  Document as DocumentDto,
-  DocumentText as DocumentTextDto,
-  ListDocumentsQuery,
-  UpdateDocumentRequest,
+import {
+  DocumentReminderSchema,
+  type CreateDocumentRequest,
+  type Document as DocumentDto,
+  type DocumentReminder,
+  type DocumentText as DocumentTextDto,
+  type ListDocumentsQuery,
+  type UpdateDocumentRequest,
 } from '@scanova/contracts/documents';
 import {
   documentSearchTokens,
@@ -84,18 +86,20 @@ export class DocumentsService {
 
     // Create the key before the row it protects (§5.2). Idempotent, so a retry reuses it.
     await this.keyring.createDocumentKey(auth.userPublicId, request.id);
-    const tags = request.tags ?? [];
+    const metadata = {
+      title: request.title,
+      tags: request.tags ?? [],
+      folder: request.folder ?? null,
+      note: request.note ?? null,
+      reminder: reminderToJson(request.reminder ?? null),
+    };
     const text = request.clientOcrText ?? null;
     const sealed = await this.keyring.useDocumentKey(auth.userPublicId, request.id, (key) => ({
-      ...sealDocumentMetadata(key, request.id, {
-        title: request.title,
-        tags,
-        folder: request.folder ?? null,
-      }),
+      ...sealDocumentMetadata(key, request.id, metadata),
       textEnc: text === null ? null : sealDocumentText(key, request.id, text),
     }));
     const tokens = await this.keyring.useIndexKey(auth.userPublicId, (key) =>
-      documentSearchTokens(key, { title: request.title, tags, text }),
+      documentSearchTokens(key, { ...metadata, text }),
     );
 
     try {
@@ -107,6 +111,8 @@ export class DocumentsService {
             titleEnc: sealed.titleEnc,
             tagsEnc: sealed.tagsEnc,
             folderEnc: sealed.folderEnc,
+            noteEnc: sealed.noteEnc,
+            reminderEnc: sealed.reminderEnc,
             favorite: request.favorite ?? false,
             pageCount: request.pageCount,
             capturedAt: new Date(request.capturedAt),
@@ -206,13 +212,16 @@ export class DocumentsService {
       where: { documentId: document.id },
     });
 
-    // The search index covers title, tags and text together, so it is rebuilt from all three.
+    // The search index covers title, tags, note and text together, so it is rebuilt from all of them.
     const next = await this.keyring.useDocumentKey(auth.userPublicId, documentId, (key) => {
       const current = openDocumentMetadata(key, documentId, document);
       const metadata = {
         title: request.title ?? current.title,
         tags: request.tags ?? current.tags,
         folder: request.folder === undefined ? current.folder : request.folder,
+        note: request.note ?? current.note,
+        reminder:
+          request.reminder === undefined ? current.reminder : reminderToJson(request.reminder),
       };
       return {
         metadata,
@@ -398,6 +407,8 @@ export class DocumentsService {
             tags: metadata.tags,
             folder: metadata.folder,
             favorite: document.favorite,
+            note: metadata.note ?? '',
+            reminder: reminderFromJson(metadata.reminder),
             pageCount: document.pageCount,
             sizeBytes: original === undefined ? null : Number(original.sizeBytes),
             contentSha256:
@@ -464,6 +475,14 @@ export class DocumentsService {
     }
     return document;
   }
+}
+
+function reminderToJson(reminder: DocumentReminder | null): string | null {
+  return reminder === null ? null : JSON.stringify(reminder);
+}
+
+function reminderFromJson(json: string | null): DocumentReminder | null {
+  return json === null ? null : DocumentReminderSchema.parse(JSON.parse(json));
 }
 
 /** The preview, if there is a picture and it was made from the file the document has now. */

@@ -6,9 +6,24 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { Alert, EmptyState, PageHeader, Skeleton } from '@/components/ui/feedback';
-import { Input, Select } from '@/components/ui/field';
-import { DocumentIcon, DownloadIcon, SearchIcon, StarIcon, TrashIcon } from '@/components/ui/icons';
+import {
+  BellIcon,
+  DocumentIcon,
+  DownloadIcon,
+  SearchIcon,
+  StarIcon,
+  TrashIcon,
+} from '@/components/ui/icons';
 import { fetchEnvelope } from '@/lib/client-api';
+import {
+  NO_FILTER,
+  filterDocuments,
+  filterParams,
+  isFiltering,
+  listTags,
+  parseFilter,
+  type DocumentFilter,
+} from '@/lib/filters';
 import { formatBytes, pluralize } from '@/lib/format';
 import {
   ALL_DOCUMENTS,
@@ -21,8 +36,8 @@ import {
   type Folder,
   type LibraryView,
 } from '@/lib/library';
+import { sortByReminder } from '@/lib/reminders';
 import {
-  DOCUMENT_SORTS,
   isDocumentSort,
   sortDocuments,
   sortNeedsAllDocuments,
@@ -30,7 +45,9 @@ import {
 } from '@/lib/sorting';
 import { DocumentRow } from './document-row';
 import { DropZone } from './drop-zone';
+import { LibraryControls } from './library-controls';
 import { LibraryViews } from './library-views';
+import { SelectionBar } from './selection-bar';
 import { UploadButton } from './upload-button';
 import { UploadList } from './upload-list';
 import { useUploads } from './uploads-provider';
@@ -40,8 +57,8 @@ const API_PAGE = 200;
 /** Rows added by "Show more". */
 const STEP = 50;
 /**
- * Folders, favourites and sorting need the whole list (names are encrypted at rest, so only
- * the browser can group them). It is loaded in the background, up to this many documents.
+ * Folders, favourites, reminders, filters and sorting need the whole list (it is all encrypted
+ * at rest, so only the browser can group it). It is loaded in the background, up to this many documents.
  */
 const MAX_LOADED = 5000;
 
@@ -59,42 +76,68 @@ function listUrl(q: string, trashed: boolean, cursor: string | null): string {
   return `/app/api/documents?${params.toString()}`;
 }
 
+/** What the page shows; all of it is in the address, so that "back" and bookmarks work. */
+interface Shown {
+  readonly q: string;
+  readonly view: LibraryView;
+  readonly filter: DocumentFilter;
+  readonly sort: DocumentSort;
+}
+
+function shownParams({ q, view, filter, sort }: Shown): string {
+  return new URLSearchParams({
+    ...libraryViewParams(view),
+    ...(q === '' ? {} : { q }),
+    ...filterParams(filter),
+    ...(sort === 'recent' ? {} : { sort }),
+  }).toString();
+}
+
+/** What the row of views and the filters offer, from the whole library. */
+interface LibrarySummary {
+  readonly folders: readonly Folder[];
+  readonly reminders: number;
+  readonly tags: ReturnType<typeof listTags>;
+}
+
+const NOTHING_YET: LibrarySummary = { folders: [], reminders: 0, tags: { types: [], own: [] } };
+
 export function DocumentsBrowser(): ReactNode {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const initialQuery = (searchParams.get('q') ?? '').slice(0, 200);
-  const initialSort = searchParams.get('sort');
-
-  const [text, setText] = useState(initialQuery);
-  const [q, setQ] = useState(initialQuery.trim());
-  const [sort, setSort] = useState<DocumentSort>(
-    isDocumentSort(initialSort) ? initialSort : 'recent',
-  );
-  const [view, setView] = useState<LibraryView>(() =>
-    parseLibraryView({ view: searchParams.get('view'), folder: searchParams.get('folder') }),
-  );
+  const [shown, setShown] = useState<Shown>(() => {
+    const sort = searchParams.get('sort');
+    return {
+      q: (searchParams.get('q') ?? '').slice(0, 200).trim(),
+      view: parseLibraryView({
+        view: searchParams.get('view'),
+        folder: searchParams.get('folder'),
+      }),
+      filter: parseFilter(searchParams),
+      sort: isDocumentSort(sort) ? sort : 'recent',
+    };
+  });
+  const { q, view, filter, sort } = shown;
+  const [text, setText] = useState(q);
   const [visible, setVisible] = useState(STEP);
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const searchRef = useRef<HTMLInputElement>(null);
   const uploads = useUploads();
 
-  const updateUrl = (nextQ: string, nextSort: DocumentSort, nextView: LibraryView = view): void => {
-    const params = new URLSearchParams(libraryViewParams(nextView));
-    if (nextQ !== '') {
-      params.set('q', nextQ);
-    }
-    if (nextSort !== 'recent') {
-      params.set('sort', nextSort);
-    }
-    const query = params.toString();
+  const show = (change: Partial<Shown>): void => {
+    const next = { ...shown, ...change };
+    setShown(next);
+    setVisible(STEP);
+    const query = shownParams(next);
     router.replace(query === '' ? pathname : `${pathname}?${query}`, { scroll: false });
   };
 
   // Search as the person types, 300 ms after the last key.
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setQ(text.trim());
-      setVisible(STEP);
+      const words = text.trim();
+      setShown((current) => (current.q === words ? current : { ...current, q: words }));
     }, 300);
     return () => {
       window.clearTimeout(timer);
@@ -130,7 +173,9 @@ export function DocumentsBrowser(): ReactNode {
   // Stops at an error (shown below with "Try again") instead of asking over and over.
   const loadingMore = hasNextPage && !query.isError && loaded.length < MAX_LOADED;
   const needsAll =
-    sortNeedsAllDocuments(sort) || view.kind === 'folder' || view.kind === 'favorites';
+    sortNeedsAllDocuments(sort) ||
+    isFiltering(filter) ||
+    (view.kind !== 'all' && view.kind !== 'trash');
 
   useEffect(() => {
     if (loadingMore && !isFetchingNextPage) {
@@ -138,27 +183,41 @@ export function DocumentsBrowser(): ReactNode {
     }
   }, [loadingMore, isFetchingNextPage, fetchNextPage]);
 
-  // The row of folders stays as it was while a search or the trash is on screen.
-  const current = useMemo(
-    () => (inTrash || q !== '' || data === undefined ? null : listFolders(loaded)),
+  // The views and the filters stay as they were while a search or the trash is on screen.
+  const current = useMemo<LibrarySummary | null>(
+    () =>
+      inTrash || q !== '' || data === undefined
+        ? null
+        : {
+            folders: listFolders(loaded),
+            reminders: loaded.filter((document) => document.reminder !== null).length,
+            tags: listTags(loaded),
+          },
     [inTrash, q, data, loaded],
   );
-  const [folders, setFolders] = useState<readonly Folder[]>([]);
-  if (current !== null && current !== folders) {
-    setFolders(current);
+  const [summary, setSummary] = useState<LibrarySummary>(NOTHING_YET);
+  if (current !== null && current !== summary) {
+    setSummary(current);
   }
+  const { folders } = summary;
 
-  const sorted = useMemo(
-    () => sortDocuments(filterByView(loaded, view), sort),
-    [loaded, view, sort],
+  const sorted = useMemo(() => {
+    const matching = filterDocuments(filterByView(loaded, view), filter);
+    return view.kind === 'reminders' ? sortByReminder(matching) : sortDocuments(matching, sort);
+  }, [loaded, view, filter, sort]);
+  // Only what the list has right now: nothing happens to a document that is out of sight.
+  const selected = useMemo(
+    () => sorted.filter((document) => ticked.has(document.id)),
+    [sorted, ticked],
   );
-  const shown = sorted.slice(0, visible);
   const loadingAll = needsAll && loadingMore;
 
+  const clearSelection = (): void => {
+    setTicked(new Set());
+  };
   const openView = (next: LibraryView): void => {
-    setView(next);
-    setVisible(STEP);
-    updateUrl(q, sort, next);
+    clearSelection();
+    show({ view: next });
   };
 
   /** New files go into the folder that is open. What is in the trash or a favourite is up to the person. */
@@ -192,6 +251,7 @@ export function DocumentsBrowser(): ReactNode {
 
       <LibraryViews
         view={view}
+        reminders={summary.reminders}
         // A folder opened from a link shows up even before the list has reached one of its documents.
         folders={
           view.kind === 'folder' &&
@@ -202,65 +262,25 @@ export function DocumentsBrowser(): ReactNode {
         onChange={openView}
       />
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <label htmlFor="search" className="text-sm font-medium">
-            Search
-          </label>
-          <div className="relative">
-            <SearchIcon
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-              width={18}
-              height={18}
-            />
-            <Input
-              ref={searchRef}
-              id="search"
-              type="search"
-              value={text}
-              maxLength={200}
-              placeholder="Words in titles, tags or text"
-              aria-describedby="search-hint"
-              className="pl-10"
-              onChange={(event) => {
-                setText(event.target.value);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  updateUrl(text.trim(), sort);
-                }
-              }}
-              onBlur={() => {
-                updateUrl(text.trim(), sort);
-              }}
-            />
-          </div>
-          <p id="search-hint" className="text-xs text-muted-foreground">
-            Whole words; every word must appear. Recognised text counts too.
-          </p>
-        </div>
-        <div className="flex flex-col gap-1.5 sm:w-56 sm:pb-[1.375rem]">
-          <label htmlFor="sort" className="text-sm font-medium">
-            Sort by
-          </label>
-          <Select
-            id="sort"
-            value={sort}
-            onChange={(event) => {
-              const next = isDocumentSort(event.target.value) ? event.target.value : 'recent';
-              setSort(next);
-              setVisible(STEP);
-              updateUrl(q, next);
-            }}
-          >
-            {Object.entries(DOCUMENT_SORTS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      <LibraryControls
+        text={text}
+        onText={setText}
+        onTextDone={() => {
+          if (text.trim() !== (searchParams.get('q') ?? '')) {
+            show({ q: text.trim() });
+          }
+        }}
+        searchRef={searchRef}
+        filter={filter}
+        tags={summary.tags}
+        onFilter={(next) => {
+          show({ filter: next });
+        }}
+        sort={view.kind === 'reminders' ? null : sort}
+        onSort={(next) => {
+          show({ sort: next });
+        }}
+      />
 
       {query.isPending ? (
         <ListSkeleton />
@@ -274,14 +294,14 @@ export function DocumentsBrowser(): ReactNode {
       ) : sorted.length === 0 && loadingMore ? (
         <ListSkeleton />
       ) : sorted.length === 0 ? (
-        q === '' && view.kind !== 'all' ? (
+        q === '' && !isFiltering(filter) && view.kind !== 'all' ? (
           <EmptyView
             view={view}
             onShowAll={() => {
               openView(ALL_DOCUMENTS);
             }}
           />
-        ) : q === '' ? (
+        ) : q === '' && !isFiltering(filter) ? (
           <EmptyState
             icon={<DocumentIcon />}
             title="No documents yet"
@@ -297,18 +317,25 @@ export function DocumentsBrowser(): ReactNode {
           <EmptyState
             icon={<SearchIcon />}
             title="No matching documents"
-            description={`Nothing contains every word of “${q}”. Check the spelling or search for fewer words.`}
+            description={
+              isFiltering(filter)
+                ? 'Nothing here fits the filters. Choose another type or other dates, or show everything again.'
+                : `Nothing contains every word of “${q}”. Check the spelling or search for fewer words.`
+            }
             action={
               <Button
                 variant="secondary"
                 onClick={() => {
+                  if (isFiltering(filter)) {
+                    show({ filter: NO_FILTER });
+                    return;
+                  }
                   setText('');
-                  setQ('');
-                  updateUrl('', sort);
+                  show({ q: '' });
                   searchRef.current?.focus();
                 }}
               >
-                Clear search
+                {isFiltering(filter) ? 'Clear filters' : 'Clear search'}
               </Button>
             }
           />
@@ -320,16 +347,46 @@ export function DocumentsBrowser(): ReactNode {
               Loading all documents ({pluralize(loaded.length, 'document')} so far)…
             </Alert>
           ) : null}
-          <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-            {shown.map((document) => (
-              <DocumentRow
-                key={document.id}
-                document={document}
-                showFolder={view.kind !== 'folder'}
-                search={q}
-              />
-            ))}
-          </ul>
+          <div className="overflow-hidden rounded-lg border border-border bg-card">
+            <label className="flex min-h-11 cursor-pointer items-center border-b border-border text-xs text-muted-foreground sm:min-h-9">
+              <span className="flex w-11 shrink-0 justify-center">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-primary"
+                  checked={selected.length === sorted.length}
+                  ref={(box) => {
+                    if (box !== null) {
+                      box.indeterminate = selected.length > 0 && selected.length < sorted.length;
+                    }
+                  }}
+                  onChange={(event) => {
+                    setTicked(new Set(event.target.checked ? sorted.map(({ id }) => id) : []));
+                  }}
+                />
+              </span>
+              Select all {sorted.length.toLocaleString('en-US')}
+            </label>
+            <ul className="divide-y divide-border">
+              {sorted.slice(0, visible).map((document) => (
+                <DocumentRow
+                  key={document.id}
+                  document={document}
+                  showFolder={view.kind !== 'folder'}
+                  search={q}
+                  selected={ticked.has(document.id)}
+                  onSelect={(select) => {
+                    const next = new Set(ticked);
+                    if (select) {
+                      next.add(document.id);
+                    } else {
+                      next.delete(document.id);
+                    }
+                    setTicked(next);
+                  }}
+                />
+              ))}
+            </ul>
+          </div>
           {inTrash ? (
             <p className="text-xs text-muted-foreground">
               Documents are deleted for good after a while in the trash. Restore what you want to
@@ -348,15 +405,23 @@ export function DocumentsBrowser(): ReactNode {
               </Button>
             </div>
           ) : null}
+          {selected.length > 0 ? (
+            <SelectionBar documents={selected} inTrash={inTrash} onClear={clearSelection} />
+          ) : null}
         </>
       )}
     </div>
   );
 }
 
-const VIEW_TITLES = { all: 'Documents', favorites: 'Favourites', trash: 'Trash' } as const;
+const VIEW_TITLES = {
+  all: 'Documents',
+  favorites: 'Favourites',
+  reminders: 'Reminders',
+  trash: 'Trash',
+} as const;
 
-/** What an empty folder, favourites list or trash says; always with a way on. */
+/** What an empty folder, favourites list, list of reminders or trash says; always with a way on. */
 function EmptyView({ view, onShowAll }: { view: LibraryView; onShowAll: () => void }): ReactNode {
   const action = (
     <Button variant="secondary" onClick={onShowAll}>
@@ -379,6 +444,16 @@ function EmptyView({ view, onShowAll }: { view: LibraryView; onShowAll: () => vo
         icon={<StarIcon />}
         title="No favourites yet"
         description="Mark a document with the star and it is always one click away."
+        action={action}
+      />
+    );
+  }
+  if (view.kind === 'reminders') {
+    return (
+      <EmptyState
+        icon={<BellIcon />}
+        title="No reminders"
+        description="Open a document and choose Add reminder: when a bill is due, or a passport runs out."
         action={action}
       />
     );

@@ -105,7 +105,7 @@ export function DocumentActions({ document }: { document: Document }): ReactNode
       {/* Mounted only while open, so each opening starts from the current document. */}
       {open === 'rename' ? <RenameDialog document={document} open onClose={close} /> : null}
       {open === 'tags' ? <TagsDialog document={document} open onClose={close} /> : null}
-      {open === 'move' ? <MoveDialog document={document} onClose={close} /> : null}
+      {open === 'move' ? <MoveDialog documents={[document]} onClose={close} /> : null}
     </div>
   );
 }

@@ -32,16 +32,21 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.FilterListOff
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -117,6 +122,7 @@ internal fun FilesRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var filterOpen by rememberSaveable { mutableStateOf(false) }
     val searching = searchOpen || state.query.isNotEmpty()
     val closeSearch = {
         searchOpen = false
@@ -155,6 +161,8 @@ internal fun FilesRoute(
         } else {
             pluralStringResource(R.plurals.feature_documents_moved, message.count, message.count, message.folder)
         }
+        is FilesMessage.Renamed -> pluralStringResource(R.plurals.feature_documents_renamed, message.count, message.count)
+        FilesMessage.TagsSaved -> stringResource(R.string.feature_documents_tags_saved)
     }
     val undo = stringResource(R.string.feature_documents_undo)
     LaunchedEffect(state.message) {
@@ -209,7 +217,9 @@ internal fun FilesRoute(
                             SelectionActions(
                                 onShare = { onShareDocuments(viewModel.takeSelectionForSharing()) },
                                 onMoveToTrash = viewModel::onMoveToTrash,
-                                onMoveToFolder = viewModel::onChooseFolder,
+                                onMoveToFolder = { viewModel.onShowDialog(SelectionDialog.FOLDER) },
+                                onEditTags = { viewModel.onShowDialog(SelectionDialog.TAGS) },
+                                onRename = { viewModel.onShowDialog(SelectionDialog.RENAME) },
                                 onToggleFavorite = viewModel::onToggleFavorite,
                                 onSaveToDevice = { onSaveDocuments(viewModel.takeSelectionForSharing()) },
                             )
@@ -238,12 +248,14 @@ internal fun FilesRoute(
                 LibraryChips(
                     view = state.view,
                     folders = state.folders,
+                    hasReminders = state.hasReminders,
                     enabled = !state.selectionMode,
                     onViewChange = openView,
                 )
             }
-            val showList = !state.isLoading && !state.loadFailed && state.documents.isNotEmpty()
-            if (showList) {
+            val filtering = state.filter.isActive && !state.inTrash
+            // An empty list keeps its header while it is filtered: that is where the filter is.
+            if (!state.isLoading && !state.loadFailed && (state.documents.isNotEmpty() || filtering)) {
                 ListHeader(count = state.documents.size) {
                     if (state.inTrash) {
                         QuietButton(
@@ -253,8 +265,20 @@ internal fun FilesRoute(
                             destructive = true,
                         )
                     } else {
-                        SortMenu(sort = state.sort, enabled = !state.selectionMode, onSortChange = viewModel::onSortChange)
+                        FilterButton(active = filtering, enabled = !state.selectionMode, onClick = { filterOpen = true })
+                        // Reminders are in the order of their days.
+                        if (state.view != LibraryView.Reminders) {
+                            SortMenu(sort = state.sort, enabled = !state.selectionMode, onSortChange = viewModel::onSortChange)
+                        }
                     }
+                }
+                if (filtering) {
+                    ActiveFilters(
+                        filter = state.filter,
+                        enabled = !state.selectionMode,
+                        onChange = viewModel::onFilterChange,
+                        modifier = Modifier.padding(horizontal = Spacing.lg),
+                    )
                 }
             }
             // Pulling fetches changes from the account; without one there is nothing to fetch. The
@@ -281,6 +305,7 @@ internal fun FilesRoute(
                     onOpenDocument = { id -> onOpenDocument(id, state.query.trim()) },
                     onClearSearch = { viewModel.onQueryChange("") },
                     onShowAll = { openView(LibraryView.All) },
+                    onClearFilter = { viewModel.onFilterChange(DocumentFilter()) },
                 )
                 // Over the list rather than above it, so nothing jumps while documents are changed.
                 if (state.isWorking) {
@@ -309,13 +334,33 @@ internal fun FilesRoute(
             onDismiss = viewModel::onDeleteDismissed,
         )
     }
-    if (state.choosingFolder) {
-        FolderDialog(
+    when (state.dialog) {
+        null -> Unit
+        SelectionDialog.FOLDER -> FolderDialog(
             folders = state.folders,
             // Marked only when all picked documents are in the same place.
             current = state.selectedDocuments.map { it.folder }.distinct().singleOrNull(),
             onChoose = viewModel::onFolderChosen,
-            onDismiss = viewModel::onFolderDismissed,
+            onDismiss = viewModel::onDismissDialog,
+        )
+        SelectionDialog.TAGS -> TagSeveralDialog(
+            documents = state.selectedDocuments,
+            onSave = viewModel::onTagsChanged,
+            onDismiss = viewModel::onDismissDialog,
+        )
+        SelectionDialog.RENAME -> RenameSeveralDialog(
+            documents = state.selectedDocuments,
+            onSave = viewModel::onRename,
+            onDismiss = viewModel::onDismissDialog,
+        )
+    }
+    if (filterOpen) {
+        FilterSheet(
+            filter = state.filter,
+            tags = state.tagsInUse,
+            matchCount = state.documents.size,
+            onChange = viewModel::onFilterChange,
+            onDismiss = { filterOpen = false },
         )
     }
 }
@@ -331,6 +376,7 @@ private fun FilesContent(
     onOpenDocument: (String) -> Unit,
     onClearSearch: () -> Unit,
     onShowAll: () -> Unit,
+    onClearFilter: () -> Unit,
 ) {
     when {
         state.isLoading -> if (state.layout == LibraryLayout.LIST) {
@@ -350,6 +396,13 @@ private fun FilesContent(
                 EmptyLibrary(signedIn = state.signedIn, onScan = onScan, onImport = onImport, modifier = Modifier.fillMaxWidth())
             }
         }
+        state.documents.isEmpty() && state.filter.isActive && !state.inTrash -> EmptyState(
+            icon = Icons.Rounded.FilterListOff,
+            title = stringResource(R.string.feature_documents_filter_empty_title),
+            body = stringResource(R.string.feature_documents_filter_empty_body),
+            actionLabel = stringResource(R.string.feature_documents_filter_clear),
+            onAction = onClearFilter,
+        )
         state.documents.isEmpty() && state.query.isBlank() -> EmptyView(state.view, onShowAll)
         state.documents.isEmpty() -> NoResults(onClearSearch = onClearSearch)
         else -> DocumentCollection(
@@ -362,12 +415,13 @@ private fun FilesContent(
     }
 }
 
-/** What an empty favourites list, folder or trash says; always with a way on. */
+/** What an empty favourites list, reminders list, folder or trash says; always with a way on. */
 @Composable
 private fun EmptyView(view: LibraryView, onShowAll: () -> Unit) {
     val (title, body) = when (view) {
         LibraryView.Trash -> R.string.feature_documents_trash_empty_title to R.string.feature_documents_trash_empty_body
         LibraryView.Favorites -> R.string.feature_documents_favorites_empty_title to R.string.feature_documents_favorites_empty_body
+        LibraryView.Reminders -> R.string.feature_documents_reminders_empty_title to R.string.feature_documents_reminders_empty_body
         is LibraryView.Folder, LibraryView.All ->
             R.string.feature_documents_folder_empty_title to R.string.feature_documents_folder_empty_body
     }
@@ -375,6 +429,7 @@ private fun EmptyView(view: LibraryView, onShowAll: () -> Unit) {
         icon = when (view) {
             LibraryView.Trash -> Icons.Rounded.Delete
             LibraryView.Favorites -> Icons.Rounded.Star
+            LibraryView.Reminders -> Icons.Rounded.Notifications
             is LibraryView.Folder, LibraryView.All -> Icons.Rounded.Folder
         },
         title = stringResource(title),
@@ -502,6 +557,23 @@ private fun ListHeader(count: Int, action: @Composable () -> Unit) {
             modifier = Modifier.weight(1f),
         )
         action()
+    }
+}
+
+/** Opens the filter; filled in while one is on, and says so. */
+@Composable
+private fun FilterButton(active: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val description = stringResource(if (active) R.string.feature_documents_filter_on else R.string.feature_documents_filter)
+    val icon = @Composable { Icon(Icons.Rounded.FilterList, contentDescription = description) }
+    if (active) {
+        FilledTonalIconButton(onClick = onClick, enabled = enabled, content = icon)
+    } else {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+            content = icon,
+        )
     }
 }
 

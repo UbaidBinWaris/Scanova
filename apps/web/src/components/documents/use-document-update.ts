@@ -25,11 +25,12 @@ export function useDocumentUpdate(): {
     (action, { done, onDone }) => {
       startTransition(async () => {
         const result = await action();
+        // After a failure too: of several documents, some may have changed.
+        await queryClient.invalidateQueries({ queryKey: ['documents'] });
         if (!result.ok) {
           notify(result.message);
           return;
         }
-        await queryClient.invalidateQueries({ queryKey: ['documents'] });
         notify(done);
         onDone?.();
         router.refresh();
