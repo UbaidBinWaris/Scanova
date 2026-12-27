@@ -24,6 +24,8 @@ internal data class SyncMetadata(
     /** Empty for none. */
     val note: String = "",
     val reminder: Reminder? = null,
+    /** In the private folder. */
+    val isPrivate: Boolean = false,
 )
 
 /** A document as the sync engine needs to see it. */
@@ -88,9 +90,24 @@ internal data class RemoteDocument(
     val organisation: RemoteOrganisation? = null,
     /** Null on servers from before notes and reminders: what the phone has stays then. */
     val notes: RemoteNotes? = null,
+    /** Null on servers from before the private folder: what the phone has stays then. */
+    val isPrivate: Boolean? = null,
     /** Null on servers without page backup, and for documents that never had a page list there. */
     val pagesUpdatedAtIso: String? = null,
 )
+
+/**
+ * Something documents have only had since a later version. A server from before it accepted what
+ * the phone sent and dropped it; an app from before it synced past what the server had.
+ */
+internal enum class LaterField(private val isKept: (RemoteDocument) -> Boolean) {
+    NOTES({ it.notes != null }),
+    PRIVACY({ it.isPrivate != null }),
+    ;
+
+    /** Whether the server that sent [document] keeps it. */
+    fun isKeptIn(document: RemoteDocument): Boolean = isKept(document)
+}
 
 internal data class RemotePage(val documents: List<RemoteDocument>, val nextCursor: String?)
 
@@ -122,16 +139,16 @@ internal interface SyncStore {
     suspend fun applyRemote(remote: RemoteDocument)
 
     /**
-     * The server knows notes and reminders. The first time, both sides have something to catch up on:
-     * - Those written here while it did not are queued to be sent again: it accepted the change
-     *   back then and dropped both.
-     * - Those written elsewhere may have passed this phone by while its app was too old to keep
-     *   them, so the pull cursor goes back to [PULL_FROM_THE_START]. Not to none at all: a list
+     * The server keeps [field]. The first time, both sides have something to catch up on:
+     * - What was set here while it did not is queued to be sent again: it accepted the change
+     *   back then and dropped it.
+     * - What was set elsewhere may have passed this phone by while its app was too old to keep
+     *   it, so the pull cursor goes back to [PULL_FROM_THE_START]. Not to none at all: a list
      *   without a cursor leaves out deletions, and those since the last pull would be missed.
      *
      * Returns whether this was the first time.
      */
-    suspend fun meetNotes(): Boolean
+    suspend fun meet(field: LaterField): Boolean
 
     suspend fun setOcrText(id: String, text: String)
 

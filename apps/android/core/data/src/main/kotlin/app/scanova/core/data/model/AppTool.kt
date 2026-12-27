@@ -60,4 +60,7 @@ enum class AppTool {
 
     /** Read a QR code or barcode with the camera. */
     READ_CODE,
+
+    /** Find documents that are in the library more than once. */
+    FIND_DUPLICATES,
 }

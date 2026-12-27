@@ -133,7 +133,8 @@
     <!-- Look panel (review and editor) -->
     <string name="feature_scan_look_filters">Filters</string>
     <string name="feature_scan_look_adjust">Adjust</string>
-    <string name="feature_scan_look_apply_all">Apply to all</string>
+    <string name="feature_scan_look_apply_all">Use this look on all pages</string>
+    <string name="feature_scan_look_back">Back to filters</string>
     <string name="feature_scan_adjust_strength">Strength</string>
     <string name="feature_scan_adjust_brightness">Brightness</string>
     <string name="feature_scan_adjust_contrast">Contrast</string>
@@ -146,23 +147,17 @@
     <!-- Shown on a page while the server cleans it (Server clean-up); the page shows the Auto look meanwhile. -->
     <string name="feature_scan_page_cleaning">Cleaning…</string>
     <string name="feature_scan_cleanup_failed">This page could not be cleaned on your server, so it shows the Auto look. Choose Server clean-up again to retry.</string>
-    <string name="feature_scan_tab_filters">Filters</string>
-    <string name="feature_scan_tab_images">Images</string>
     <string name="feature_scan_tab_markup">Markup</string>
-    <string name="feature_scan_tab_page">Page</string>
     <string name="feature_scan_tool_crop">Crop</string>
-    <!-- Straightens a curled or bent page (on-device model); a switch, on when the page is flattened. -->
-    <string name="feature_scan_tool_flatten">Flatten</string>
-    <string name="feature_scan_tool_rotate_left">Left</string>
-    <string name="feature_scan_tool_rotate_right">Right</string>
-    <string name="feature_scan_tool_earlier">Earlier</string>
-    <string name="feature_scan_tool_later">Later</string>
-    <string name="feature_scan_tool_delete">Delete</string>
+    <string name="feature_scan_tool_turn">Turn</string>
+    <string name="feature_scan_tool_more">More</string>
+    <string name="feature_scan_tool_more_description">More for this page</string>
     <!-- %1$d is a page number, not a quantity. -->
     <string name="feature_scan_move_page_earlier" tools:ignore="PluralsCandidate">Move page %1$d earlier</string>
     <string name="feature_scan_move_page_later" tools:ignore="PluralsCandidate">Move page %1$d later</string>
     <string name="feature_scan_rotate_left_description" tools:ignore="PluralsCandidate">Turn page %1$d to the left</string>
     <string name="feature_scan_rotate_right_description" tools:ignore="PluralsCandidate">Turn page %1$d to the right</string>
+    <!-- Straightens a curled or bent page (on-device model); ticked when the page is flattened. -->
     <string name="feature_scan_flatten_description" tools:ignore="PluralsCandidate">Flatten curled page %1$d</string>
     <string name="feature_scan_flatten_failed">This page could not be flattened. Try again, or crop it more closely.</string>
 
@@ -296,6 +291,7 @@
     <string name="feature_scan_markup_text">Text</string>
     <string name="feature_scan_markup_text_description">Add text</string>
     <string name="feature_scan_markup_blackout">Blackout</string>
+    <string name="feature_scan_markup_choose">Choose what to put on the page.</string>
     <string name="feature_scan_markup_blackout_hint">Drag over what should be hidden. Copies you share no longer contain it. Your original photo stays in Scanova.</string>
     <string name="feature_scan_blackout_area_description">Blackout area. Drag a box over what should be hidden.</string>
     <string name="feature_scan_editor_blackout_locks">Part of this page is blacked out, so its crop can\'t be changed. Clear the markup first.</string>

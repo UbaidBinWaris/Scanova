@@ -33,7 +33,13 @@ import org.junit.Test
 
 private val SCANNED = Instant.parse("2026-12-26T08:42:54Z")
 
-private fun document(id: String, title: String = id, folder: String = "", stored: Boolean = true) = Document(
+private fun document(
+    id: String,
+    title: String = id,
+    folder: String = "",
+    stored: Boolean = true,
+    isPrivate: Boolean = false,
+) = Document(
     id = id,
     title = title,
     tags = emptyList(),
@@ -46,6 +52,7 @@ private fun document(id: String, title: String = id, folder: String = "", stored
     syncError = null,
     storedOnDevice = stored,
     folder = folder,
+    isPrivate = isPrivate,
 )
 
 private object Unconfined : AppDispatchers {
@@ -71,7 +78,7 @@ class ArchiveExporterTest {
     private val opened = mutableListOf<String>()
 
     private fun exporter(documents: List<Document>) = ArchiveExporter(
-        documents = { documents },
+        documents = { withPrivate -> documents.filter { withPrivate || !it.isPrivate } },
         readPdf = { id, block ->
             opened += id
             when (val file = files.getValue(id)()) {
@@ -122,6 +129,22 @@ class ArchiveExporterTest {
         assertEquals(ArchiveSummary(saved = 2, problems = emptyList()), summary)
         assertEquals(listOf("Home/Miete 🏠.pdf", "Receipt.pdf", "Documents.csv"), entries.keys.toList())
         assertArrayEquals(large, entries["Home/Miete 🏠.pdf"])
+    }
+
+    @Test
+    fun `private documents are left out unless they are asked for, and then keep to themselves`() = runTest {
+        readable("a")
+        readable("b")
+        val library = listOf(document("a", "Lease", "Home"), document("b", "Diagnosis", "Home", isPrivate = true))
+        assertEquals(setOf("Home/Lease.pdf", "Documents.csv"), save(library).second.keys)
+        assertEquals(listOf("a"), opened)
+
+        val output = ByteArrayOutputStream()
+        exporter(library).writeTo(output, withPrivate = true) { _, _ -> }
+        assertEquals(
+            listOf("Home/Lease.pdf", "Private/Diagnosis.pdf", "Documents.csv"),
+            entriesOf(output.toByteArray()).keys.toList(),
+        )
     }
 
     @Test

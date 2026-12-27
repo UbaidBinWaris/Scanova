@@ -20,6 +20,7 @@ import app.scanova.feature.documents.beside.ListAndDocument
 import app.scanova.feature.documents.beside.OpenBeside
 import app.scanova.feature.documents.files.FilesRoute
 import app.scanova.feature.documents.home.HomeRoute
+import app.scanova.feature.documents.privacy.PrivateGuard
 import app.scanova.feature.documents.viewer.ViewerRoute
 import kotlinx.serialization.Serializable
 
@@ -79,32 +80,34 @@ fun NavGraphBuilder.documentsScreens(
     onFullScreenChange: (Boolean) -> Unit = {},
 ) {
     val documentBeside: @Composable (ViewerDestination, BesideDocument) -> Unit = { destination, beside ->
-        ViewerRoute(
-            destination = destination,
-            onBack = beside.onClose,
-            onEditDocument = { documentId, pageIndex ->
-                beside.onWorkingOnIt()
-                onEditDocument(documentId, pageIndex)
-            },
-            onShareDocument = { documentId ->
-                beside.onWorkingOnIt()
-                onShareDocuments(listOf(documentId))
-            },
-            onExtractText = { documentId ->
-                beside.onWorkingOnIt()
-                onExtractText(documentId)
-            },
-            onSaveDocument = { documentId ->
-                beside.onWorkingOnIt()
-                onSaveDocuments(listOf(documentId))
-            },
-            onAddContact = { documentId ->
-                beside.onWorkingOnIt()
-                onAddContact(documentId)
-            },
-            onPageShown = beside.onPageShown,
-            beside = beside,
-        )
+        PrivateGuard(listOf(destination.documentId), inDialog = false, onLeave = beside.onClose) {
+            ViewerRoute(
+                destination = destination,
+                onBack = beside.onClose,
+                onEditDocument = { documentId, pageIndex ->
+                    beside.onWorkingOnIt()
+                    onEditDocument(documentId, pageIndex)
+                },
+                onShareDocument = { documentId ->
+                    beside.onWorkingOnIt()
+                    onShareDocuments(listOf(documentId))
+                },
+                onExtractText = { documentId ->
+                    beside.onWorkingOnIt()
+                    onExtractText(documentId)
+                },
+                onSaveDocument = { documentId ->
+                    beside.onWorkingOnIt()
+                    onSaveDocuments(listOf(documentId))
+                },
+                onAddContact = { documentId ->
+                    beside.onWorkingOnIt()
+                    onAddContact(documentId)
+                },
+                onPageShown = beside.onPageShown,
+                beside = beside,
+            )
+        }
     }
     composable<HomeDestination> { entry ->
         ListAndDocument(
@@ -155,16 +158,18 @@ fun NavGraphBuilder.documentsScreens(
                 if (navController.currentBackStackEntry == entry) navController.popBackStack()
             }
         } else {
-            ViewerRoute(
-                destination = destination,
-                onBack = { navController.popBackStack() },
-                onEditDocument = onEditDocument,
-                onShareDocument = { documentId -> onShareDocuments(listOf(documentId)) },
-                onExtractText = onExtractText,
-                onSaveDocument = { documentId -> onSaveDocuments(listOf(documentId)) },
-                onAddContact = onAddContact,
-                onPageShown = { page -> entry.savedStateHandle[PAGE_SHOWN] = page },
-            )
+            PrivateGuard(listOf(destination.documentId), inDialog = false, onLeave = { navController.popBackStack() }) {
+                ViewerRoute(
+                    destination = destination,
+                    onBack = { navController.popBackStack() },
+                    onEditDocument = onEditDocument,
+                    onShareDocument = { documentId -> onShareDocuments(listOf(documentId)) },
+                    onExtractText = onExtractText,
+                    onSaveDocument = { documentId -> onSaveDocuments(listOf(documentId)) },
+                    onAddContact = onAddContact,
+                    onPageShown = { page -> entry.savedStateHandle[PAGE_SHOWN] = page },
+                )
+            }
         }
     }
 }

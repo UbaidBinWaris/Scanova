@@ -403,6 +403,19 @@ export async function createMember(testApp: TestApp, email?: string): Promise<Te
   };
 }
 
+/** The same member in a browser: signed in the way the web app does it. */
+export async function browserOf(testApp: TestApp, member: TestUser): Promise<ApiClient> {
+  const web = testApp.client.withHeaders(SERVICE_HEADER);
+  const login = await web.post<Tokens>('/internal/web/v1/auth/login', {
+    email: member.email,
+    password: member.password,
+  });
+  if (login.status !== 200 || login.body === null) {
+    throw new Error(`Web sign-in failed with ${login.status}`);
+  }
+  return testApp.client.as(login.body.data);
+}
+
 /** An admin signed in through the internal web login, past the forced password change. */
 export async function createAdmin(testApp: TestApp): Promise<TestUser> {
   const account = await createAccount(testApp, 'ADMIN');

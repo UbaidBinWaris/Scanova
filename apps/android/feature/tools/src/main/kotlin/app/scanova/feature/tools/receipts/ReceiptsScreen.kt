@@ -49,6 +49,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.scanova.core.data.export.ReceiptSpreadsheet
 import app.scanova.core.data.model.Document
+import app.scanova.core.designsystem.component.ButtonRow
 import app.scanova.core.designsystem.component.MessageBanner
 import app.scanova.core.designsystem.component.PrimaryButton
 import app.scanova.core.designsystem.component.QuietButton
@@ -155,25 +156,26 @@ internal fun ReceiptsRoute(
                     )
                 }
                 state.receipts.isNotEmpty() -> BottomActions {
-                    SecondaryButton(
-                        text = stringResource(R.string.feature_tools_receipts_save),
-                        onClick = {
-                            try {
-                                saveLauncher.launch(viewModel.fileName())
-                            } catch (e: ActivityNotFoundException) {
-                                viewModel.onSaveFailed()
-                            }
-                        },
-                        enabled = !state.writing,
-                        icon = Icons.Rounded.Download,
-                    )
-                    PrimaryButton(
-                        text = stringResource(R.string.feature_tools_receipts_share),
-                        onClick = viewModel::onShare,
-                        enabled = !state.writing,
-                        icon = Icons.Rounded.Share,
-                        modifier = Modifier.weight(1f),
-                    )
+                    ButtonRow {
+                        SecondaryButton(
+                            text = stringResource(R.string.feature_tools_receipts_save),
+                            onClick = {
+                                try {
+                                    saveLauncher.launch(viewModel.fileName())
+                                } catch (e: ActivityNotFoundException) {
+                                    viewModel.onSaveFailed()
+                                }
+                            },
+                            enabled = !state.writing,
+                            icon = Icons.Rounded.Download,
+                        )
+                        PrimaryButton(
+                            text = stringResource(R.string.feature_tools_receipts_share),
+                            onClick = viewModel::onShare,
+                            enabled = !state.writing,
+                            icon = Icons.Rounded.Share,
+                        )
+                    }
                 }
             }
         },

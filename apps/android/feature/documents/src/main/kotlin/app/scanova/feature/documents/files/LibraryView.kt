@@ -14,6 +14,9 @@ internal sealed interface LibraryView {
     /** The documents with a reminder, the nearest day first. */
     data object Reminders : LibraryView
 
+    /** The private folder. Its documents are in no other part, and only shown once it is unlocked. */
+    data object Private : LibraryView
+
     data object Trash : LibraryView
 
     /** As text, to survive the app being closed in the background. */
@@ -21,6 +24,7 @@ internal sealed interface LibraryView {
         All -> "all"
         Favorites -> "favorites"
         Reminders -> "reminders"
+        Private -> "private"
         Trash -> "trash"
         is Folder -> FOLDER_PREFIX + name
     }
@@ -31,6 +35,7 @@ internal sealed interface LibraryView {
         fun restore(saved: String?): LibraryView = when {
             saved == "favorites" -> Favorites
             saved == "reminders" -> Reminders
+            saved == "private" -> Private
             saved == "trash" -> Trash
             saved != null && saved.startsWith(FOLDER_PREFIX) -> Folder(saved.removePrefix(FOLDER_PREFIX))
             else -> All
@@ -38,9 +43,12 @@ internal sealed interface LibraryView {
     }
 }
 
-/** The [documents] of the library that belong to [view]. The trash is a list of its own, so nothing here is in it. */
+/**
+ * The [documents] of the library that belong to [view]. The trash is a list of its own, so nothing
+ * here is in it; so is the private folder, whose documents are all of it.
+ */
 internal fun documentsIn(view: LibraryView, documents: List<Document>): List<Document> = when (view) {
-    LibraryView.All -> documents
+    LibraryView.All, LibraryView.Private -> documents
     LibraryView.Favorites -> documents.filter { it.favorite }
     is LibraryView.Folder -> documents.filter { isSameFolder(it.folder, view.name) }
     LibraryView.Reminders -> byReminder(documents)

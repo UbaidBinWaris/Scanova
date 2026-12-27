@@ -25,9 +25,10 @@ export async function AccountScreen({
 }): Promise<ReactNode> {
   const { context } = await requireSession(surface);
   const api = getApi();
-  const [meResult, sessionsResult] = await Promise.all([
+  const [meResult, sessionsResult, privateResult] = await Promise.all([
     api.me.get(context),
     api.me.sessions(context),
+    surface === 'site' ? api.documents.countPrivate(context) : null,
   ]);
   const me = unwrap(meResult, surface);
   const sessions = unwrap(sessionsResult, surface);
@@ -81,7 +82,11 @@ export async function AccountScreen({
       </Section>
       {surface === 'site' ? (
         <>
-          <ExportSection storageUsedBytes={me.storageUsedBytes} problem={exportProblem} />
+          <ExportSection
+            storageUsedBytes={me.storageUsedBytes}
+            privateCount={privateResult?.ok === true ? privateResult.data.count : 0}
+            problem={exportProblem}
+          />
           <Section
             title="Delete account"
             description="Removes your account and everything in it from this server, for good. You do not need to ask anyone."

@@ -36,6 +36,7 @@ internal class RemoteSyncApi(
                 favorite = document.metadata.favorite.takeIf { it },
                 note = document.metadata.note.takeIf { it.isNotEmpty() },
                 reminder = document.metadata.reminder?.toDto(),
+                private = document.metadata.isPrivate.takeIf { it },
                 clientOcrText = clientOcrText,
             ),
         ).map { it.toRemote() }
@@ -62,6 +63,7 @@ internal class RemoteSyncApi(
                 reminder = metadata.reminder
                     ?.let { RecipeJson.encodeToJsonElement(DocumentReminderDto.serializer(), it.toDto()) }
                     ?: JsonNull,
+                private = metadata.isPrivate,
             ),
         ).map { it.toRemote() }
 
@@ -123,6 +125,7 @@ internal class RemoteSyncApi(
         deleted = deletedAt != null,
         organisation = favorite?.let { RemoteOrganisation(folder.orEmpty(), it, trashedAt) },
         notes = note?.let { RemoteNotes(it, reminder?.toReminder()) },
+        isPrivate = private,
         pagesUpdatedAtIso = pagesUpdatedAt,
     )
 

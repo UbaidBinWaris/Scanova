@@ -192,6 +192,9 @@ model Document {
   reminderEnc Bytes?        @map("reminder_enc")
   /// Marked by its owner to find it quickly. A plain flag: it says nothing about the content.
   favorite   Boolean        @default(false)
+  /// In its owner's private folder: only their phones show it, behind the phone's lock. Browsers and
+  /// the people it was shared with never see it. A plain flag: it says nothing about the content.
+  isPrivate  Boolean        @default(false) @map("is_private")
   pageCount  Int            @map("page_count")
   status     DocumentStatus @default(PENDING_UPLOAD)
   ocrStatus  OcrStatus      @default(NONE) @map("ocr_status")

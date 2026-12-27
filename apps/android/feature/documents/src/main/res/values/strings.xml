@@ -198,7 +198,45 @@
     <string name="feature_documents_trash_last_day">Last day</string>
     <string name="feature_documents_trash_empty">Empty trash</string>
     <string name="feature_documents_trash_empty_title">The trash is empty</string>
+    <string name="feature_documents_trash_nothing_else_title">Nothing else in the trash</string>
     <string name="feature_documents_trash_empty_body">Documents you move to the trash wait here, so you can change your mind.</string>
+    <!-- In the trash, while the private folder is locked. -->
+    <plurals name="feature_documents_trash_private">
+        <item quantity="one">%1$d private document is not shown</item>
+        <item quantity="other">%1$d private documents are not shown</item>
+    </plurals>
+    <string name="feature_documents_trash_private_show">Show</string>
+
+    <!-- Private folder -->
+    <string name="feature_documents_view_private">Private</string>
+    <!-- The title of Android\'s own question for the fingerprint, face or PIN. -->
+    <string name="feature_documents_private_unlock_prompt">Unlock the private folder</string>
+    <string name="feature_documents_private_unlock">Unlock</string>
+    <string name="feature_documents_private_lock">Lock the private folder</string>
+    <string name="feature_documents_private_locked_title">The private folder is locked</string>
+    <string name="feature_documents_private_locked_body">What is in it is shown after your fingerprint, face or PIN. It locks again when the screen goes off.</string>
+    <string name="feature_documents_private_empty_title">Nothing is private yet</string>
+    <string name="feature_documents_private_empty_body">Pick documents with a long press and choose “Move to private folder”. They then disappear from your lists, from search and from the website.</string>
+    <!-- Marks a private document. -->
+    <string name="feature_documents_private_badge">Private</string>
+    <string name="feature_documents_private_move">Move to private folder</string>
+    <string name="feature_documents_private_take_out">Take out of private folder</string>
+    <plurals name="feature_documents_private_move_title">
+        <item quantity="one">Move %1$d document to the private folder?</item>
+        <item quantity="other">Move %1$d documents to the private folder?</item>
+    </plurals>
+    <plurals name="feature_documents_private_move_body">
+        <item quantity="one">It disappears from your lists, from search and from the website, and opens only after your fingerprint, face or PIN.\n\nIf it is shared with other people, that ends now: they can no longer open it.</item>
+        <item quantity="other">They disappear from your lists, from search and from the website, and open only after your fingerprint, face or PIN.\n\nIf any of them are shared with other people, that ends now: they can no longer open them.</item>
+    </plurals>
+    <plurals name="feature_documents_private_moved_in">
+        <item quantity="one">%1$d document moved to the private folder</item>
+        <item quantity="other">%1$d documents moved to the private folder</item>
+    </plurals>
+    <plurals name="feature_documents_private_moved_out">
+        <item quantity="one">%1$d document taken out of the private folder</item>
+        <item quantity="other">%1$d documents taken out of the private folder</item>
+    </plurals>
     <string name="feature_documents_delete_forever">Delete forever</string>
     <plurals name="feature_documents_delete_body_local">
         <item quantity="one">It is removed from this phone. This cannot be undone.</item>

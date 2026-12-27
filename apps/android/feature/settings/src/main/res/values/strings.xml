@@ -66,6 +66,15 @@
     <string name="feature_settings_save_all">Save everything</string>
     <string name="feature_settings_save_all_body">All your documents as PDFs in one ZIP file, with a list of their folders, tags, notes and reminders</string>
     <string name="feature_settings_save_all_empty">There are no documents to save yet.</string>
+    <plurals name="feature_settings_save_all_private_title">
+        <item quantity="one">Include your private document?</item>
+        <item quantity="other">Include your %1$d private documents?</item>
+    </plurals>
+    <string name="feature_settings_save_all_private_body">They would be in a folder of their own in the ZIP file, where nothing protects them: anyone who has the file can open them.</string>
+    <string name="feature_settings_save_all_private_include">Include them</string>
+    <string name="feature_settings_save_all_private_leave_out">Leave them out</string>
+    <!-- The title of Android\'s own question for the fingerprint, face or PIN. -->
+    <string name="feature_settings_save_all_private_prompt">Include private documents</string>
     <string name="feature_settings_save_all_working">Saving your documents</string>
     <!-- %1$d documents are done, %2$d is how many there are. -->
     <string name="feature_settings_save_all_progress">%1$d of %2$d</string>

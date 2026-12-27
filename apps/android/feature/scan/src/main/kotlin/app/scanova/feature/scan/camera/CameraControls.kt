@@ -41,6 +41,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -49,7 +50,6 @@ import androidx.compose.material.icons.rounded.AutoFixOff
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CenterFocusWeak
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FlashAuto
@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.FlipCameraAndroid
 import androidx.compose.material.icons.rounded.GridOff
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Hd
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MotionPhotosAuto
 import androidx.compose.material.icons.rounded.MotionPhotosOff
 import androidx.compose.material.icons.rounded.PanTool
@@ -115,6 +116,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.scanova.core.data.settings.FlashMode
 import app.scanova.core.designsystem.theme.MinTouchTarget
 import app.scanova.core.designsystem.theme.Motion
@@ -352,11 +354,14 @@ private fun CameraSetting(
 /** The word under one of the camera's icons. The control itself carries the full name. */
 @Composable
 internal fun ControlLabel(text: String, color: Color = LocalContentColor.current) {
+    val style = MaterialTheme.typography.labelSmall
     Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall,
+        style = style,
         color = color,
         maxLines = 1,
+        // A word a little smaller says more than one cut off.
+        autoSize = TextAutoSize.StepBased(minFontSize = LABEL_MIN_SIZE, maxFontSize = style.fontSize),
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.clearAndSetSemantics { },
     )
@@ -999,3 +1004,5 @@ private const val FLY_START_FRACTION = 0.7f
 private const val FLY_FADE_FROM = 0.85f
 private const val FLY_SHADOW = 24f
 private const val FLY_WAIT_MILLIS = 300L
+
+private val LABEL_MIN_SIZE = 9.sp

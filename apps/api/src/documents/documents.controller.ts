@@ -29,6 +29,7 @@ import {
   type FileVariantQuery,
   type ListDocumentsQuery,
   type PageParam,
+  type PrivateDocuments,
   type ReplacePagesRequest,
   type UpdateDocumentRequest,
   type UploadHeaders,
@@ -69,6 +70,12 @@ export class DocumentsController {
     const result = await this.documents.create(auth, request);
     void reply.status(result.created ? 201 : 200);
     return result.document;
+  }
+
+  /** Before `:id`: a document's id is a UUID, so the two never meet. */
+  @Get('private')
+  public countPrivate(@CurrentAuth() auth: AuthContext): Promise<PrivateDocuments> {
+    return this.documents.countPrivate(auth);
   }
 
   @Get(':id')

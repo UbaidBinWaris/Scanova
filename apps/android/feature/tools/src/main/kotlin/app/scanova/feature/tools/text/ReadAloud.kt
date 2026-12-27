@@ -26,6 +26,9 @@ internal data class ReadAloudState(
     val index: Int = 0,
     val speed: Float = 1f,
 ) {
+    /** The voice is heard, or about to be. */
+    val isTalking: Boolean get() = status == ReadAloudStatus.READING || status == ReadAloudStatus.STARTING
+
     val isOpen: Boolean get() = status != ReadAloudStatus.OFF && status != ReadAloudStatus.NO_VOICE
 
     val current: SpeechPart? get() = if (isOpen) parts.getOrNull(index) else null
@@ -35,11 +38,15 @@ internal data class ReadAloudState(
  * Reads text aloud with the phone's own speech engine, one [SpeechPart] at a
  * time: engines can only stop, not pause, so pausing remembers the part and
  * reading goes on from its start. Only voices that work without a connection
- * are used; the text of a document is never sent to an online voice.
+ * are used; the text of a document is never sent to an online voice. Goes on
+ * with the screen off or another app open ([ReadAloudService]).
  *
  * Call from the main thread; [release] when the screen is gone.
  */
-internal class ReadAloud @Inject constructor(@ApplicationContext private val context: Context) {
+internal class ReadAloud @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val session: ReadAloudSession,
+) {
 
     private val mutableState = MutableStateFlow(ReadAloudState())
     val state: StateFlow<ReadAloudState> = mutableState.asStateFlow()
@@ -66,6 +73,7 @@ internal class ReadAloud @Inject constructor(@ApplicationContext private val con
     fun start(parts: List<SpeechPart>) {
         if (parts.isEmpty()) return
         mutableState.update { it.copy(status = ReadAloudStatus.STARTING, parts = parts, index = 0) }
+        session.begin(this)
         val ready = engine
         if (ready != null) {
             readFrom(0)
@@ -110,13 +118,15 @@ internal class ReadAloud @Inject constructor(@ApplicationContext private val con
     }
 
     fun pause() {
-        if (mutableState.value.status != ReadAloudStatus.READING && mutableState.value.status != ReadAloudStatus.STARTING) return
+        if (!mutableState.value.isTalking) return
         silence()
         mutableState.update { it.copy(status = ReadAloudStatus.PAUSED) }
     }
 
     fun resume() {
-        if (mutableState.value.status == ReadAloudStatus.PAUSED) readFrom(mutableState.value.index)
+        if (mutableState.value.status != ReadAloudStatus.PAUSED) return
+        session.begin(this)
+        readFrom(mutableState.value.index)
     }
 
     /** Goes [by] parts forward, or back when negative; keeps reading or stays paused. */

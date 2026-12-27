@@ -96,6 +96,19 @@ class RemindersTest {
     }
 
     @Test
+    fun `a private document is never named, also when it was before`() = runTest {
+        dao.add(document("a").withReminder(bill), document("b").copy(isPrivate = true).withReminder(bill))
+        reminders.refresh()
+        assertEquals(setOf("a", "b"), notifier.visible)
+        assertEquals(setOf("b"), notifier.discreet)
+
+        dao.rows["a"] = dao.rows.getValue("a").copy(isPrivate = true)
+        reminders.refresh()
+        // Whoever made it private has just seen it; the one that never named its document may stay.
+        assertEquals(setOf("b"), notifier.visible)
+    }
+
+    @Test
     fun `the last wake-up does not cancel itself`() = runTest {
         reminders.refresh(fromAlarm = true)
         assertEquals(0, alarm.cancelled)
@@ -175,6 +188,10 @@ class RemindersTest {
 
         override fun withdrawExcept(documentIds: Set<String>) {
             visible.retainAll(documentIds)
+        }
+
+        override fun withdrawNamed(documentIds: Set<String>) {
+            visible.removeAll { it in documentIds && it !in discreet }
         }
     }
 

@@ -67,7 +67,7 @@ describe('OpenAPI document', () => {
     expect(OPERATIONS.map((operation) => `${operation.method} ${operation.path}`).sort()).toEqual(
       registeredRoutes(),
     );
-    expect(OPERATIONS).toHaveLength(70);
+    expect(OPERATIONS).toHaveLength(71);
   });
 
   it('keeps every client path within what the edge proxy forwards', () => {

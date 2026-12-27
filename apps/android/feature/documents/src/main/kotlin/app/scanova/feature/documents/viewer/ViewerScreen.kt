@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -90,6 +89,7 @@ import app.scanova.core.designsystem.component.ScanovaTopBar
 import app.scanova.core.designsystem.component.SecondaryButton
 import app.scanova.core.designsystem.component.message
 import app.scanova.core.designsystem.component.raisedCardColor
+import app.scanova.core.designsystem.owner.rememberOwnerRequest
 import app.scanova.core.designsystem.theme.Accent
 import app.scanova.core.designsystem.theme.ScanovaThemeInfo
 import app.scanova.core.designsystem.theme.Spacing
@@ -99,6 +99,7 @@ import app.scanova.feature.documents.R
 import app.scanova.feature.documents.beside.BesideDocument
 import app.scanova.feature.documents.common.FolderBadge
 import app.scanova.feature.documents.common.FolderDialog
+import app.scanova.feature.documents.common.PrivateBadge
 import app.scanova.feature.documents.common.ReadableWidth
 import app.scanova.feature.documents.common.SearchTopBar
 import app.scanova.feature.documents.common.SyncBadge
@@ -108,6 +109,7 @@ import app.scanova.feature.documents.common.hairline
 import app.scanova.feature.documents.common.rememberNotificationAccess
 import app.scanova.feature.documents.common.syncBadgeKind
 import app.scanova.feature.documents.navigation.ViewerDestination
+import app.scanova.feature.documents.privacy.MoveToPrivateDialog
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 
@@ -160,6 +162,20 @@ internal fun ViewerRoute(
         viewModel.onDoneShown()
         if (result == SnackbarResult.ActionPerformed) viewModel.onSetReminder(done)
     }
+    val madePrivate = state.madePrivate
+    val madePrivateText = when (madePrivate) {
+        null -> null
+        true -> pluralStringResource(R.plurals.feature_documents_private_moved_in, 1, 1)
+        false -> pluralStringResource(R.plurals.feature_documents_private_moved_out, 1, 1)
+    }
+    LaunchedEffect(madePrivate) {
+        if (madePrivateText != null) {
+            snackbarHostState.showSnackbar(madePrivateText)
+            viewModel.onMadePrivateShown()
+        }
+    }
+    val askOwner = rememberOwnerRequest(stringResource(R.string.feature_documents_private_move))
+    val moveToPrivate = { if (viewModel.privateIsOpen) viewModel.onMoveToPrivate() else askOwner(viewModel::onMoveToPrivate) }
     val editUnavailableText = stringResource(R.string.feature_documents_edit_unavailable)
 
     val pages = state.content as? ViewerContent.Pages
@@ -245,6 +261,10 @@ internal fun ViewerRoute(
                     hasNote = document.note.isNotEmpty(),
                     onEditNote = { viewModel.onShowDialog(ViewerDialog.NOTE) },
                     onSaveToDevice = { onSaveToDevice() },
+                    isPrivate = document.isPrivate,
+                    onChangePrivate = {
+                        if (document.isPrivate) viewModel.onTakeOutOfPrivate() else viewModel.onShowDialog(ViewerDialog.PRIVATE)
+                    },
                     onRetryUpload = viewModel::onRetryUpload,
                     onMoveToTrash = { viewModel.onShowDialog(ViewerDialog.TRASH) },
                 )
@@ -318,7 +338,7 @@ internal fun ViewerRoute(
     }
 
     if (document != null) {
-        ViewerDialogs(state.dialog, document, state.folders, viewModel, onSetReminder = setReminder)
+        ViewerDialogs(state.dialog, document, state.folders, viewModel, onSetReminder = setReminder, onMoveToPrivate = moveToPrivate)
     }
 }
 
@@ -417,11 +437,12 @@ private fun DocumentInfo(
             // A refused backup gets its own notice below.
             SyncBadge(syncBadgeKind(document, signedIn, showBackedUp = true).takeIf { it != SyncBadgeKind.Failed })
         }
-        if (document.tags.isNotEmpty() || document.folder.isNotEmpty()) {
+        if (document.tags.isNotEmpty() || document.folder.isNotEmpty() || document.isPrivate) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
+                if (document.isPrivate) PrivateBadge()
                 if (document.folder.isNotEmpty()) FolderBadge(document.folder)
                 document.tags.forEach { tag -> TagPill(tag) }
             }
@@ -545,6 +566,7 @@ private fun ViewerDialogs(
     folders: List<String>,
     viewModel: ViewerViewModel,
     onSetReminder: (Reminder) -> Unit,
+    onMoveToPrivate: () -> Unit,
 ) {
     val cancel = stringResource(DesignR.string.core_designsystem_action_cancel)
     val save = stringResource(DesignR.string.core_designsystem_action_save)
@@ -603,6 +625,11 @@ private fun ViewerDialogs(
             initial = document.reminder ?: document.suggestedReminder?.takeIf { it.date >= LocalDate.now() },
             isNew = document.reminder == null,
             onSave = onSetReminder,
+            onDismiss = viewModel::onDismissDialog,
+        )
+        ViewerDialog.PRIVATE -> MoveToPrivateDialog(
+            count = 1,
+            onConfirm = onMoveToPrivate,
             onDismiss = viewModel::onDismissDialog,
         )
         ViewerDialog.TRASH -> AlertDialog(

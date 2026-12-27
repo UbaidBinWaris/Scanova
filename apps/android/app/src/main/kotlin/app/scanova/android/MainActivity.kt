@@ -3,6 +3,7 @@ package app.scanova.android
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.PowerManager
 import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -10,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -17,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.scanova.android.entry.EntryIntents
+import app.scanova.core.data.privacy.PrivateAccess
 import app.scanova.core.data.serverai.ServerAiRepository
 import app.scanova.core.data.settings.ThemeMode
 import app.scanova.core.data.sharing.Invitation
@@ -34,6 +37,7 @@ class MainActivity : FragmentActivity() {
     private val themeViewModel: ThemeViewModel by viewModels()
 
     @Inject lateinit var serverAi: ServerAiRepository
+    @Inject lateinit var privateAccess: PrivateAccess
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,7 +47,8 @@ class MainActivity : FragmentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) { serverAi.keepAliveWhileVisible() }
         }
         // Screenshots, recordings, casting and the recent-apps preview are allowed
-        // unless the user turns on "Block screenshots" (Me → Security). The window
+        // unless the user turns on "Block screenshots" (Me → Security), and never of an
+        // open private folder. The window
         // starts protected and opens up once the stored choice has been read, so
         // someone who blocks them is never exposed during start-up.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -54,11 +59,13 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null && !fromRecentApps) handleIntent(intent)
         setContent {
             val blockScreenshots by themeViewModel.blockScreenshots.collectAsStateWithLifecycle()
-            LaunchedEffect(blockScreenshots) {
-                when (blockScreenshots) {
-                    false -> window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    true -> window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    null -> Unit // not read yet: stay protected
+            val privateIsOpen by privateAccess.isOpen.collectAsState()
+            LaunchedEffect(blockScreenshots, privateIsOpen) {
+                // Not read yet (null): stay protected.
+                if (blockScreenshots == false && !privateIsOpen) {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
             }
             val themeMode by themeViewModel.themeMode.collectAsStateWithLifecycle()
@@ -81,6 +88,20 @@ class MainActivity : FragmentActivity() {
                     ScanovaApp(rootViewModel)
                 }
             }
+        }
+    }
+
+    override fun onStart() {
+        // Before anything is drawn: the private folder may have to be locked by now.
+        privateAccess.onAppShown()
+        super.onStart()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Turning the phone takes the screen down as well; nobody has gone anywhere then.
+        if (!isChangingConfigurations) {
+            privateAccess.onAppHidden(screenOff = !getSystemService(PowerManager::class.java).isInteractive)
         }
     }
 

@@ -29,4 +29,11 @@ class DocumentRequestTest {
         assertEquals(DocumentReminderDto("2027-01-12", "DUE", 3), current.reminder)
         assertNull(ApiJson.decodeFromString<DocumentDto>("""{$stored,"note":"","reminder":null}""").reminder)
     }
+
+    @Test
+    fun `whether a document is private is said either way, and a server that does not know is told apart`() {
+        assertEquals("""{"private":false}""", ApiJson.encodeToString(UpdateDocumentRequest(private = false)))
+        assertNull(ApiJson.decodeFromString<DocumentDto>("{$stored}").private)
+        assertEquals(true, ApiJson.decodeFromString<DocumentDto>("""{$stored,"private":true}""").private)
+    }
 }

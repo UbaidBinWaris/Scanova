@@ -8,6 +8,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.navigation
 import androidx.navigation.toRoute
+import app.scanova.core.designsystem.owner.DocumentGuard
 import app.scanova.feature.scan.camera.CameraRoute
 import app.scanova.feature.scan.crop.CropRoute
 import app.scanova.feature.scan.editor.EditorRoute
@@ -137,11 +138,13 @@ private inline fun <reified T : Any> NavController.showReviewInsteadOf() {
 /**
  * The page editor for saved documents.
  *
+ * @param guard keeps private documents from anyone but the phone's owner.
  * @param onDone called when the editor closes (saved or not).
  */
-@Suppress("UNUSED_PARAMETER") // Kept for symmetry with scanGraph; the editor is a single screen.
-fun NavGraphBuilder.editorScreens(navController: NavController, onDone: () -> Unit) {
-    composable<EditorDestination> {
-        EditorRoute(onDone = onDone)
+fun NavGraphBuilder.editorScreens(guard: DocumentGuard, onDone: () -> Unit) {
+    composable<EditorDestination> { entry ->
+        guard(listOf(entry.toRoute<EditorDestination>().documentId), false, onDone) {
+            EditorRoute(onDone = onDone)
+        }
     }
 }

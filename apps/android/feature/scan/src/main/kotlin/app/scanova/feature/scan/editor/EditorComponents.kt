@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -29,19 +28,12 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.RotateLeft
-import androidx.compose.material.icons.automirrored.rounded.RotateRight
-import androidx.compose.material.icons.rounded.Crop
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Highlight
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -81,7 +73,6 @@ import app.scanova.feature.scan.geometry.RectD
 import app.scanova.feature.scan.render.MarkupGeometry
 import app.scanova.feature.scan.render.geometryKey
 import app.scanova.feature.scan.render.look
-import app.scanova.feature.scan.ui.FlattenTool
 import app.scanova.feature.scan.ui.LivePage
 import app.scanova.feature.scan.ui.PageFrame
 import app.scanova.feature.scan.ui.PageImage
@@ -93,7 +84,7 @@ import kotlinx.coroutines.flow.drop
 
 /**
  * The document's pages, large. The selected page is drawn from its live
- * layers with its markup; in the markup tab, one finger draws on it (and
+ * layers with its markup; with a pen in hand, one finger draws on it (and
  * swiping between pages is off).
  */
 @Composable
@@ -108,7 +99,7 @@ internal fun EditorPager(
     modifier: Modifier = Modifier,
 ) {
     val pages = state.pages
-    val drawing = state.tab == EditorTab.MARKUP
+    val drawing = state.isDrawing
     val pagerState = rememberPagerState(initialPage = state.selectedIndex) { pages.size }
     val currentPages by rememberUpdatedState(pages)
     var synced by remember { mutableStateOf(false) }
@@ -170,13 +161,14 @@ internal fun EditorPager(
                 }
                 if (layers != null && drawing && page.id == state.selectedPageId) {
                     val placing = state.placing
+                    val tool = state.markupTool
                     when {
                         placing != null -> PlacingOverlay(placing, onPlacingMoved, onPlacingScaled, Modifier.fillMaxSize())
-                        state.markupTool == MarkupTool.BLACKOUT -> BlackoutInput(onBlackout, Modifier.fillMaxSize())
-                        else -> MarkupInput(
-                            tool = state.markupTool,
-                            color = MarkupPalette.colors(state.markupTool)[state.markupColor],
-                            width = MarkupPalette.widths(state.markupTool)[state.markupWidth],
+                        tool == MarkupTool.BLACKOUT -> BlackoutInput(onBlackout, Modifier.fillMaxSize())
+                        tool != null -> MarkupInput(
+                            tool = tool,
+                            color = MarkupPalette.colors(tool)[state.markupColor],
+                            width = MarkupPalette.widths(tool)[state.markupWidth],
                             onStroke = onStroke,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -244,10 +236,10 @@ internal fun pagePoint(position: Offset, size: IntSize): PagePoint =
         RectD(0.0, 0.0, size.width.toDouble(), size.height.toDouble()),
     )
 
-/** What can be put on the page: pen, highlighter, signature, text, blackout; and how the chosen one draws. */
+/** What can be put on the page: pen, highlighter, signature, text, blackout; and, once one is chosen, how it draws. */
 @Composable
 internal fun MarkupTools(
-    tool: MarkupTool,
+    tool: MarkupTool?,
     colorIndex: Int,
     widthIndex: Int,
     canClear: Boolean,
@@ -284,14 +276,16 @@ internal fun MarkupTools(
                 onClick = onWrite,
             )
             DrawingTool(MarkupTool.BLACKOUT, Icons.Rounded.VisibilityOff, R.string.feature_scan_markup_blackout, tool, enabled, onTool)
-            ToolButton(
-                icon = Icons.Rounded.DeleteSweep,
-                label = stringResource(R.string.feature_scan_markup_clear_short),
-                description = stringResource(R.string.feature_scan_markup_clear),
-                enabled = enabled && canClear,
-                destructive = true,
-                onClick = onClear,
-            )
+            if (canClear) {
+                ToolButton(
+                    icon = Icons.Rounded.DeleteSweep,
+                    label = stringResource(R.string.feature_scan_markup_clear_short),
+                    description = stringResource(R.string.feature_scan_markup_clear),
+                    enabled = enabled,
+                    destructive = true,
+                    onClick = onClear,
+                )
+            }
         }
         Box(
             contentAlignment = Alignment.Center,
@@ -299,9 +293,9 @@ internal fun MarkupTools(
                 .fillMaxWidth()
                 .heightIn(min = MinTouchTarget),
         ) {
-            if (tool == MarkupTool.BLACKOUT) {
+            if (tool == null || tool == MarkupTool.BLACKOUT) {
                 Text(
-                    text = stringResource(R.string.feature_scan_markup_blackout_hint),
+                    text = stringResource(if (tool == null) R.string.feature_scan_markup_choose else R.string.feature_scan_markup_blackout_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -319,7 +313,7 @@ private fun DrawingTool(
     tool: MarkupTool,
     icon: ImageVector,
     @StringRes label: Int,
-    chosen: MarkupTool,
+    chosen: MarkupTool?,
     enabled: Boolean,
     onTool: (MarkupTool) -> Unit,
 ) {
@@ -429,97 +423,8 @@ private fun WidthSwatch(level: Int, name: String, selected: Boolean, enabled: Bo
     }
 }
 
-/** Tools for the selected page: crop, flatten, turn, reorder, delete. */
-@Composable
-internal fun EditorPageTools(
-    number: Int,
-    total: Int,
-    hasOriginal: Boolean,
-    enabled: Boolean,
-    onCrop: () -> Unit,
-    onRotateLeft: () -> Unit,
-    onRotateRight: () -> Unit,
-    onMoveEarlier: () -> Unit,
-    onMoveLater: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier,
-    /** "Flatten" is offered: the page has an original, is not an ID card, and the model can run. */
-    canFlatten: Boolean = false,
-    /** The page is flattened along the curl model's mesh. */
-    flattened: Boolean = false,
-    /** The curl model is looking at this page: crop and flatten wait for its answer. */
-    flattening: Boolean = false,
-    /** Something is blacked out: crop and flatten would move the page below it. */
-    outlineLocked: Boolean = false,
-    onFlatten: () -> Unit = {},
-) {
-    Column(modifier = modifier.padding(vertical = Spacing.sm)) {
-        ToolRow {
-            ToolButton(
-                icon = Icons.Rounded.Crop,
-                label = stringResource(R.string.feature_scan_tool_crop),
-                description = stringResource(R.string.feature_scan_review_adjust, number),
-                enabled = enabled && hasOriginal && !flattening && !outlineLocked,
-                onClick = onCrop,
-            )
-            if (canFlatten) {
-                FlattenTool(number = number, flattened = flattened, enabled = enabled && !flattening && !outlineLocked, onFlatten = onFlatten)
-            }
-            ToolButton(
-                icon = Icons.AutoMirrored.Rounded.RotateLeft,
-                label = stringResource(R.string.feature_scan_tool_rotate_left),
-                description = stringResource(R.string.feature_scan_rotate_left_description, number),
-                enabled = enabled,
-                onClick = onRotateLeft,
-            )
-            ToolButton(
-                icon = Icons.AutoMirrored.Rounded.RotateRight,
-                label = stringResource(R.string.feature_scan_tool_rotate_right),
-                description = stringResource(R.string.feature_scan_rotate_right_description, number),
-                enabled = enabled,
-                onClick = onRotateRight,
-            )
-            if (total > 1) {
-                ToolButton(
-                    icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                    label = stringResource(R.string.feature_scan_tool_earlier),
-                    description = stringResource(R.string.feature_scan_move_page_earlier, number),
-                    enabled = enabled && number > 1,
-                    onClick = onMoveEarlier,
-                )
-                ToolButton(
-                    icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    label = stringResource(R.string.feature_scan_tool_later),
-                    description = stringResource(R.string.feature_scan_move_page_later, number),
-                    enabled = enabled && number < total,
-                    onClick = onMoveLater,
-                )
-            }
-            ToolButton(
-                icon = Icons.Rounded.Delete,
-                label = stringResource(R.string.feature_scan_tool_delete),
-                description = stringResource(R.string.feature_scan_review_delete, number),
-                enabled = enabled && total > 1,
-                destructive = true,
-                onClick = onDelete,
-            )
-        }
-        if (!hasOriginal || outlineLocked) {
-            Text(
-                text = stringResource(if (hasOriginal) R.string.feature_scan_editor_blackout_locks else R.string.feature_scan_editor_no_original),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(horizontal = Spacing.lg, vertical = Spacing.xs)
-                    .widthIn(max = MESSAGE_MAX_WIDTH),
-            )
-        }
-    }
-}
-
 private val SWATCH_SIZE = 30.dp
 private val WIDTH_DOT_BASE = 6.dp
 private val WIDTH_DOT_STEP = 6.dp
 private val DIVIDER_HEIGHT = 28.dp
-private val MESSAGE_MAX_WIDTH = 360.dp
 private const val UNSELECTED_SWATCH_SCALE = 0.86f

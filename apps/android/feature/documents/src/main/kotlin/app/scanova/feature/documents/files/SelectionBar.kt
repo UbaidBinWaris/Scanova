@@ -12,6 +12,8 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Deselect
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.SaveAlt
@@ -41,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -49,6 +52,7 @@ import app.scanova.core.designsystem.component.PrimaryButton
 import app.scanova.core.designsystem.component.QuietButton
 import app.scanova.core.designsystem.component.raisedCardColor
 import app.scanova.core.designsystem.theme.Spacing
+import app.scanova.core.designsystem.theme.isLargeText
 import app.scanova.feature.documents.R
 
 /** What an open selection can do with the picked documents. */
@@ -60,6 +64,9 @@ internal class SelectionActions(
     val onRename: () -> Unit,
     val onToggleFavorite: () -> Unit,
     val onSaveToDevice: () -> Unit,
+    /** Into the private folder, or out of it when [inPrivate]. */
+    val onChangePrivate: () -> Unit,
+    val inPrivate: Boolean,
 )
 
 /**
@@ -79,11 +86,14 @@ internal fun SelectionBar(
 ) {
     TopAppBar(
         title = {
+            val selected = pluralStringResource(R.plurals.feature_documents_selected_count, count, count)
             Text(
-                text = pluralStringResource(R.plurals.feature_documents_selected_count, count, count),
+                // Next to four buttons, large letters leave room for little more than the number.
+                text = if (isLargeText()) "$count" else selected,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics {
+                    contentDescription = selected
                     heading()
                     liveRegion = LiveRegionMode.Polite
                 },
@@ -148,6 +158,11 @@ private fun MoreMenu(allFavorites: Boolean, enabled: Boolean, actions: Selection
                 item(R.string.feature_documents_favorite_add, Icons.Rounded.Star, actions.onToggleFavorite)
             }
             item(R.string.feature_documents_save_to_device, Icons.Rounded.SaveAlt, actions.onSaveToDevice)
+            if (actions.inPrivate) {
+                item(R.string.feature_documents_private_take_out, Icons.Rounded.LockOpen, actions.onChangePrivate)
+            } else {
+                item(R.string.feature_documents_private_move, Icons.Rounded.Lock, actions.onChangePrivate)
+            }
         }
     }
 }

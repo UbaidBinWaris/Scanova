@@ -67,6 +67,7 @@ const DOCUMENT = {
   tags: [],
   folder: null,
   favorite: false,
+  private: false,
   note: '',
   reminder: null,
   pageCount: 1,

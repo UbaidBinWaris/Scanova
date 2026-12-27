@@ -1,6 +1,7 @@
 package app.scanova.core.data.di
 
 import android.content.Context
+import android.os.SystemClock
 import app.scanova.core.common.coroutines.AppDispatchers
 import app.scanova.core.common.coroutines.ApplicationScope
 import app.scanova.core.common.result.map
@@ -25,6 +26,7 @@ import app.scanova.core.data.pairing.PairingRepository
 import app.scanova.core.data.pairing.PairingRepositoryImpl
 import app.scanova.core.data.scan.ScanRepository
 import app.scanova.core.data.scan.ScanRepositoryImpl
+import app.scanova.core.data.privacy.PrivateAccess
 import app.scanova.core.data.reminders.ReminderNotifier
 import app.scanova.core.data.reminders.Reminders
 import app.scanova.core.data.reminders.WorkManagerReminderAlarm
@@ -79,6 +81,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.time.Duration
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
@@ -322,12 +325,19 @@ internal object DataModule {
 
     @Provides
     @Singleton
+    fun providePrivateAccess(): PrivateAccess = PrivateAccess { Duration.ofMillis(SystemClock.elapsedRealtime()) }
+
+    @Provides
+    @Singleton
     fun provideArchiveExporter(
         documents: DocumentRepository,
         dispatchers: AppDispatchers,
         clock: TimeSource,
     ): ArchiveExporter = ArchiveExporter(
-        documents = { documents.observeDocuments(query = "").first() },
+        documents = { withPrivate ->
+            val open = documents.observeDocuments(query = "").first()
+            if (withPrivate) open + documents.observePrivateDocuments(query = "").first() else open
+        },
         readPdf = { id, block -> documents.readPdf(id, block) },
         dispatchers = dispatchers,
         clock = clock,

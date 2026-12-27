@@ -10,6 +10,7 @@ import {
   BellIcon,
   DocumentIcon,
   DownloadIcon,
+  LockIcon,
   SearchIcon,
   StarIcon,
   TrashIcon,
@@ -102,7 +103,8 @@ interface LibrarySummary {
 
 const NOTHING_YET: LibrarySummary = { folders: [], reminders: 0, tags: { types: [], own: [] } };
 
-export function DocumentsBrowser(): ReactNode {
+/** [privateCount]: how many documents the app keeps in its private folder. They are never listed here. */
+export function DocumentsBrowser({ privateCount }: { privateCount: number }): ReactNode {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -410,6 +412,13 @@ export function DocumentsBrowser(): ReactNode {
           ) : null}
         </>
       )}
+      {privateCount > 0 && view.kind === 'all' && !query.isPending ? (
+        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          <LockIcon width={16} height={16} className="shrink-0" />
+          {pluralize(privateCount, 'private document')} not shown here. Private documents open only
+          in the app, behind your phone’s lock.
+        </p>
+      ) : null}
     </div>
   );
 }

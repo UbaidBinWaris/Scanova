@@ -9,10 +9,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,13 +18,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.PhotoFilter
+import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,11 +38,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.scanova.core.designsystem.component.BannerTone
+import app.scanova.core.designsystem.component.ButtonRow
 import app.scanova.core.designsystem.component.ErrorState
 import app.scanova.core.designsystem.component.LoadingState
 import app.scanova.core.designsystem.component.MessageBanner
@@ -56,19 +60,21 @@ import app.scanova.feature.scan.R
 import app.scanova.feature.scan.imaging.PageFlattener
 import app.scanova.feature.scan.render.look
 import app.scanova.feature.scan.ui.CropCanvas
-import app.scanova.feature.scan.ui.EditingTab
-import app.scanova.feature.scan.ui.EditingTabs
+import app.scanova.feature.scan.ui.EditingBar
 import app.scanova.feature.scan.ui.LookPanel
+import app.scanova.feature.scan.ui.MoreAction
 import app.scanova.feature.scan.ui.PageBesideTools
 import app.scanova.feature.scan.ui.PageThumbStrip
 import app.scanova.feature.scan.ui.StripPage
+import app.scanova.feature.scan.ui.ToolButton
+import app.scanova.feature.scan.ui.pageActions
 import app.scanova.feature.scan.ui.toolsFitBeside
 import kotlinx.coroutines.delay
 
 /**
- * The page editor for a saved document: filters and adjustments, markup, and
- * page tools (crop, turn, reorder, delete). Nothing changes in the document
- * until Done; Cancel with changes asks first.
+ * The page editor for a saved document: the page, and one row of tools. Filters
+ * and markup open a panel between the two; what is needed less often is under
+ * "More". Nothing changes in the document until Done; Cancel with changes asks first.
  *
  * @param onDone called when the editor closes, saved or not.
  */
@@ -78,18 +84,21 @@ internal fun EditorRoute(onDone: () -> Unit, viewModel: EditorViewModel = hiltVi
     LaunchedEffect(state.done) {
         if (state.done) onDone()
     }
-    BackHandler(enabled = !state.saving && !state.done, onBack = viewModel::onCancel)
-
     val cropping = state.crop != null
-    val beside = toolsFitBeside()
-    val tabs: @Composable () -> Unit = {
-        EditingTabs(
-            tabs = EDITOR_TABS,
-            selected = state.tab.ordinal,
-            enabled = !state.saving,
-            onSelect = { viewModel.onTabSelected(EditorTab.entries[it]) },
-        )
+    BackHandler(enabled = !state.saving && !state.done) {
+        if (state.panel != null && state.placing == null && !cropping) viewModel.onPanelClosed() else viewModel.onCancel()
     }
+    // Why the page cannot be cropped, for a moment after "Crop" was tapped.
+    var cropRefusal by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(cropRefusal) {
+        if (cropRefusal != null) {
+            delay(PROBLEM_VISIBLE_MILLIS)
+            cropRefusal = null
+        }
+    }
+
+    val beside = toolsFitBeside()
+    val bar: @Composable () -> Unit = { EditorBar(state, viewModel, onCropRefused = { cropRefusal = it }) }
     val cropButtons: @Composable (Modifier) -> Unit = {
         CropButtons(
             detecting = state.crop?.detecting == true,
@@ -107,9 +116,14 @@ internal fun EditorRoute(onDone: () -> Unit, viewModel: EditorViewModel = hiltVi
                 cropping = cropping,
                 enabled = !state.loading && state.pages.isNotEmpty(),
                 onBack = viewModel::onCancel,
-                onDone = if (cropping) viewModel::onCropApply else viewModel::onDone,
+                onDone = when {
+                    cropping -> viewModel::onCropApply
+                    // Placing it, or not, comes first: that has buttons of its own.
+                    state.placing != null -> null
+                    else -> viewModel::onDone
+                },
                 history = {
-                    if (state.tab == EditorTab.MARKUP && !cropping && !state.saving) {
+                    if (state.panel == EditorPanel.MARKUP && state.placing == null && !cropping && !state.saving) {
                         IconButton(onClick = viewModel::onUndo, enabled = state.canUndo) {
                             Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = stringResource(R.string.feature_scan_markup_undo))
                         }
@@ -130,8 +144,8 @@ internal fun EditorRoute(onDone: () -> Unit, viewModel: EditorViewModel = hiltVi
                                 .padding(Spacing.lg),
                         )
                     }
-                } else {
-                    tabs()
+                } else if (state.placing == null) {
+                    bar()
                 }
             }
         },
@@ -149,7 +163,7 @@ internal fun EditorRoute(onDone: () -> Unit, viewModel: EditorViewModel = hiltVi
                 modifier = modifier,
             )
             cropping -> CropContent(state = state, viewModel = viewModel, buttons = cropButtons.takeIf { beside }, modifier = modifier)
-            else -> EditorContent(state = state, viewModel = viewModel, tabs = tabs.takeIf { beside }, modifier = modifier)
+            else -> EditorContent(state = state, viewModel = viewModel, cropRefusal = cropRefusal, bar = bar.takeIf { beside }, modifier = modifier)
         }
     }
 
@@ -214,7 +228,7 @@ private fun EditorTopBar(
     cropping: Boolean,
     enabled: Boolean,
     onBack: () -> Unit,
-    onDone: () -> Unit,
+    onDone: (() -> Unit)?,
     history: @Composable () -> Unit,
 ) {
     val progress by animateFloatAsState(saveProgress, Motion.quick(), label = "saveProgress")
@@ -224,20 +238,22 @@ private fun EditorTopBar(
             onBack = if (saving) null else onBack,
             actions = {
                 history()
-                PrimaryButton(
-                    text = stringResource(
-                        when {
-                            saving -> R.string.feature_scan_editor_saving
-                            cropping -> R.string.feature_scan_editor_crop_apply
-                            else -> R.string.feature_scan_editor_done
-                        },
-                    ),
-                    onClick = onDone,
-                    loading = saving,
-                    enabled = enabled,
-                    icon = Icons.Rounded.Check,
-                    modifier = Modifier.padding(end = Spacing.sm),
-                )
+                if (onDone != null) {
+                    PrimaryButton(
+                        text = stringResource(
+                            when {
+                                saving -> R.string.feature_scan_editor_saving
+                                cropping -> R.string.feature_scan_editor_crop_apply
+                                else -> R.string.feature_scan_editor_done
+                            },
+                        ),
+                        onClick = onDone,
+                        loading = saving,
+                        enabled = enabled,
+                        icon = Icons.Rounded.Check,
+                        modifier = Modifier.padding(end = Spacing.sm),
+                    )
+                }
             },
         )
         AnimatedVisibility(visible = saving, enter = fadeIn(Motion.enter()), exit = fadeOut(Motion.exit())) {
@@ -246,12 +262,13 @@ private fun EditorTopBar(
     }
 }
 
-/** [tabs]: the tabs' own place in the panel beside the page; null when they are the bar under everything. */
+/** [bar]: the tools' own place in the panel beside the page; null when they are the bar under everything. */
 @Composable
 private fun EditorContent(
     state: EditorUiState,
     viewModel: EditorViewModel,
-    tabs: (@Composable () -> Unit)?,
+    cropRefusal: Int?,
+    bar: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val editable = !state.saving
@@ -296,57 +313,132 @@ private fun EditorContent(
                 onPlace = viewModel::onPlace,
             )
         } else {
-            EditorTools(state = state, viewModel = viewModel)
+            EditorPanels(state = state, viewModel = viewModel)
         }
     }
-    if (tabs != null) {
-        PageBesideTools(page = page, modifier = modifier, tabs = tabs, strip = strip.takeIf { placing == null }) {
+    val showStrip = placing == null && state.pages.size > 1
+    if (bar != null) {
+        PageBesideTools(page = page, modifier = modifier, tabs = bar.takeIf { placing == null }, strip = strip.takeIf { showStrip }) {
             ProblemBanner(problem = state.problem)
+            CropRefusal(cropRefusal)
             tools()
         }
     } else {
         Column(modifier = modifier) {
             ProblemBanner(problem = state.problem)
+            CropRefusal(cropRefusal)
             page(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(top = Spacing.sm),
             )
-            if (placing == null) strip()
+            // An open panel takes the place of the other pages, so the page itself stays large.
+            if (showStrip && state.panel == null) strip()
             tools()
         }
     }
 }
 
-/** The tools of the tab that is open, for the selected page. */
+/** The tools used all the time, for the selected page; the rest is under "More". */
 @Composable
-private fun EditorTools(state: EditorUiState, viewModel: EditorViewModel) {
+private fun EditorBar(state: EditorUiState, viewModel: EditorViewModel, onCropRefused: (reason: Int) -> Unit) {
     val selected = state.selected ?: return
     val number = state.selectedIndex + 1
-    val total = state.pages.size
+    val enabled = !state.saving
+    // The curl model is looking at this page: crop and flatten wait for its answer.
+    val flattening = selected.id in state.flatteningPageIds
+    EditingBar(
+        enabled = enabled,
+        more = buildList {
+            if (selected.canFlatten && PageFlattener.canRun) {
+                add(
+                    MoreAction(
+                        label = stringResource(R.string.feature_scan_flatten_description, number),
+                        icon = Icons.Rounded.Straighten,
+                        checked = selected.edit.flatten?.isValid == true,
+                        // Something is blacked out: another shape would move the page below it.
+                        enabled = !flattening && !selected.outlineLocked,
+                        onClick = viewModel::onFlattenToggled,
+                    ),
+                )
+            }
+            addAll(
+                pageActions(
+                    number = number,
+                    total = state.pages.size,
+                    onTurnLeft = { viewModel.onRotate(-1) },
+                    onMove = { viewModel.onMovePage(selected.id, it) },
+                    onLookToAll = viewModel::onApplyLookToAll,
+                    // A document keeps at least one page.
+                    onDelete = { viewModel.onDeleteRequested(selected.id) }.takeIf { state.pages.size > 1 },
+                ),
+            )
+        },
+    ) {
+        ToolButton(
+            icon = Icons.Rounded.PhotoFilter,
+            label = stringResource(R.string.feature_scan_look_filters),
+            description = stringResource(R.string.feature_scan_look_filters),
+            enabled = enabled,
+            open = state.panel == EditorPanel.LOOK,
+            onClick = { viewModel.onPanelToggled(EditorPanel.LOOK) },
+        )
+        ToolButton(
+            icon = Icons.Rounded.Crop,
+            label = stringResource(R.string.feature_scan_tool_crop),
+            description = stringResource(R.string.feature_scan_review_adjust, number),
+            enabled = enabled && !flattening,
+            onClick = {
+                when {
+                    !selected.source.hasOriginal -> onCropRefused(R.string.feature_scan_editor_no_original)
+                    selected.outlineLocked -> onCropRefused(R.string.feature_scan_editor_blackout_locks)
+                    else -> viewModel.onCropStart()
+                }
+            },
+        )
+        ToolButton(
+            icon = Icons.AutoMirrored.Rounded.RotateRight,
+            label = stringResource(R.string.feature_scan_tool_turn),
+            description = stringResource(R.string.feature_scan_rotate_right_description, number),
+            enabled = enabled,
+            onClick = { viewModel.onRotate(1) },
+        )
+        ToolButton(
+            icon = Icons.Rounded.Draw,
+            label = stringResource(R.string.feature_scan_tab_markup),
+            description = stringResource(R.string.feature_scan_tab_markup),
+            enabled = enabled,
+            open = state.panel == EditorPanel.MARKUP,
+            onClick = { viewModel.onPanelToggled(EditorPanel.MARKUP) },
+        )
+    }
+}
+
+/** The panel that is open, for the selected page. */
+@Composable
+private fun EditorPanels(state: EditorUiState, viewModel: EditorViewModel) {
+    val selected = state.selected ?: return
     val editable = !state.saving
     AnimatedContent(
-        targetState = state.tab,
+        targetState = state.panel,
         transitionSpec = { fadeIn(Motion.enter()) togetherWith fadeOut(Motion.exit()) },
-        label = "editorTab",
-    ) { tab ->
-        when (tab) {
-            EditorTab.IMAGES -> LookPanel(
+        label = "editorPanel",
+    ) { panel ->
+        when (panel) {
+            null -> Spacer(Modifier.fillMaxWidth())
+            EditorPanel.LOOK -> LookPanel(
                 look = selected.edit.look,
                 thumbnails = state.live.thumbnails.takeIf { state.live.layers?.pageId == selected.id }.orEmpty(),
                 mode = state.lookMode,
                 enabled = editable,
-                canApplyToAll = total > 1,
                 cleanupAvailable = state.cleanupAvailable,
                 onModeChange = viewModel::onLookModeChange,
                 onFilterSelected = viewModel::onFilterSelected,
                 onLookChange = viewModel::onLookChange,
                 onLookChangeFinished = viewModel::onLookChangeFinished,
-                onApplyToAll = viewModel::onApplyLookToAll,
-                modifier = Modifier.padding(bottom = Spacing.sm),
             )
-            EditorTab.MARKUP -> MarkupTools(
+            EditorPanel.MARKUP -> MarkupTools(
                 tool = state.markupTool,
                 colorIndex = state.markupColor,
                 widthIndex = state.markupWidth,
@@ -359,24 +451,18 @@ private fun EditorTools(state: EditorUiState, viewModel: EditorViewModel) {
                 onWrite = viewModel::onWrite,
                 onClear = viewModel::onClearMarkup,
             )
-            EditorTab.PAGE -> EditorPageTools(
-                number = number,
-                total = total,
-                hasOriginal = selected.source.hasOriginal,
-                enabled = editable,
-                onCrop = viewModel::onCropStart,
-                onRotateLeft = { viewModel.onRotate(-1) },
-                onRotateRight = { viewModel.onRotate(1) },
-                onMoveEarlier = { viewModel.onMovePage(selected.id, -1) },
-                onMoveLater = { viewModel.onMovePage(selected.id, 1) },
-                onDelete = { viewModel.onDeleteRequested(selected.id) },
-                canFlatten = selected.canFlatten && PageFlattener.canRun,
-                flattened = selected.edit.flatten?.isValid == true,
-                flattening = selected.id in state.flatteningPageIds,
-                outlineLocked = selected.outlineLocked,
-                onFlatten = viewModel::onFlattenToggled,
-            )
         }
+    }
+}
+
+@Composable
+private fun CropRefusal(reason: Int?) {
+    if (reason != null) {
+        MessageBanner(
+            text = stringResource(reason),
+            tone = BannerTone.Info,
+            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        )
     }
 }
 
@@ -467,31 +553,20 @@ private fun CropNotes(nothingFound: Boolean) {
 
 @Composable
 private fun CropButtons(detecting: Boolean, onAutoDetect: () -> Unit, onWholePage: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-    ) {
+    ButtonRow(modifier) {
         SecondaryButton(
             text = stringResource(R.string.feature_scan_crop_auto_detect),
             onClick = onAutoDetect,
             enabled = !detecting,
             icon = Icons.Rounded.AutoFixHigh,
-            modifier = Modifier.weight(1f),
         )
         SecondaryButton(
             text = stringResource(R.string.feature_scan_crop_whole_photo),
             onClick = onWholePage,
             enabled = !detecting,
             icon = Icons.Rounded.Fullscreen,
-            modifier = Modifier.weight(1f),
         )
     }
 }
-
-private val EDITOR_TABS = listOf(
-    EditingTab(R.string.feature_scan_tab_images, Icons.Rounded.PhotoFilter),
-    EditingTab(R.string.feature_scan_tab_markup, Icons.Rounded.Draw),
-    EditingTab(R.string.feature_scan_tab_page, Icons.Rounded.Description),
-)
 
 private const val PROBLEM_VISIBLE_MILLIS = 4_000L

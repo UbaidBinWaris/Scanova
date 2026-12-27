@@ -7,7 +7,7 @@
     <string name="feature_tools_group_read">Import and read</string>
     <string name="feature_tools_group_paperwork">Paperwork</string>
     <string name="feature_tools_group_pdf">PDF</string>
-    <string name="feature_tools_group_share">Share and print</string>
+    <string name="feature_tools_group_share">Share and tidy up</string>
     <string name="feature_tools_scan_document">Scan document</string>
     <string name="feature_tools_id_card">ID card</string>
     <string name="feature_tools_scan_book">Open book</string>
@@ -30,6 +30,7 @@
     <string name="feature_tools_action_close">Close</string>
     <string name="feature_tools_action_continue">Continue</string>
     <string name="feature_tools_action_done">Done</string>
+    <string name="feature_tools_undo">Undo</string>
     <string name="feature_tools_action_retry">Try again</string>
     <string name="feature_tools_action_stop">Stop</string>
 
@@ -363,4 +364,35 @@
     <string name="feature_tools_code_copied">Copied</string>
     <string name="feature_tools_code_copy_failed">This could not be copied.</string>
     <string name="feature_tools_code_no_app">No app on this phone can open this.</string>
+
+    <!-- Reading aloud with the screen off -->
+    <string name="feature_tools_read_notification">Reading a document aloud</string>
+    <string name="feature_tools_read_channel_description">Pause, skip and stop while a document is read aloud</string>
+
+    <!-- Find duplicates -->
+    <string name="feature_tools_duplicates">Find duplicates</string>
+    <string name="feature_tools_duplicates_comparing">Comparing your documents</string>
+    <string name="feature_tools_duplicates_progress">%1$d of %2$d documents</string>
+    <string name="feature_tools_duplicates_none_title">No duplicates found</string>
+    <string name="feature_tools_duplicates_none_body">Every document in your library looks different. Documents in the private folder are not compared.</string>
+    <plurals name="feature_tools_duplicates_found">
+        <item quantity="one">%d document is here more than once</item>
+        <item quantity="other">%d documents are here more than once</item>
+    </plurals>
+    <string name="feature_tools_duplicates_intro">Tick the copies you do not need. They go to the trash, where you can still get them back. Documents in the private folder are not compared.</string>
+    <string name="feature_tools_duplicates_by_pages">Exactly the same pages</string>
+    <string name="feature_tools_duplicates_by_text">The same text. Look at both first: perhaps only one is signed or filled in.</string>
+    <string name="feature_tools_duplicates_by_picture">They look the same. Look at both first.</string>
+    <string name="feature_tools_duplicates_all_ticked">Every copy is ticked. None would stay in your library.</string>
+    <string name="feature_tools_duplicates_folder">In %1$s</string>
+    <string name="feature_tools_duplicates_open">Open %1$s</string>
+    <string name="feature_tools_duplicates_move_none">Move to the trash</string>
+    <plurals name="feature_tools_duplicates_move">
+        <item quantity="one">Move %d document to the trash</item>
+        <item quantity="other">Move %d documents to the trash</item>
+    </plurals>
+    <plurals name="feature_tools_duplicates_moved">
+        <item quantity="one">%d document is in the trash</item>
+        <item quantity="other">%d documents are in the trash</item>
+    </plurals>
 </resources>

@@ -23,7 +23,7 @@ import app.scanova.core.database.entity.SyncMetaEntity
         DocumentFtsEntity::class,
         SyncMetaEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
     autoMigrations = [
         // 2: pages keep their original and edit recipe; documents track page-list changes.
@@ -36,6 +36,8 @@ import app.scanova.core.database.entity.SyncMetaEntity
         AutoMigration(from = 4, to = 5),
         // 6: a note (searchable) and a reminder on a document, and a reminder the phone suggests.
         AutoMigration(from = 5, to = 6),
+        // 7: the private folder.
+        AutoMigration(from = 6, to = 7),
     ],
 )
 abstract class ScanovaDatabase : RoomDatabase() {

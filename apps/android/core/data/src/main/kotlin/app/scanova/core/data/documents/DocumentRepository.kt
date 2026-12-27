@@ -6,6 +6,7 @@ import app.scanova.core.common.result.AppError
 import app.scanova.core.common.result.AppResult
 import app.scanova.core.common.util.TimeSource
 import app.scanova.core.data.model.Document
+import app.scanova.core.data.model.DocumentContent
 import app.scanova.core.data.model.DocumentPage
 import app.scanova.core.data.model.Reminder
 import app.scanova.core.data.reminders.Reminders
@@ -31,14 +32,24 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /** The user's documents: the local, encrypted library and its link to the server. */
 interface DocumentRepository {
-    /** Documents matching [query] (all of them when it is blank), newest first. */
+    /** Documents matching [query] (all of them when it is blank), newest first. Never a private one. */
     fun observeDocuments(query: String): Flow<List<Document>>
+
+    /** The same for the private folder. Only to be shown while [PrivateAccess] is open. */
+    fun observePrivateDocuments(query: String): Flow<List<Document>>
+
+    /** The ids of all private documents, in the trash or not: to know what to ask an unlock for. */
+    fun observePrivateIds(): Flow<Set<String>>
+
+    /** The library as it is now, with what is in the documents. Never a private one. */
+    suspend fun contents(): AppResult<List<DocumentContent>>
 
     fun observeDocument(id: String): Flow<Document?>
 
@@ -58,13 +69,22 @@ interface DocumentRepository {
     /** The folders in use, A to Z. A folder exists while a document is in it. */
     fun observeFolders(): Flow<List<String>>
 
-    /** The documents in the trash, most recently trashed first. */
+    /** The documents in the trash, most recently trashed first. Never a private one. */
     fun observeTrash(): Flow<List<Document>>
+
+    /** The private documents in the trash. Only to be shown while [PrivateAccess] is open. */
+    fun observePrivateTrash(): Flow<List<Document>>
 
     /** Files the document in [folder], or takes it out of its folder when that is blank. */
     suspend fun setFolder(id: String, folder: String): AppResult<Unit>
 
     suspend fun setFavorite(id: String, favorite: Boolean): AppResult<Unit>
+
+    /**
+     * Moves the document into the private folder, or out of it. In there it is no longer shared
+     * with anyone: the server takes it out of shared folders and links.
+     */
+    suspend fun setPrivate(id: String, isPrivate: Boolean): AppResult<Unit>
 
     /** Writes the document's note, or removes it when [note] is blank. */
     suspend fun setNote(id: String, note: String): AppResult<Unit>
@@ -143,11 +163,22 @@ internal class DocumentRepositoryImpl(
     private val reminders: Reminders,
 ) : DocumentRepository {
 
-    override fun observeDocuments(query: String): Flow<List<Document>> {
+    override fun observeDocuments(query: String): Flow<List<Document>> = observe(query, isPrivate = false)
+
+    override fun observePrivateDocuments(query: String): Flow<List<Document>> = observe(query, isPrivate = true)
+
+    private fun observe(query: String, isPrivate: Boolean): Flow<List<Document>> {
         val match = SearchQuery.toFtsMatch(query)
-        val source = if (match == null) dao.observeVisible() else dao.observeSearch(match)
+        val source = if (match == null) dao.observeVisible(isPrivate) else dao.observeSearch(match, isPrivate)
         return source.map { rows -> rows.map(DocumentEntity::toDomain) }
     }
+
+    override suspend fun contents(): AppResult<List<DocumentContent>> = localIo {
+        dao.observeVisible(isPrivate = false).first().map { DocumentContent(it.toDomain(), it.ocrText, it.contentSha256) }
+    }
+
+    override fun observePrivateIds(): Flow<Set<String>> =
+        dao.observePrivateIds().map { it.toSet() }.distinctUntilChanged()
 
     override fun observeDocument(id: String): Flow<Document?> = dao.observeById(id).map { it?.toDomain() }
 
@@ -170,7 +201,10 @@ internal class DocumentRepositoryImpl(
     override fun observeFolders(): Flow<List<String>> = dao.observeFolders().map { distinctFolders(it) }
 
     override fun observeTrash(): Flow<List<Document>> =
-        dao.observeTrash().map { rows -> rows.map(DocumentEntity::toDomain) }
+        dao.observeTrash(isPrivate = false).map { rows -> rows.map(DocumentEntity::toDomain) }
+
+    override fun observePrivateTrash(): Flow<List<Document>> =
+        dao.observeTrash(isPrivate = true).map { rows -> rows.map(DocumentEntity::toDomain) }
 
     override suspend fun setFolder(id: String, folder: String): AppResult<Unit> {
         val typed = cleanFolderName(folder)
@@ -181,6 +215,9 @@ internal class DocumentRepositoryImpl(
 
     override suspend fun setFavorite(id: String, favorite: Boolean): AppResult<Unit> =
         edit(id) { it.copy(favorite = favorite) }
+
+    override suspend fun setPrivate(id: String, isPrivate: Boolean): AppResult<Unit> =
+        edit(id) { it.copy(isPrivate = isPrivate) }
 
     override suspend fun setNote(id: String, note: String): AppResult<Unit> {
         val clean = note.replace("\r\n", "\n").trim().take(MAX_NOTE_LENGTH).trimEnd()

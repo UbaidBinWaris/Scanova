@@ -38,9 +38,9 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Tools in three clear groups | **done** |
 | Viewer with pinch zoom and full screen | **done** |
 | Camera controls with labels | **done** |
-| Calmer page editor: fewer controls at once | planned |
+| Calmer page editor: fewer controls at once | **done** |
 | Tablet and landscape layout: list and document side by side | **done** |
-| Accessibility pass with a screen reader and the largest text size | planned |
+| Accessibility pass with a screen reader and the largest text size | **done** for the app; the website is still to come |
 
 ## 3. Keeping order
 
@@ -51,7 +51,8 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Filter by type and date, on phone and web | **done** |
 | Move, tag and rename several documents at once, on phone and web | **done** |
 | Notes on a document, found by the search | **done** |
-| Find duplicates | planned |
+| Find duplicates | **done** |
+| Text of receipts in the right order: today the phone sometimes reads "Sugar 2 kg" before the shop's name, so a suggested title or reading aloud can start in the wrong place | planned |
 
 ## 4. PDF tools
 
@@ -80,11 +81,11 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Item | Status |
 |---|---|
 | Read aloud, without the internet | **done** |
-| Read aloud with the screen off | planned |
+| Read aloud with the screen off | **done** |
 | Reminders: when a bill is due, when an ID card or passport expires. The phone suggests the date it read | **done** |
 | Receipts to a spreadsheet (date, shop, total) | **done** |
 | What was spent, by month and shop, worked out on the phone from the receipts | planned |
-| Private folder behind the fingerprint | planned |
+| Private folder behind the fingerprint | **done** |
 
 ## 7. On the web
 
@@ -109,14 +110,12 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 
 ## Order of the next rounds
 
-Finished last: **Safe data** (an encrypted second copy in another place, old vault keys and old log entries
-removed, slow queries recorded).
+Finished last: **Finishing touches** (calmer page editor, accessibility pass, private folder, find duplicates,
+read aloud with the screen off).
 
-1. **Finishing touches (next):** calmer page editor, accessibility pass, private folder, find duplicates, read
-   aloud with the screen off.
-2. **The web, complete:** edit pages, fill in forms, install as an app, two-step sign-in for administrators,
-   when the last backup and the last second copy ran.
-3. **What was spent:** the overview by month and shop.
+1. **The web, complete (next):** edit pages, fill in forms, install as an app, two-step sign-in for administrators,
+   when the last backup and the last second copy ran, and the accessibility pass there.
+2. **What was spent:** text of receipts in the right order first, then the overview by month and shop.
 
 No data warehouse: it would need a readable copy of everybody's papers in one place, which the encryption
 exists to prevent. Overviews are worked out on the phone, from what its owner can read anyway.

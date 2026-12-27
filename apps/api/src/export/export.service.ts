@@ -11,7 +11,11 @@ import { AuditService } from '../audit/audit.service.js';
 import { AppError } from '../common/app-error.js';
 import type { AuthContext } from '../common/auth-context.js';
 import { UserSlots } from '../common/user-slots.js';
-import { DocumentsService, type DocumentWithFiles } from '../documents/documents.service.js';
+import {
+  DocumentsService,
+  visibleTo,
+  type DocumentWithFiles,
+} from '../documents/documents.service.js';
 import { CLOCK, DATABASE, type Clock } from '../platform/tokens.js';
 import { ArchiveNames } from './archive-names.js';
 import {
@@ -131,10 +135,13 @@ export class ExportService {
     });
   }
 
-  /** The next document of the library (not the trash), read at its turn: an export can take long. */
+  /**
+   * The next document of the library (not the trash, and in a browser not the private folder),
+   * read at its turn: an export can take long.
+   */
   private next(auth: AuthContext, afterId: number): Promise<DocumentWithFiles | null> {
     return this.database.document.findFirst({
-      where: { userId: auth.userId, deletedAt: null, trashedAt: null, id: { gt: afterId } },
+      where: { ...visibleTo(auth), deletedAt: null, trashedAt: null, id: { gt: afterId } },
       orderBy: { id: 'asc' },
       include: { files: true, preview: true },
     });

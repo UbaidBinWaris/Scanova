@@ -16,6 +16,10 @@ fun windowSize(): DpSize {
     return with(LocalDensity.current) { DpSize(size.width.toDp(), size.height.toDp()) }
 }
 
+/** The phone's text size is so large that labels need a line, or the whole width, for themselves. */
+@Composable
+fun isLargeText(): Boolean = LocalDensity.current.fontScale > LARGE_TEXT
+
 /** Room for the navigation at the side: a phone turned on its side, an open foldable, a tablet. */
 val DpSize.fitsSideBar: Boolean get() = width >= 600.dp
 
@@ -27,3 +31,5 @@ val DpSize.isLow: Boolean get() = height < 480.dp
 
 /** Lists and cards do not grow wider than this; on a wide screen they stay in the middle. */
 val ContentMaxWidth = 720.dp
+
+private const val LARGE_TEXT = 1.3f

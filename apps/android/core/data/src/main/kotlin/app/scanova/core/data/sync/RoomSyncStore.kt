@@ -124,16 +124,24 @@ internal class RoomSyncStore(
                 trashedAt = organisation.trashedAtIso?.let { parseInstantOrNull(it)?.toEpochMilli() ?: now },
             )
         } ?: named
-        val notes = remote.notes ?: return filed
-        return filed.copy(note = notes.note).withReminder(notes.reminder)
+        val guarded = filed.copy(isPrivate = remote.isPrivate ?: filed.isPrivate)
+        val notes = remote.notes ?: return guarded
+        return guarded.copy(note = notes.note).withReminder(notes.reminder)
     }
 
-    override suspend fun meetNotes(): Boolean {
-        if (meta.get(NOTES_BACKFILL) != null) return false
-        documents.markNotesUnsent()
+    override suspend fun meet(field: LaterField): Boolean {
+        val met = when (field) {
+            LaterField.NOTES -> NOTES_BACKFILL
+            LaterField.PRIVACY -> PRIVACY_BACKFILL
+        }
+        if (meta.get(met) != null) return false
+        when (field) {
+            LaterField.NOTES -> documents.markNotesUnsent()
+            LaterField.PRIVACY -> documents.markPrivacyUnsent()
+        }
         if (pullCursor() != null) setPullCursor(PULL_FROM_THE_START)
         // Last: a run that dies before this does all of it again.
-        meta.put(SyncMetaEntity(NOTES_BACKFILL, "1"))
+        meta.put(SyncMetaEntity(met, "1"))
         return true
     }
 
@@ -254,6 +262,7 @@ internal class RoomSyncStore(
         trashed = trashedAt != null,
         note = note,
         reminder = reminder(),
+        isPrivate = isPrivate,
     )
 
     private fun DocumentEntity.progress(): SyncProgress = SyncProgress(
@@ -323,6 +332,9 @@ internal class RoomSyncStore(
 
         /** Set once a server that keeps notes and reminders was seen, and older ones were queued for it. */
         const val NOTES_BACKFILL = "notes.backfill.v1"
+
+        /** The same for the private folder. */
+        const val PRIVACY_BACKFILL = "privacy.backfill.v1"
 
         /** Stays below SQLite's limit on bound variables per statement. */
         const val ID_QUERY_CHUNK = 500

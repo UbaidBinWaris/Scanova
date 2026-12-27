@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.FileCopy
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -141,6 +142,7 @@ internal fun ToolsRoute(
                 listOf(
                     ToolTile(R.string.feature_tools_share_as_images, Icons.Rounded.Collections, Accent.SLATE, onShareAsImages),
                     ToolTile(R.string.feature_tools_print, Icons.Rounded.Print, Accent.SLATE) { onTool(AppTool.PRINT) },
+                    ToolTile(R.string.feature_tools_duplicates, Icons.Rounded.FileCopy, Accent.SLATE) { onTool(AppTool.FIND_DUPLICATES) },
                 ),
             ),
         )

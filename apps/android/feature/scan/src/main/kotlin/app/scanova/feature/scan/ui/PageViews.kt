@@ -89,7 +89,8 @@ internal fun LivePage(
     Crossfade(
         targetState = layers,
         animationSpec = Motion.quick(),
-        modifier = modifier.semantics { this.contentDescription = contentDescription },
+        // Merged with the fading layers inside: only then does a screen reader read the page in its place, after the top bar.
+        modifier = modifier.semantics(mergeDescendants = true) { this.contentDescription = contentDescription },
         label = "livePage",
     ) { shown ->
         val base = remember(shown.base) { shown.base.asImageBitmap() }

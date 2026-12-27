@@ -40,7 +40,7 @@ data class DocumentEntity(
     val remoteCreated: Boolean,
     /** `PUT /documents/:id/file` has succeeded. */
     val fileUploaded: Boolean,
-    /** Title, tags, folder, favourite, trash, note or reminder were changed here after the last successful push. */
+    /** Something of the document other than its pages was changed here after the last successful push. */
     val metadataDirty: Boolean,
     /** Server-side OCR status (`NONE`, `PENDING`, `DONE`, `FAILED`). */
     val ocrStatus: String,
@@ -107,4 +107,7 @@ data class DocumentEntity(
     val suggestedDate: String? = null,
     @ColumnInfo(defaultValue = "NULL")
     val suggestedKind: String? = null,
+    /** In the private folder: no list, search or count shows the document without asking for it by name. */
+    @ColumnInfo(defaultValue = "0")
+    val isPrivate: Boolean = false,
 )

@@ -8,6 +8,7 @@ import {
   type DocumentReminder,
   type DocumentText as DocumentTextDto,
   type ListDocumentsQuery,
+  type PrivateDocuments,
   type UpdateDocumentRequest,
 } from '@scanova/contracts/documents';
 import {
@@ -60,7 +61,16 @@ const CursorSchema = z.object({
 
 const SEARCH_TOKEN_INSERT_BATCH = 5000;
 
-/** Documents of the signed-in user. Every query is scoped to `auth.userId`: another user's id is `NOT_FOUND`. */
+/**
+ * The documents this session may see: the user's own, and in a browser none of the private
+ * ones. Those open only in the app, behind the phone's lock, so a browser left signed in
+ * or a stolen password for the website does not show them.
+ */
+export function visibleTo(auth: AuthContext): Prisma.DocumentWhereInput {
+  return { userId: auth.userId, ...(auth.client === 'web' ? { isPrivate: false } : {}) };
+}
+
+/** Documents of the signed-in user. Every query is scoped with `visibleTo`: another user's id is `NOT_FOUND`. */
 @Injectable()
 export class DocumentsService {
   public constructor(
@@ -114,6 +124,7 @@ export class DocumentsService {
             noteEnc: sealed.noteEnc,
             reminderEnc: sealed.reminderEnc,
             favorite: request.favorite ?? false,
+            isPrivate: request.private ?? false,
             pageCount: request.pageCount,
             capturedAt: new Date(request.capturedAt),
             ...(sealed.textEnc === null
@@ -158,7 +169,7 @@ export class DocumentsService {
       });
     }
 
-    const conditions: Prisma.DocumentWhereInput[] = [{ userId: auth.userId }];
+    const conditions: Prisma.DocumentWhereInput[] = [visibleTo(auth)];
     if (query.updatedSince === undefined) {
       conditions.push({
         deletedAt: null,
@@ -195,6 +206,15 @@ export class DocumentsService {
         ? encodeCursor({ u: last.updatedAt.toISOString(), i: last.publicId, d: direction })
         : null,
     );
+  }
+
+  /** How many documents are in the private folder. */
+  public async countPrivate(auth: AuthContext): Promise<PrivateDocuments> {
+    return {
+      count: await this.database.document.count({
+        where: { userId: auth.userId, isPrivate: true, deletedAt: null, trashedAt: null },
+      }),
+    };
   }
 
   /** One document. A deleted one is still returned (with `deletedAt`) so devices can sync the removal. */
@@ -234,11 +254,15 @@ export class DocumentsService {
     );
     const updated = await this.database.$transaction(async (tx) => {
       await this.replaceSearchTokens(tx, document.id, tokens);
+      if (request.private === true) {
+        await this.endSharing(tx, document.id);
+      }
       return tx.document.update({
         where: { id: document.id },
         data: {
           ...next.sealed,
           ...(request.favorite === undefined ? {} : { favorite: request.favorite }),
+          ...(request.private === undefined ? {} : { isPrivate: request.private }),
           ...(request.trashed === undefined
             ? {}
             : // Trashing twice keeps the first date, so a retry never extends the retention.
@@ -380,7 +404,7 @@ export class DocumentsService {
     const document = await this.database.document.findFirst({
       where: {
         publicId: documentId,
-        userId: auth.userId,
+        ...visibleTo(auth),
         ...(options.includeDeleted === true ? {} : { deletedAt: null }),
       },
       include: WITH_FILES,
@@ -427,6 +451,7 @@ export class DocumentsService {
             tags: metadata.tags,
             folder: metadata.folder,
             favorite: document.favorite,
+            private: document.isPrivate,
             note: metadata.note ?? '',
             reminder: reminderFromJson(metadata.reminder),
             pageCount: document.pageCount,
@@ -448,6 +473,20 @@ export class DocumentsService {
         return dtos;
       },
     );
+  }
+
+  /**
+   * Takes a document out of every link and shared folder, so that it does not turn up there
+   * again when it leaves the private folder. A link that has nothing left to show goes too.
+   */
+  private async endSharing(tx: DatabaseTransaction, documentDbId: number): Promise<void> {
+    await tx.sharedFolderDocument.deleteMany({ where: { documentId: documentDbId } });
+    await tx.shareLink.deleteMany({
+      where: {
+        documents: { some: { documentId: documentDbId }, every: { documentId: documentDbId } },
+      },
+    });
+    await tx.shareLinkDocument.deleteMany({ where: { documentId: documentDbId } });
   }
 
   /** Internal ids of the caller's documents that contain every word of the query. */

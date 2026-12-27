@@ -47,7 +47,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class ReviewTab { FILTERS, PAGE }
 
 internal enum class ReviewProblem { SAVE_FAILED, PAGES_FAILED, FLATTEN_FAILED, CLEANUP_FAILED }
 
@@ -100,7 +99,8 @@ internal data class ReviewUiState(
     val previews: Map<String, PagePreview> = emptyMap(),
     /** Live layers and filter previews of the selected page. */
     val live: LiveState = LiveState(),
-    val tab: ReviewTab = ReviewTab.FILTERS,
+    /** The filters are open between the page and the bar of tools. */
+    val lookOpen: Boolean = false,
     val lookMode: LookMode = LookMode.FILTERS,
     /** This account can clean pages on its server: the filter row offers Server clean-up. */
     val cleanupAvailable: Boolean = false,
@@ -267,8 +267,8 @@ internal class ReviewViewModel @Inject constructor(
         showLive()
     }
 
-    fun onTabSelected(tab: ReviewTab) {
-        mutableState.update { it.copy(tab = tab) }
+    fun onLookToggled() {
+        mutableState.update { it.copy(lookOpen = !it.lookOpen, lookMode = LookMode.FILTERS) }
     }
 
     fun onLookModeChange(mode: LookMode) {

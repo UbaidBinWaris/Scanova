@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.FilterListOff
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
@@ -87,6 +88,7 @@ import app.scanova.core.designsystem.component.ErrorState
 import app.scanova.core.designsystem.component.QuietButton
 import app.scanova.core.designsystem.component.ScanovaTopBar
 import app.scanova.core.designsystem.component.message
+import app.scanova.core.designsystem.owner.rememberOwnerRequest
 import app.scanova.core.designsystem.theme.MinTouchTarget
 import app.scanova.core.designsystem.theme.Motion
 import app.scanova.core.designsystem.theme.Spacing
@@ -107,6 +109,8 @@ import app.scanova.feature.documents.common.SearchTopBar
 import app.scanova.feature.documents.common.deletionBodyRes
 import app.scanova.feature.documents.common.rememberEntranceWindow
 import app.scanova.feature.documents.common.staggeredEntrance
+import app.scanova.feature.documents.privacy.MoveToPrivateDialog
+import app.scanova.feature.documents.privacy.PrivateLocked
 import kotlinx.coroutines.launch
 
 /** What the top of the Files tab shows. */
@@ -137,8 +141,12 @@ internal fun FilesRoute(
     // Kept here, so the scroll position survives loading, searching and selecting.
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
+    val askOwner = rememberOwnerRequest(stringResource(R.string.feature_documents_private_unlock_prompt))
+    val unlock = { askOwner(viewModel::onOwnerConfirmed) }
+    val askOwnerToMove = rememberOwnerRequest(stringResource(R.string.feature_documents_private_move))
     val openView = { view: LibraryView ->
         viewModel.onViewChange(view)
+        if (view == LibraryView.Private && !state.privateIsOpen) unlock()
         // Another part of the library starts at its top.
         scope.launch {
             listState.scrollToItem(0)
@@ -173,6 +181,10 @@ internal fun FilesRoute(
         }
         is FilesMessage.Renamed -> pluralStringResource(R.plurals.feature_documents_renamed, message.count, message.count)
         FilesMessage.TagsSaved -> stringResource(R.string.feature_documents_tags_saved)
+        is FilesMessage.MovedToPrivate ->
+            pluralStringResource(R.plurals.feature_documents_private_moved_in, message.count, message.count)
+        is FilesMessage.TakenOutOfPrivate ->
+            pluralStringResource(R.plurals.feature_documents_private_moved_out, message.count, message.count)
     }
     val undo = stringResource(R.string.feature_documents_undo)
     LaunchedEffect(state.message) {
@@ -202,13 +214,18 @@ internal fun FilesRoute(
             ) { mode ->
                 when (mode) {
                     FilesBar.TITLE -> FilesTitleBar(
-                        showDocumentActions = !state.loadFailed && !state.isEmptyLibrary,
+                        showDocumentActions = !state.loadFailed && !state.isEmptyLibrary && !state.isLocked,
                         // Nothing in the trash is searched for: it is a short list on its way out.
                         showSearch = !state.inTrash,
                         layout = state.layout,
                         onOpenSearch = { searchOpen = true },
                         onToggleLayout = viewModel::onToggleLayout,
                         onShowShared = onShowShared.takeIf { state.hasSharing },
+                        onLockPrivate = {
+                            // Otherwise the document next to the list would ask to be unlocked at once.
+                            beside.onClose()
+                            viewModel.onLockPrivate()
+                        }.takeIf { state.view == LibraryView.Private && !state.isLocked },
                     )
                     FilesBar.SEARCH -> SearchTopBar(
                         query = state.query,
@@ -233,6 +250,14 @@ internal fun FilesRoute(
                                 onRename = { viewModel.onShowDialog(SelectionDialog.RENAME) },
                                 onToggleFavorite = viewModel::onToggleFavorite,
                                 onSaveToDevice = { onSaveDocuments(viewModel.takeSelectionForSharing()) },
+                                onChangePrivate = {
+                                    if (state.view == LibraryView.Private) {
+                                        viewModel.onTakeOutOfPrivate()
+                                    } else {
+                                        viewModel.onShowDialog(SelectionDialog.PRIVATE)
+                                    }
+                                },
+                                inPrivate = state.view == LibraryView.Private,
                             )
                         },
                     )
@@ -260,11 +285,12 @@ internal fun FilesRoute(
                     view = state.view,
                     folders = state.folders,
                     hasReminders = state.hasReminders,
+                    privateIsOpen = state.privateIsOpen,
                     enabled = !state.selectionMode,
                     onViewChange = openView,
                 )
             }
-            val filtering = state.filter.isActive && !state.inTrash
+            val filtering = state.filter.isActive && !state.inTrash && !state.isLocked
             // An empty list keeps its header while it is filtered: that is where the filter is.
             if (!state.isLoading && !state.loadFailed && (state.documents.isNotEmpty() || filtering)) {
                 ListHeader(count = state.documents.size) {
@@ -292,6 +318,9 @@ internal fun FilesRoute(
                     )
                 }
             }
+            if (state.inTrash && state.hiddenInTrash > 0) {
+                HiddenInTrash(count = state.hiddenInTrash, enabled = !state.selectionMode, onShow = unlock)
+            }
             // Pulling fetches changes from the account; without one there is nothing to fetch. The
             // same Box either way, so turning pulling off (a selection opens) never resets the list.
             val refreshState = rememberPullToRefreshState()
@@ -318,6 +347,7 @@ internal fun FilesRoute(
                     onClearSearch = { viewModel.onQueryChange("") },
                     onShowAll = { openView(LibraryView.All) },
                     onClearFilter = { viewModel.onFilterChange(DocumentFilter()) },
+                    onUnlock = unlock,
                 )
                 // Over the list rather than above it, so nothing jumps while documents are changed.
                 if (state.isWorking) {
@@ -365,8 +395,14 @@ internal fun FilesRoute(
             onSave = viewModel::onRename,
             onDismiss = viewModel::onDismissDialog,
         )
+        SelectionDialog.PRIVATE -> MoveToPrivateDialog(
+            count = state.selectedIds.size,
+            // Asks for the owner as well: whoever cannot open the folder must not put anything in it.
+            onConfirm = { if (state.privateIsOpen) viewModel.onMoveToPrivate() else askOwnerToMove(viewModel::onMoveToPrivate) },
+            onDismiss = viewModel::onDismissDialog,
+        )
     }
-    if (filterOpen) {
+    if (filterOpen && !state.isLocked) {
         FilterSheet(
             filter = state.filter,
             tags = state.tagsInUse,
@@ -390,6 +426,7 @@ private fun FilesContent(
     onClearSearch: () -> Unit,
     onShowAll: () -> Unit,
     onClearFilter: () -> Unit,
+    onUnlock: () -> Unit,
 ) {
     when {
         state.isLoading -> if (state.layout == LibraryLayout.LIST) {
@@ -398,6 +435,7 @@ private fun FilesContent(
             GridSkeleton(rows = SKELETON_ROWS / 2, modifier = Modifier.padding(ListPadding))
         }
         state.loadFailed -> ErrorState(message = AppError.LocalStorage.message(), onRetry = viewModel::onRetryLoad)
+        state.isLocked -> PrivateLocked(onUnlock = onUnlock)
         state.isEmptyLibrary -> BoxWithConstraints(Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
@@ -416,7 +454,8 @@ private fun FilesContent(
             actionLabel = stringResource(R.string.feature_documents_filter_clear),
             onAction = onClearFilter,
         )
-        state.documents.isEmpty() && state.query.isBlank() -> EmptyView(state.view, onShowAll)
+        state.documents.isEmpty() && state.query.isBlank() ->
+            EmptyView(state.view, hidesPrivate = state.hiddenInTrash > 0, onShowAll = onShowAll)
         state.documents.isEmpty() -> NoResults(onClearSearch = onClearSearch)
         else -> DocumentCollection(
             state = state,
@@ -429,13 +468,26 @@ private fun FilesContent(
     }
 }
 
-/** What an empty favourites list, reminders list, folder or trash says; always with a way on. */
+/**
+ * What an empty favourites list, reminders list, folder, private folder or trash says; always
+ * with a way on.
+ *
+ * @param hidesPrivate the trash does hold something, but only what is private
+ */
 @Composable
-private fun EmptyView(view: LibraryView, onShowAll: () -> Unit) {
+private fun EmptyView(view: LibraryView, hidesPrivate: Boolean, onShowAll: () -> Unit) {
     val (title, body) = when (view) {
-        LibraryView.Trash -> R.string.feature_documents_trash_empty_title to R.string.feature_documents_trash_empty_body
+        LibraryView.Trash -> {
+            val title = if (hidesPrivate) {
+                R.string.feature_documents_trash_nothing_else_title
+            } else {
+                R.string.feature_documents_trash_empty_title
+            }
+            title to R.string.feature_documents_trash_empty_body
+        }
         LibraryView.Favorites -> R.string.feature_documents_favorites_empty_title to R.string.feature_documents_favorites_empty_body
         LibraryView.Reminders -> R.string.feature_documents_reminders_empty_title to R.string.feature_documents_reminders_empty_body
+        LibraryView.Private -> R.string.feature_documents_private_empty_title to R.string.feature_documents_private_empty_body
         is LibraryView.Folder, LibraryView.All ->
             R.string.feature_documents_folder_empty_title to R.string.feature_documents_folder_empty_body
     }
@@ -444,6 +496,7 @@ private fun EmptyView(view: LibraryView, onShowAll: () -> Unit) {
             LibraryView.Trash -> Icons.Rounded.Delete
             LibraryView.Favorites -> Icons.Rounded.Star
             LibraryView.Reminders -> Icons.Rounded.Notifications
+            LibraryView.Private -> Icons.Rounded.Lock
             is LibraryView.Folder, LibraryView.All -> Icons.Rounded.Folder
         },
         title = stringResource(title),
@@ -491,6 +544,7 @@ private fun DocumentCollection(
                     onLongClick = { viewModel.onToggleSelection(document.id) },
                     selection = selectionOf(document.id),
                     showFolder = state.view !is LibraryView.Folder,
+                    showPrivate = state.view != LibraryView.Private,
                     open = document.id == openDocumentId,
                     modifier = Modifier
                         .animateItem(fadeInSpec = Motion.enter(), placementSpec = Motion.enter(), fadeOutSpec = Motion.exit())
@@ -533,10 +587,16 @@ private fun FilesTitleBar(
     onOpenSearch: () -> Unit,
     onToggleLayout: () -> Unit,
     onShowShared: (() -> Unit)?,
+    onLockPrivate: (() -> Unit)?,
 ) {
     ScanovaTopBar(
         title = stringResource(R.string.feature_documents_files_title),
         actions = {
+            if (onLockPrivate != null) {
+                IconButton(onClick = onLockPrivate) {
+                    Icon(Icons.Rounded.Lock, contentDescription = stringResource(R.string.feature_documents_private_lock))
+                }
+            }
             // Also with an empty library: other people's folders are not in it.
             if (onShowShared != null) {
                 IconButton(onClick = onShowShared) {
@@ -581,6 +641,32 @@ private fun ListHeader(count: Int, action: @Composable () -> Unit) {
             modifier = Modifier.weight(1f),
         )
         action()
+    }
+}
+
+/** Private documents are in the trash too: how many, and the way to them. */
+@Composable
+private fun HiddenInTrash(count: Int, enabled: Boolean, onShow: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = Spacing.lg + Spacing.xs, end = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Icon(
+            Icons.Rounded.Lock,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(SortIconSize),
+        )
+        Text(
+            text = pluralStringResource(R.plurals.feature_documents_trash_private, count, count),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        QuietButton(text = stringResource(R.string.feature_documents_trash_private_show), onClick = onShow, enabled = enabled)
     }
 }
 

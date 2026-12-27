@@ -3,7 +3,7 @@ import { buttonClasses } from '@/components/ui/button';
 import { Section } from '@/components/ui/card';
 import { Alert } from '@/components/ui/feedback';
 import { DownloadIcon } from '@/components/ui/icons';
-import { formatBytes } from '@/lib/format';
+import { formatBytes, pluralize } from '@/lib/format';
 import { EXPORT_PATH } from '@/lib/surface';
 
 /** What the download route sends people back with when there was no download. */
@@ -15,9 +15,12 @@ const PROBLEMS: Readonly<Record<string, string>> = {
 /** Everything in the account as one ZIP: leaving is as easy as joining. */
 export function ExportSection({
   storageUsedBytes,
+  privateCount,
   problem,
 }: {
   storageUsedBytes: number;
+  /** Documents in the private folder: they are not in the ZIP. */
+  privateCount: number;
   problem: string | undefined;
 }): ReactNode {
   const message = problem === undefined ? undefined : PROBLEMS[problem];
@@ -37,6 +40,12 @@ export function ExportSection({
           it are not encrypted, so keep it somewhere safe. Not in it: documents in the trash and the
           original camera photos.
         </p>
+        {privateCount > 0 ? (
+          <Alert tone="info">
+            {pluralize(privateCount, 'private document')} will be missing from it. To take those
+            with you too, use “Save everything” in the app.
+          </Alert>
+        ) : null}
         <div>
           {/* A plain link without `download`: when it fails, the answer is a page to show. */}
           <a className={buttonClasses('secondary')} href={EXPORT_PATH}>

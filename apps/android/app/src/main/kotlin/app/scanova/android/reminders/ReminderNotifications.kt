@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.os.bundleOf
 import app.scanova.android.R
 import app.scanova.android.entry.EntryIntents
 import app.scanova.core.data.model.Document
@@ -25,7 +26,8 @@ import javax.inject.Inject
  * Reminders in the phone's notification list. One per document: a later one for the same
  * document takes its place. On the lock screen it says no more than that there is one,
  * unless the user lets the phone show everything there. With the app lock on, no document
- * is named anywhere, and nothing can be changed without opening the app.
+ * is named anywhere, and nothing can be changed without opening the app; the same goes for
+ * a private document at any time.
  */
 internal class ReminderNotifications @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -53,6 +55,12 @@ internal class ReminderNotifications @Inject constructor(
             .forEach { manager.cancel(it.tag, NOTIFICATION_ID) }
     }
 
+    override fun withdrawNamed(documentIds: Set<String>) {
+        manager.activeNotifications
+            .filter { it.id == NOTIFICATION_ID && it.tag in documentIds && !it.notification.extras.getBoolean(DISCREET) }
+            .forEach { manager.cancel(it.tag, NOTIFICATION_ID) }
+    }
+
     private fun notification(document: Document, text: String, discreet: Boolean): Notification {
         val unnamed = context.getString(R.string.reminder_hidden)
         // The document is part of each intent's address, so two documents never share one.
@@ -64,6 +72,7 @@ internal class ReminderNotifications @Inject constructor(
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(base().setContentTitle(unnamed).build())
+            .addExtras(bundleOf(DISCREET to discreet))
         if (!discreet) notification.addAction(doneAction(document))
         return notification.build()
     }
@@ -95,6 +104,9 @@ internal class ReminderNotifications @Inject constructor(
     private companion object {
         const val CHANNEL = "reminders"
         const val NOTIFICATION_ID = 1
+
+        /** Whether the notification keeps to itself which document it is about. */
+        const val DISCREET = "app.scanova.discreet"
         const val PENDING_FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     }
 }

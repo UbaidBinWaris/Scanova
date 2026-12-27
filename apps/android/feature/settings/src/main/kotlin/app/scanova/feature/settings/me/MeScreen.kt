@@ -2,10 +2,10 @@ package app.scanova.feature.settings.me
 
 import android.text.format.DateUtils
 import android.text.format.Formatter
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,7 +61,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.fragment.app.FragmentActivity
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.scanova.core.common.result.AppError
@@ -77,6 +76,7 @@ import app.scanova.core.designsystem.component.SectionHeader
 import app.scanova.core.designsystem.component.ToggleRow
 import app.scanova.core.designsystem.component.message
 import app.scanova.core.designsystem.component.raisedCardColor
+import app.scanova.core.designsystem.owner.rememberOwnerCheck
 import app.scanova.core.designsystem.theme.Accent
 import app.scanova.core.designsystem.theme.IconSizes
 import app.scanova.core.designsystem.theme.MinTouchTarget
@@ -87,7 +87,6 @@ import app.scanova.feature.settings.R
 import app.scanova.feature.settings.RowDivider
 import app.scanova.feature.settings.SettingsGroup
 import app.scanova.feature.settings.SettingsMaxWidth
-import app.scanova.feature.settings.lock.DeviceAuthenticator
 import app.scanova.feature.settings.serverai.ServerAiGroup
 import java.time.Instant
 import kotlinx.coroutines.delay
@@ -364,11 +363,15 @@ private fun StorageMeter(storage: StorageUse, modifier: Modifier = Modifier) {
             .semantics(mergeDescendants = true) {},
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 text = stringResource(R.string.feature_settings_storage_title),
                 style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.padding(end = Spacing.sm),
             )
             Text(
                 text = if (storage.quotaBytes == null) {
@@ -570,10 +573,8 @@ private fun SecurityGroup(
     onAppLockChange: (Boolean) -> Unit,
     onBlockScreenshotsChange: (Boolean) -> Unit,
 ) {
-    val activity = LocalActivity.current as? FragmentActivity
-    val lockAvailable = remember(activity) { activity != null && DeviceAuthenticator.isAvailable(activity) }
-    val lockPromptTitle = stringResource(R.string.feature_settings_app_lock_confirm_title)
-    val toggleEnabled = lockAvailable || appLockEnabled
+    val owner = rememberOwnerCheck(stringResource(R.string.feature_settings_app_lock_confirm_title))
+    val toggleEnabled = owner.isPossible || appLockEnabled
     val tint = Accent.SLATE.content(ScanovaThemeInfo.isDark)
     SettingsGroup(title = stringResource(R.string.feature_settings_section_security)) {
         ToggleRow(
@@ -588,13 +589,7 @@ private fun SecurityGroup(
             onCheckedChange = { enable ->
                 // Turning the lock on asks for the screen lock once, so nobody
                 // can lock the owner out of an unlocked phone they picked up.
-                if (enable && activity != null) {
-                    DeviceAuthenticator.authenticate(activity, lockPromptTitle) { success ->
-                        if (success) onAppLockChange(true)
-                    }
-                } else if (!enable) {
-                    onAppLockChange(false)
-                }
+                if (enable) owner.ask { onAppLockChange(true) } else onAppLockChange(false)
             },
         )
         RowDivider()

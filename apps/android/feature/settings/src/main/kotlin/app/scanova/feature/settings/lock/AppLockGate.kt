@@ -1,6 +1,5 @@
 package app.scanova.feature.settings.lock
 
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
@@ -12,7 +11,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.fragment.app.FragmentActivity
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
@@ -21,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.scanova.core.data.settings.SettingsRepository
 import app.scanova.core.designsystem.component.EmptyState
+import app.scanova.core.designsystem.owner.rememberOwnerCheck
 import app.scanova.feature.settings.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -83,24 +82,16 @@ class AppLockViewModel @Inject constructor(
 @Composable
 fun AppLockGate(viewModel: AppLockViewModel = hiltViewModel(), content: @Composable () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val activity = LocalActivity.current as? FragmentActivity
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onAppHidden() }
-    // FLAG_SECURE is managed by MainActivity: on while the lock or "Block screenshots" is on.
+    // FLAG_SECURE is managed by MainActivity: on while the lock, "Block screenshots" or the open private folder asks for it.
 
     when {
         !state.loaded -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
         state.locked -> {
-            val promptTitle = stringResource(R.string.feature_settings_lock_prompt_title)
-            val unlock = {
-                when {
-                    // The screen lock was removed from the phone: nothing can be asked for.
-                    activity == null || !DeviceAuthenticator.isAvailable(activity) -> viewModel.onUnlocked()
-                    else -> DeviceAuthenticator.authenticate(activity, promptTitle) { success ->
-                        if (success) viewModel.onUnlocked()
-                    }
-                }
-            }
+            val owner = rememberOwnerCheck(stringResource(R.string.feature_settings_lock_prompt_title))
+            // Without a screen lock (it was removed from the phone) nothing can be asked for.
+            val unlock = { if (owner.isPossible) owner.ask(viewModel::onUnlocked) else viewModel.onUnlocked() }
             // Ask straight away; the button is there for a second attempt.
             LaunchedEffect(Unit) { unlock() }
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

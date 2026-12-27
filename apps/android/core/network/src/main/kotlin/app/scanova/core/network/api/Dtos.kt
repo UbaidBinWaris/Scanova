@@ -89,6 +89,8 @@ data class DocumentDto(
     val note: String? = null,
     /** Null for none, and on servers without reminders (then [note] is missing too). */
     val reminder: DocumentReminderDto? = null,
+    /** In the private folder. Null only on servers from before it. */
+    val private: Boolean? = null,
 )
 
 /** What to remember about a document. */
@@ -248,6 +250,7 @@ data class CreateDocumentRequest(
     val favorite: Boolean? = null,
     val note: String? = null,
     val reminder: DocumentReminderDto? = null,
+    val private: Boolean? = null,
     val clientOcrText: String? = null,
 )
 
@@ -264,6 +267,8 @@ data class UpdateDocumentRequest(
     val note: String? = null,
     /** A [DocumentReminderDto] as JSON, or `JsonNull` to remove the reminder; left out when null. */
     val reminder: JsonElement? = null,
+    /** Moves the document into the private folder, or out of it. */
+    val private: Boolean? = null,
 )
 
 @Serializable

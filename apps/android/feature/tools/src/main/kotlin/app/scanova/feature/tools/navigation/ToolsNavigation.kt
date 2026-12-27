@@ -10,10 +10,12 @@ import androidx.navigation.compose.dialog
 import androidx.navigation.toRoute
 import app.scanova.core.data.export.ExportFormat
 import app.scanova.core.data.model.AppTool
+import app.scanova.core.designsystem.owner.DocumentGuard
 import app.scanova.feature.tools.R
 import app.scanova.feature.tools.card.ContactRoute
 import app.scanova.feature.tools.code.CodeReaderRoute
 import app.scanova.feature.tools.common.SheetDialogProperties
+import app.scanova.feature.tools.duplicates.DuplicatesRoute
 import app.scanova.feature.tools.form.FormRoute
 import app.scanova.feature.tools.home.ToolsRoute
 import app.scanova.feature.tools.importer.ImportRoute
@@ -89,6 +91,7 @@ fun NavController.navigateToContact(documentId: String) = navigate(ContactDestin
 /**
  * The tools feature.
  *
+ * @param guard keeps private documents from anyone but the phone's owner.
  * @param onScan opens the camera: for pages, or for what a scanning tool ([AppTool.ID_CARD],
  *   [AppTool.SCAN_BOOK], [AppTool.SCAN_WHITEBOARD], [AppTool.SCAN_CARD]) scans.
  * @param onOpenDocument shows a document (e.g. the one a tool just made).
@@ -99,6 +102,7 @@ fun NavController.navigateToContact(documentId: String) = navigate(ContactDestin
  */
 fun NavGraphBuilder.toolsScreens(
     navController: NavController,
+    guard: DocumentGuard,
     onScan: (tool: AppTool?) -> Unit,
     onOpenDocument: (documentId: String) -> Unit,
     onSignDocument: (documentId: String) -> Unit,
@@ -173,6 +177,8 @@ fun NavGraphBuilder.toolsScreens(
                 },
             )
             AppTool.RECEIPTS -> ReceiptsRoute(onClose = close, onScan = { onScan(null) })
+            // Stays open below the document, so the copies can be looked at one after another.
+            AppTool.FIND_DUPLICATES -> DuplicatesRoute(onClose = close, onOpenDocument = onOpenDocument)
             AppTool.PROTECT_PDF -> PickDocumentRoute(
                 title = R.string.feature_tools_protect,
                 hint = R.string.feature_tools_protect_pick_hint,
@@ -220,40 +226,51 @@ fun NavGraphBuilder.toolsScreens(
 
     dialog<ShareDestination>(dialogProperties = SheetDialogProperties) { entry ->
         val documentIds = entry.toRoute<ShareDestination>().documentIds
-        ShareSheetRoute(
-            documentIds = documentIds,
-            initialFormat = null,
-            onClose = { navController.popIfCurrent(entry) },
-            onShareWithPeople = { onShareWithPeople(documentIds) },
-        )
+        val close = { navController.popIfCurrent(entry) }
+        guard(documentIds, true, close) {
+            ShareSheetRoute(
+                documentIds = documentIds,
+                initialFormat = null,
+                onClose = close,
+                onShareWithPeople = { onShareWithPeople(documentIds) },
+            )
+        }
     }
 
     dialog<SaveDestination>(dialogProperties = SheetDialogProperties) { entry ->
-        ShareSheetRoute(
-            documentIds = entry.toRoute<SaveDestination>().documentIds,
-            initialFormat = null,
-            purpose = SheetPurpose.SAVE,
-            onClose = { navController.popIfCurrent(entry) },
-        )
+        val documentIds = entry.toRoute<SaveDestination>().documentIds
+        val close = { navController.popIfCurrent(entry) }
+        guard(documentIds, true, close) {
+            ShareSheetRoute(documentIds = documentIds, initialFormat = null, purpose = SheetPurpose.SAVE, onClose = close)
+        }
     }
 
     dialog<ShareWithFormatDestination>(dialogProperties = SheetDialogProperties) { entry ->
         val route = entry.toRoute<ShareWithFormatDestination>()
-        ShareSheetRoute(
-            documentIds = route.documentIds,
-            initialFormat = ExportFormat.entries.firstOrNull { it.name == route.format },
-            startWithPassword = route.startWithPassword,
-            startPrinting = route.startPrinting,
-            onClose = { navController.popIfCurrent(entry) },
-        )
+        val close = { navController.popIfCurrent(entry) }
+        guard(route.documentIds, true, close) {
+            ShareSheetRoute(
+                documentIds = route.documentIds,
+                initialFormat = ExportFormat.entries.firstOrNull { it.name == route.format },
+                startWithPassword = route.startWithPassword,
+                startPrinting = route.startPrinting,
+                onClose = close,
+            )
+        }
     }
 
     composable<ExtractTextDestination> { entry ->
-        ExtractTextRoute(onBack = { navController.popIfCurrent(entry) })
+        val close = { navController.popIfCurrent(entry) }
+        guard(listOf(entry.toRoute<ExtractTextDestination>().documentId), false, close) {
+            ExtractTextRoute(onBack = close)
+        }
     }
 
     composable<ContactDestination> { entry ->
-        ContactRoute(onDone = { navController.popIfCurrent(entry) })
+        val close = { navController.popIfCurrent(entry) }
+        guard(listOf(entry.toRoute<ContactDestination>().documentId), false, close) {
+            ContactRoute(onDone = close)
+        }
     }
 }
 

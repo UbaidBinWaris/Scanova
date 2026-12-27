@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -19,6 +20,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -30,6 +34,7 @@ import app.scanova.core.designsystem.R as DesignR
 import app.scanova.core.designsystem.component.KeepScreenOn
 import app.scanova.core.designsystem.component.ListRow
 import app.scanova.core.designsystem.component.QuietButton
+import app.scanova.core.designsystem.owner.rememberOwnerRequest
 import app.scanova.core.designsystem.theme.Accent
 import app.scanova.core.designsystem.theme.ScanovaThemeInfo
 import app.scanova.core.designsystem.theme.Spacing
@@ -47,21 +52,34 @@ internal fun SaveEverythingGroup(viewModel: SaveEverythingViewModel = hiltViewMo
         ActivityResultContracts.CreateDocument(ArchiveExporter.MIME_TYPE),
         viewModel::onTargetChosen,
     )
+    val choosePlace = { withPrivate: Boolean ->
+        viewModel.onContentsChosen(withPrivate)
+        try {
+            launcher.launch(viewModel.suggestedFileName())
+        } catch (_: ActivityNotFoundException) {
+            viewModel.onNoPicker()
+        }
+    }
+    val askOwner = rememberOwnerRequest(stringResource(R.string.feature_settings_save_all_private_prompt))
+    var askingAboutPrivate by rememberSaveable { mutableStateOf(false) }
     SettingsGroup(title = stringResource(R.string.feature_settings_section_data)) {
         ListRow(
             title = stringResource(R.string.feature_settings_save_all),
             supporting = stringResource(
-                if (state.documentCount == 0) R.string.feature_settings_save_all_empty else R.string.feature_settings_save_all_body,
+                if (state.isEmpty) R.string.feature_settings_save_all_empty else R.string.feature_settings_save_all_body,
             ),
             leadingIcon = Icons.Rounded.FolderZip,
-            enabled = (state.documentCount ?: 0) > 0,
-            onClick = {
-                try {
-                    launcher.launch(viewModel.suggestedFileName())
-                } catch (_: ActivityNotFoundException) {
-                    viewModel.onNoPicker()
-                }
-            },
+            enabled = state.hasDocuments || state.privateCount > 0,
+            onClick = { if (state.privateCount > 0) askingAboutPrivate = true else choosePlace(false) },
+        )
+    }
+    if (askingAboutPrivate) {
+        PrivateDialog(
+            count = state.privateCount,
+            // With nothing but private documents there would be nothing left to save.
+            onLeaveOut = { choosePlace(false) }.takeIf { state.hasDocuments },
+            onInclude = { if (viewModel.privateIsOpen) choosePlace(true) else askOwner { choosePlace(true) } },
+            onDismiss = { askingAboutPrivate = false },
         )
     }
     when (val progress = state.progress) {
@@ -70,6 +88,39 @@ internal fun SaveEverythingGroup(viewModel: SaveEverythingViewModel = hiltViewMo
         is SaveProgress.Finished -> FinishedDialog(progress.summary, onClose = viewModel::onResultSeen)
         is SaveProgress.Failed -> FailedDialog(onClose = viewModel::onResultSeen)
     }
+}
+
+/** Whether the private documents go into the archive, where everyone who has the file can open them. */
+@Composable
+private fun PrivateDialog(count: Int, onLeaveOut: (() -> Unit)?, onInclude: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+        title = { Text(pluralStringResource(R.plurals.feature_settings_save_all_private_title, count, count)) },
+        text = { Text(stringResource(R.string.feature_settings_save_all_private_body)) },
+        confirmButton = {
+            QuietButton(
+                text = stringResource(R.string.feature_settings_save_all_private_include),
+                onClick = {
+                    onDismiss()
+                    onInclude()
+                },
+            )
+        },
+        dismissButton = {
+            if (onLeaveOut == null) {
+                QuietButton(text = stringResource(DesignR.string.core_designsystem_action_cancel), onClick = onDismiss)
+            } else {
+                QuietButton(
+                    text = stringResource(R.string.feature_settings_save_all_private_leave_out),
+                    onClick = {
+                        onDismiss()
+                        onLeaveOut()
+                    },
+                )
+            }
+        },
+    )
 }
 
 /** Stays until the archive is finished or stopped: leaving the screen would end the work. */

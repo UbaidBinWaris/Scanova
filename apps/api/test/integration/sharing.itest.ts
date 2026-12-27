@@ -244,6 +244,32 @@ describe('links', () => {
     expect(data(await member.client.get<ShareLink[]>(LINKS))).toEqual([]);
   });
 
+  it('lose a document that becomes private, and it does not come back by itself', async () => {
+    const member = await createMember(api);
+    const lease = await createDocument(member, { title: 'Lease' });
+    const passport = await createDocument(member, { title: 'Passport' });
+    const both = await makeLink(member, [lease.id, passport.id]);
+    const alone = await makeLink(member, [passport.id]);
+    const visitor = new Visitor(api, both.id);
+    data(await visitor.open(both.secret));
+
+    data(await member.client.patch(`/api/v1/documents/${passport.id}`, { private: true }));
+    expect(data(await visitor.view()).documents.map(({ title }) => title)).toEqual(['Lease']);
+    expect(refusal(await visitor.file(passport.id))).toEqual(NOT_FOUND);
+    // The link that showed nothing else is over; the other one goes on.
+    expect(refusal(await new Visitor(api, alone.id).open(alone.secret))).toEqual(NOT_FOUND);
+    expect(data(await member.client.get<ShareLink[]>(LINKS)).map(({ id }) => id)).toEqual([
+      both.id,
+    ]);
+    // Nor can a private document be shared again before it leaves the private folder.
+    const again = { days: 7, documentIds: [passport.id] };
+    expect(refusal(await member.client.post(LINKS, again))).toEqual(NOT_FOUND);
+
+    data(await member.client.patch(`/api/v1/documents/${passport.id}`, { private: false }));
+    expect(data(await visitor.view()).documents.map(({ title }) => title)).toEqual(['Lease']);
+    data(await member.client.post(LINKS, again), 201);
+  });
+
   it('end by themselves, and a visit ends after half a day', async () => {
     const later = await startApp();
     const member = await createMember(later);
@@ -660,6 +686,26 @@ describe('shared folders', () => {
     expect(
       data(await owner.client.get<SharedFolderPeople>(`${FOLDERS}/${id}/people`)).members,
     ).toHaveLength(1);
+  });
+
+  it('lose a document that becomes private', async () => {
+    const owner = await createMember(api);
+    const { id } = await makeFolder(owner, 'Home');
+    const viewer = await join(owner, id, 'VIEWER');
+    const passport = await createDocument(owner, { title: 'Passport' });
+    data(await add(owner, id, [passport.id]));
+    expect(await documentsIn(viewer, id)).toHaveLength(1);
+
+    data(await owner.client.patch(`/api/v1/documents/${passport.id}`, { private: true }));
+    expect(await documentsIn(viewer, id)).toEqual([]);
+    expect(await documentsIn(owner, id)).toEqual([]);
+    expect(
+      refusal(await viewer.client.get(`${FOLDERS}/${id}/documents/${passport.id}/file`)),
+    ).toEqual(NOT_FOUND);
+    expect(refusal(await add(owner, id, [passport.id]))).toEqual(NOT_FOUND);
+
+    data(await owner.client.patch(`/api/v1/documents/${passport.id}`, { private: false }));
+    expect(await documentsIn(viewer, id)).toEqual([]);
   });
 
   it('survive the deletion of a member, and go with their owner', async () => {

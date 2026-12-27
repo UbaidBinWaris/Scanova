@@ -14,31 +14,39 @@ abstract class DocumentDao {
 
     // ── Reads for the UI ────────────────────────────────────────────────
 
+    // Lists hold either the private documents or the others, never both: whoever asks has to say which.
+
     @Query(
         """
-        SELECT * FROM documents WHERE syncState != 'PENDING_DELETE' AND trashedAt IS NULL
+        SELECT * FROM documents
+        WHERE isPrivate = :isPrivate AND syncState != 'PENDING_DELETE' AND trashedAt IS NULL
         ORDER BY capturedAt DESC, id
         """,
     )
-    abstract fun observeVisible(): Flow<List<DocumentEntity>>
+    abstract fun observeVisible(isPrivate: Boolean): Flow<List<DocumentEntity>>
 
     /** What is in the trash, most recently trashed first. */
     @Query(
         """
-        SELECT * FROM documents WHERE syncState != 'PENDING_DELETE' AND trashedAt IS NOT NULL
+        SELECT * FROM documents
+        WHERE isPrivate = :isPrivate AND syncState != 'PENDING_DELETE' AND trashedAt IS NOT NULL
         ORDER BY trashedAt DESC, id
         """,
     )
-    abstract fun observeTrash(): Flow<List<DocumentEntity>>
+    abstract fun observeTrash(isPrivate: Boolean): Flow<List<DocumentEntity>>
 
-    /** The folder names in use, as they were typed. */
+    /** The folder names in use, as they were typed. One that only private documents are in stays unnamed. */
     @Query(
         """
         SELECT DISTINCT folder FROM documents
-        WHERE folder != '' AND syncState != 'PENDING_DELETE' AND trashedAt IS NULL
+        WHERE folder != '' AND isPrivate = 0 AND syncState != 'PENDING_DELETE' AND trashedAt IS NULL
         """,
     )
     abstract fun observeFolders(): Flow<List<String>>
+
+    /** Which documents are private, wherever they are. */
+    @Query("SELECT id FROM documents WHERE isPrivate = 1")
+    abstract fun observePrivateIds(): Flow<List<String>>
 
     /**
      * Full-text search. [match] must be an FTS expression built from user
@@ -48,11 +56,12 @@ abstract class DocumentDao {
         """
         SELECT d.* FROM documents AS d
         JOIN documents_fts AS f ON f.docid = d.rowid
-        WHERE documents_fts MATCH :match AND d.syncState != 'PENDING_DELETE' AND d.trashedAt IS NULL
+        WHERE documents_fts MATCH :match AND d.isPrivate = :isPrivate
+          AND d.syncState != 'PENDING_DELETE' AND d.trashedAt IS NULL
         ORDER BY d.capturedAt DESC, d.id
         """,
     )
-    abstract fun observeSearch(match: String): Flow<List<DocumentEntity>>
+    abstract fun observeSearch(match: String, isPrivate: Boolean): Flow<List<DocumentEntity>>
 
     @Query("SELECT * FROM documents WHERE id = :id AND syncState != 'PENDING_DELETE' AND trashedAt IS NULL")
     abstract fun observeById(id: String): Flow<DocumentEntity?>
@@ -93,6 +102,20 @@ abstract class DocumentDao {
         """,
     )
     abstract suspend fun markNotesUnsent(): Int
+
+    /** The same for which documents are private: a server from before the private folder dropped that. */
+    @Query("UPDATE documents SET metadataDirty = 1 WHERE syncState = 'SYNCED' AND metadataDirty = 0 AND isPrivate = 1")
+    abstract suspend fun markPrivacyUnsent(): Int
+
+    /** What the server has of the library, private documents included. */
+    @Query(
+        """
+        SELECT * FROM documents
+        WHERE remoteCreated = 1 AND syncState != 'PENDING_DELETE' AND trashedAt IS NULL
+        ORDER BY capturedAt DESC, id
+        """,
+    )
+    abstract suspend fun getOnServer(): List<DocumentEntity>
 
     @Query("SELECT * FROM documents WHERE syncState = 'PENDING_DELETE'")
     abstract suspend fun getPendingDelete(): List<DocumentEntity>

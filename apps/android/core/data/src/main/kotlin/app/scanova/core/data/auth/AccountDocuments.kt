@@ -26,7 +26,6 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /** The documents on this phone, when their account is deleted. */
@@ -87,7 +86,7 @@ internal class LocalAccountDocuments(
      */
     private suspend fun readAll(onProgress: (DeletionProgress) -> Unit): DeletionResult.Failed? {
         checked.clear()
-        val onServer = dao.observeVisible().first().filter { it.remoteCreated }
+        val onServer = dao.getOnServer()
         onServer.forEachIndexed { index, document ->
             currentCoroutineContext().ensureActive()
             onProgress(DeletionProgress.Checking(onServer.size - index))

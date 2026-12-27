@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Document, DocumentText } from '@scanova/contracts/documents';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  browserOf,
   bucket,
   closeAllApps,
   closeInspectors,
@@ -59,6 +60,7 @@ describe('creating documents', () => {
       tags: ['bills'],
       folder: null,
       favorite: false,
+      private: false,
       note: '',
       reminder: null,
       pageCount: 2,
@@ -514,6 +516,72 @@ describe('metadata, text, search and sync', () => {
     expect(
       (await hana.client.patch(`/api/v1/documents/${id}`, { folder: 'x'.repeat(81) })).status,
     ).toBe(400);
+  });
+
+  it('shows private documents to phones, and to a browser only how many there are', async () => {
+    const omar = await createMember(api);
+    const browser = await browserOf(api, omar);
+    const { id: open } = await createDocument(omar, { title: 'Bus timetable' });
+    const { id: hidden } = await createDocument(omar, {
+      title: 'Medical report',
+      clientOcrText: 'Blood test',
+    });
+
+    const made = await omar.client.patch<Document>(`/api/v1/documents/${hidden}`, {
+      private: true,
+    });
+    expect(made.body!.data).toMatchObject({ title: 'Medical report', private: true });
+    // Another change leaves it private.
+    const starred = await omar.client.patch<Document>(`/api/v1/documents/${hidden}`, {
+      favorite: true,
+    });
+    expect(starred.body!.data.private).toBe(true);
+
+    const titles = async (client: typeof browser, query: string = ''): Promise<string[]> => {
+      const list = await client.get<Document[]>(`/api/v1/documents${query}`);
+      expect(list.status).toBe(200);
+      return list.body!.data.map((document) => document.title).sort();
+    };
+    const everything = '?updatedSince=1970-01-01T00:00:00.000Z';
+    expect(await titles(omar.client)).toEqual(['Bus timetable', 'Medical report']);
+    expect(await titles(omar.client, everything)).toEqual(['Bus timetable', 'Medical report']);
+    expect(await titles(browser)).toEqual(['Bus timetable']);
+    expect(await titles(browser, everything)).toEqual(['Bus timetable']);
+    expect(await titles(omar.client, '?q=medical')).toEqual(['Medical report']);
+    expect(await titles(browser, '?q=medical')).toEqual([]);
+
+    // Whoever knows its address gets no further in a browser either.
+    const address = `/api/v1/documents/${hidden}`;
+    for (const path of ['', '/file', '/preview', '/text', '/pages']) {
+      expect((await browser.get(address + path)).status, path).toBe(404);
+    }
+    expect((await browser.patch(address, { private: false })).status).toBe(404);
+    expect((await browser.delete(address)).status).toBe(404);
+    expect((await omar.client.get(`${address}/file`)).status).toBe(200);
+    expect((await omar.client.get(`${address}/text`)).status).toBe(200);
+    expect((await browser.get(`/api/v1/documents/${open}`)).status).toBe(200);
+
+    const count = async (): Promise<number> =>
+      (await browser.get<{ count: number }>('/api/v1/documents/private')).body!.data.count;
+    expect(await count()).toBe(1);
+    // In the trash it is still private, and no longer counted.
+    await omar.client.patch(address, { trashed: true });
+    expect(await titles(browser, '?trashed=true')).toEqual([]);
+    expect(await titles(omar.client, '?trashed=true')).toEqual(['Medical report']);
+    expect(await count()).toBe(0);
+    await omar.client.patch(address, { trashed: false, private: false });
+    expect(await titles(browser)).toEqual(['Bus timetable', 'Medical report']);
+
+    // One that is private from the start.
+    const born = await omar.client.post<Document>('/api/v1/documents', {
+      id: randomUUID(),
+      title: 'Diary',
+      pageCount: 1,
+      capturedAt: '2026-12-27T10:00:00.000Z',
+      private: true,
+    });
+    expect(born.body!.data.private).toBe(true);
+    expect(await count()).toBe(1);
   });
 
   it('keeps a note and a reminder, encrypted, until they are taken away', async () => {

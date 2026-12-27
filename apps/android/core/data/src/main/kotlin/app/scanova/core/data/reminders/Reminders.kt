@@ -25,6 +25,9 @@ interface ReminderNotifier {
 
     /** Takes back what is shown for any document not in [documentIds]. */
     fun withdrawExcept(documentIds: Set<String>)
+
+    /** Takes back what names one of [documentIds]: it was shown before they became private. */
+    fun withdrawNamed(documentIds: Set<String>)
 }
 
 /** Wakes the phone's reminders up later, whether or not the app is open. */
@@ -65,11 +68,13 @@ class Reminders internal constructor(
         // Settled, gone, or moved to a day that is still far away.
         val current = reminders.values.filter { it.reminder.stateOn(now.toLocalDate()) != ReminderState.LATER }
         notifier.withdrawExcept(current.mapTo(HashSet()) { it.documentId })
+        notifier.withdrawNamed(rows.values.filter { it.isPrivate }.mapTo(HashSet()) { it.id })
         val plan = ReminderRules.plan(reminders.values, now, notifier.canNotify())
-        val discreet = plan.tell.isNotEmpty() && appLocked()
+        val appLocked = plan.tell.isNotEmpty() && appLocked()
         for (id in plan.tell) {
             val reminder = reminders.getValue(id).reminder
-            notifier.show(rows.getValue(id).toDomain(), discreet)
+            val document = rows.getValue(id).toDomain()
+            notifier.show(document, discreet = appLocked || document.isPrivate)
             dao.markReminded(id, reminder.date.toString(), reminder.kind.name, reminder.daysBefore, now.toLocalDate().toString())
         }
         if (plan.tell.isNotEmpty()) ScanovaLog.info(TAG, "reminded count=${plan.tell.size}")

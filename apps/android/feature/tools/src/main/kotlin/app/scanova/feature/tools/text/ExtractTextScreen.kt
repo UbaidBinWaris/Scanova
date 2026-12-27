@@ -48,13 +48,12 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.scanova.core.common.result.AppError
 import app.scanova.core.common.util.copyToClipboard
 import app.scanova.core.data.export.TextSection
 import app.scanova.core.designsystem.component.BannerTone
+import app.scanova.core.designsystem.component.ButtonRow
 import app.scanova.core.designsystem.component.EmptyState
 import app.scanova.core.designsystem.component.ErrorState
 import app.scanova.core.designsystem.component.LoadingState
@@ -81,8 +80,6 @@ internal fun ExtractTextRoute(onBack: () -> Unit, viewModel: ExtractTextViewMode
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val readAloud by viewModel.readAloud.collectAsStateWithLifecycle()
-    // The voice belongs to this screen: it does not go on over another app or in a pocket.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onPauseReading() }
     val ready = state.content as? TextContent.Ready
     val hasText = ready != null && ready.sections.isNotEmpty()
 
@@ -170,18 +167,18 @@ internal fun ExtractTextRoute(onBack: () -> Unit, viewModel: ExtractTextViewMode
                 )
             } else if (hasText) {
                 BottomActions {
-                    SecondaryButton(
-                        text = stringResource(R.string.feature_tools_read_aloud),
-                        onClick = viewModel::onReadAloud,
-                        icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                        modifier = Modifier.weight(1f),
-                    )
-                    PrimaryButton(
-                        text = stringResource(R.string.feature_tools_text_copy),
-                        onClick = onCopy,
-                        icon = Icons.Rounded.ContentCopy,
-                        modifier = Modifier.weight(1f),
-                    )
+                    ButtonRow {
+                        SecondaryButton(
+                            text = stringResource(R.string.feature_tools_read_aloud),
+                            onClick = viewModel::onReadAloud,
+                            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                        )
+                        PrimaryButton(
+                            text = stringResource(R.string.feature_tools_text_copy),
+                            onClick = onCopy,
+                            icon = Icons.Rounded.ContentCopy,
+                        )
+                    }
                 }
             }
         },

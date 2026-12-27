@@ -33,9 +33,10 @@ internal fun localDocument(
     trashed: Boolean = false,
     note: String = "",
     reminder: Reminder? = null,
+    isPrivate: Boolean = false,
 ) = SyncDocument(
     id = id,
-    metadata = SyncMetadata(title, tags, folder, favorite, trashed, note, reminder),
+    metadata = SyncMetadata(title, tags, folder, favorite, trashed, note, reminder, isPrivate),
     pageCount = 2,
     capturedAtIso = "2026-11-10T09:00:00Z",
     ocrText = ocrText,
@@ -65,6 +66,7 @@ internal fun remoteDocument(
     pagesUpdatedAt: String? = null,
     organisation: RemoteOrganisation? = RemoteOrganisation(folder = "", favorite = false, trashedAtIso = null),
     notes: RemoteNotes? = RemoteNotes(note = "", reminder = null),
+    isPrivate: Boolean? = false,
 ) = RemoteDocument(
     id = id,
     title = title,
@@ -81,6 +83,7 @@ internal fun remoteDocument(
     deleted = deleted,
     organisation = organisation,
     notes = notes,
+    isPrivate = isPrivate,
     pagesUpdatedAtIso = pagesUpdatedAt,
 )
 
@@ -131,7 +134,9 @@ internal class FakeSyncStore(vararg initial: SyncDocument) : SyncStore, PageStor
     val removed = mutableListOf<String>()
     var cursor: String? = null
     var backfilled = false
-    var notesQueued = false
+
+    /** What the server is known to keep; see [SyncStore.meet]. */
+    val met = mutableSetOf<LaterField>()
 
     fun state(id: String): SyncState? = documents[id]?.state
 
@@ -205,12 +210,14 @@ internal class FakeSyncStore(vararg initial: SyncDocument) : SyncStore, PageStor
         }
     }
 
-    override suspend fun meetNotes(): Boolean {
-        if (notesQueued) return false
-        notesQueued = true
+    override suspend fun meet(field: LaterField): Boolean {
+        if (!met.add(field)) return false
         if (cursor != null) cursor = PULL_FROM_THE_START
         val unsent = documents.values.filter {
-            it.state == SyncState.SYNCED && !it.metadataDirty && (it.metadata.note.isNotEmpty() || it.metadata.reminder != null)
+            it.state == SyncState.SYNCED && !it.metadataDirty && when (field) {
+                LaterField.NOTES -> it.metadata.note.isNotEmpty() || it.metadata.reminder != null
+                LaterField.PRIVACY -> it.metadata.isPrivate
+            }
         }
         unsent.forEach { documents[it.id] = it.copy(metadataDirty = true) }
         return true
@@ -308,6 +315,7 @@ internal class FakeSyncStore(vararg initial: SyncDocument) : SyncStore, PageStor
         trashed = remote.organisation?.let { it.trashedAtIso != null } ?: trashed,
         note = remote.notes?.note ?: note,
         reminder = if (remote.notes != null) remote.notes.reminder else reminder,
+        isPrivate = remote.isPrivate ?: isPrivate,
     )
 
     private fun SyncDocument.progress() = SyncProgress(

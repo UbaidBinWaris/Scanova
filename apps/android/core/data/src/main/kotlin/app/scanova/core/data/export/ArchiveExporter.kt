@@ -37,7 +37,7 @@ data class ArchiveSummary(
  * does not cost the user the rest; it is named in the archive and in the [ArchiveSummary].
  */
 class ArchiveExporter internal constructor(
-    private val documents: suspend () -> List<Document>,
+    private val documents: suspend (withPrivate: Boolean) -> List<Document>,
     private val readPdf: suspend (id: String, block: suspend (InputStream) -> Unit) -> AppResult<Unit>,
     private val dispatchers: AppDispatchers,
     private val clock: TimeSource,
@@ -47,16 +47,21 @@ class ArchiveExporter internal constructor(
      * was written until then, or until the caller was cancelled, cannot be opened: an archive that
      * opens is always finished.
      *
+     * @param withPrivate also the private folder; its documents get one of their own in the archive
      * @param onProgress how many of how many documents are done
      */
-    suspend fun writeTo(output: OutputStream, onProgress: (done: Int, total: Int) -> Unit): AppResult<ArchiveSummary> =
+    suspend fun writeTo(
+        output: OutputStream,
+        withPrivate: Boolean = false,
+        onProgress: (done: Int, total: Int) -> Unit,
+    ): AppResult<ArchiveSummary> =
         withContext(dispatchers.io) {
             try {
                 Destination(output).use { destination ->
                     val zip = ZipOutputStream(destination.buffered(BUFFER_BYTES), Charsets.UTF_8)
                     // PDFs are compressed already: trying again only costs time and battery.
                     zip.setLevel(Deflater.NO_COMPRESSION)
-                    val summary = write(zip, destination, onProgress)
+                    val summary = write(zip, destination, documents(withPrivate), onProgress)
                     zip.finish()
                     zip.flush()
                     AppResult.Success(summary)
@@ -74,9 +79,9 @@ class ArchiveExporter internal constructor(
     private suspend fun write(
         zip: ZipOutputStream,
         destination: Destination,
+        library: List<Document>,
         onProgress: (done: Int, total: Int) -> Unit,
     ): ArchiveSummary {
-        val library = documents()
         val names = ArchiveNames(taken = listOf(LIST_FILE_NAME, PROBLEMS_FILE_NAME))
         val archived = mutableListOf<ArchivedDocument>()
         var lostConnections = 0
@@ -122,7 +127,7 @@ class ArchiveExporter internal constructor(
             // The first bytes prove that the file can be decrypted; only then it gets a place in the archive.
             val buffer = ByteArray(BUFFER_BYTES)
             var count = input.read(buffer)
-            val path = names.pdf(document.folder, document.title)
+            val path = names.pdf(if (document.isPrivate) PRIVATE_FOLDER_NAME else document.folder, document.title)
             file = path
             zip.putNextEntry(entry(path, document.capturedAt))
             while (count >= 0) {
@@ -187,6 +192,9 @@ class ArchiveExporter internal constructor(
         private const val TAG = "Archive"
         private const val BUFFER_BYTES = 64 * 1024
         private const val MAX_LOST_CONNECTIONS = 2
+
+        /** Where the private documents are in the archive, so nobody hands them on without noticing. */
+        internal const val PRIVATE_FOLDER_NAME = "Private"
 
         const val MIME_TYPE = "application/zip"
 

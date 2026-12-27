@@ -12,14 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.RotateLeft
-import androidx.compose.material.icons.automirrored.rounded.RotateRight
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.CropFree
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.Icon
@@ -47,13 +40,10 @@ import app.scanova.core.designsystem.theme.Motion
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.feature.scan.R
 import app.scanova.feature.scan.render.geometryKey
-import app.scanova.feature.scan.ui.FlattenTool
 import app.scanova.feature.scan.ui.LivePage
 import app.scanova.feature.scan.ui.PageFrame
 import app.scanova.feature.scan.ui.PageImage
 import app.scanova.feature.scan.ui.PageNumberChip
-import app.scanova.feature.scan.ui.ToolButton
-import app.scanova.feature.scan.ui.ToolRow
 import kotlinx.coroutines.flow.drop
 
 /**
@@ -130,83 +120,6 @@ internal fun ReviewPager(
                 )
             }
         }
-    }
-}
-
-/** Tools for the selected page: crop, flatten, turn, retake, reorder, delete. */
-@Composable
-internal fun ReviewPageTools(
-    number: Int,
-    total: Int,
-    enabled: Boolean,
-    onCrop: () -> Unit,
-    onRotateLeft: () -> Unit,
-    onRotateRight: () -> Unit,
-    onRetake: () -> Unit,
-    onMoveEarlier: () -> Unit,
-    onMoveLater: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier,
-    /** Null for a page that cannot be flattened (an ID card); otherwise whether it is. */
-    flattened: Boolean? = null,
-    onFlatten: () -> Unit = {},
-) {
-    ToolRow(modifier = modifier.padding(vertical = Spacing.sm)) {
-        ToolButton(
-            icon = Icons.Rounded.Crop,
-            label = stringResource(R.string.feature_scan_tool_crop),
-            description = stringResource(R.string.feature_scan_review_adjust, number),
-            enabled = enabled,
-            onClick = onCrop,
-        )
-        if (flattened != null) {
-            FlattenTool(number = number, flattened = flattened, enabled = enabled, onFlatten = onFlatten)
-        }
-        ToolButton(
-            icon = Icons.AutoMirrored.Rounded.RotateLeft,
-            label = stringResource(R.string.feature_scan_tool_rotate_left),
-            description = stringResource(R.string.feature_scan_rotate_left_description, number),
-            enabled = enabled,
-            onClick = onRotateLeft,
-        )
-        ToolButton(
-            icon = Icons.AutoMirrored.Rounded.RotateRight,
-            label = stringResource(R.string.feature_scan_tool_rotate_right),
-            description = stringResource(R.string.feature_scan_rotate_right_description, number),
-            enabled = enabled,
-            onClick = onRotateRight,
-        )
-        ToolButton(
-            icon = Icons.Rounded.CameraAlt,
-            label = stringResource(R.string.feature_scan_review_tool_retake),
-            description = stringResource(R.string.feature_scan_review_retake, number),
-            enabled = enabled,
-            onClick = onRetake,
-        )
-        if (total > 1) {
-            ToolButton(
-                icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                label = stringResource(R.string.feature_scan_tool_earlier),
-                description = stringResource(R.string.feature_scan_move_page_earlier, number),
-                enabled = enabled && number > 1,
-                onClick = onMoveEarlier,
-            )
-            ToolButton(
-                icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                label = stringResource(R.string.feature_scan_tool_later),
-                description = stringResource(R.string.feature_scan_move_page_later, number),
-                enabled = enabled && number < total,
-                onClick = onMoveLater,
-            )
-        }
-        ToolButton(
-            icon = Icons.Rounded.Delete,
-            label = stringResource(R.string.feature_scan_tool_delete),
-            description = stringResource(R.string.feature_scan_review_delete, number),
-            enabled = enabled,
-            destructive = true,
-            onClick = onDelete,
-        )
     }
 }
 

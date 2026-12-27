@@ -16,6 +16,7 @@ import app.scanova.core.data.documents.DocumentRepository
 import app.scanova.core.data.model.Document
 import app.scanova.core.data.model.DocumentPage
 import app.scanova.core.data.model.Reminder
+import app.scanova.core.data.privacy.PrivateAccess
 import app.scanova.core.data.reminders.Reminders
 import app.scanova.core.ml.text.PageReader
 import app.scanova.core.ml.text.PlacedWord
@@ -57,7 +58,7 @@ internal sealed interface ViewerContent {
     data class Failed(val error: AppError) : ViewerContent
 }
 
-internal enum class ViewerDialog { RENAME, TAGS, FOLDER, NOTE, REMINDER, TRASH }
+internal enum class ViewerDialog { RENAME, TAGS, FOLDER, NOTE, REMINDER, PRIVATE, TRASH }
 
 internal data class ViewerUiState(
     val document: Document? = null,
@@ -69,6 +70,8 @@ internal data class ViewerUiState(
     val notificationsOff: Boolean = false,
     /** The reminder that was just settled, until the way back was offered. */
     val doneReminder: Reminder? = null,
+    /** The document was just moved into the private folder (true) or out of it, until that was said. */
+    val madePrivate: Boolean? = null,
     /** An edit (rename, tags, folder, trash, backup retry) is in progress. */
     val isWorking: Boolean = false,
     val actionError: AppError? = null,
@@ -128,6 +131,7 @@ internal class ViewerViewModel @AssistedInject constructor(
     private val documentEditor: DocumentEditor,
     private val pageReader: PageReader,
     private val reminders: Reminders,
+    private val privateAccess: PrivateAccess,
     backupRepository: BackupRepository,
     private val dispatchers: AppDispatchers,
 ) : ViewModel() {
@@ -401,6 +405,27 @@ internal class ViewerViewModel @AssistedInject constructor(
     }
 
     fun onMoveToTrash() = edit { documentRepository.moveToTrash(documentId) }
+
+    /** The private folder is unlocked, so there is no need to ask for the owner again. */
+    val privateIsOpen: Boolean get() = privateAccess.isOpen.value
+
+    /** Only for the phone's owner. The folder opens along with it: the document is on screen, and stays there. */
+    fun onMoveToPrivate() {
+        privateAccess.open()
+        setPrivate(true)
+    }
+
+    fun onTakeOutOfPrivate() = setPrivate(false)
+
+    private fun setPrivate(isPrivate: Boolean) = edit {
+        documentRepository.setPrivate(documentId, isPrivate).also { result ->
+            if (result is AppResult.Success) mutableState.update { it.copy(madePrivate = isPrivate) }
+        }
+    }
+
+    fun onMadePrivateShown() {
+        mutableState.update { it.copy(madePrivate = null) }
+    }
 
     fun onSetNote(note: String) = edit { documentRepository.setNote(documentId, note) }
 

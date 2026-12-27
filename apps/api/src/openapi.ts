@@ -41,6 +41,7 @@ import {
   DocumentTextSchema,
   FileVariantQuerySchema,
   ListDocumentsQuerySchema,
+  PrivateDocumentsSchema,
   ReplacePagesRequestSchema,
   UpdateDocumentRequestSchema,
 } from '@scanova/contracts/documents';
@@ -345,6 +346,15 @@ export const OPERATIONS: readonly Operation[] = [
     data: DocumentSchema,
     status: 201,
     errors: ['VALIDATION_FAILED', 'ID_CONFLICT'],
+  },
+  {
+    method: 'get',
+    path: `${CLIENT}/documents/private`,
+    tag: 'documents',
+    auth: 'user',
+    summary: 'How many documents are in the private folder (all a browser learns about them)',
+    data: PrivateDocumentsSchema,
+    errors: [],
   },
   {
     method: 'get',

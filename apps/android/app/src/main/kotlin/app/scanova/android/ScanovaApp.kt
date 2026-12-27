@@ -22,6 +22,7 @@ import app.scanova.android.widget.ScanWidgetProvider
 import app.scanova.core.data.model.AppTool
 import app.scanova.core.data.sharing.Invitation
 import app.scanova.core.designsystem.component.LoadingState
+import app.scanova.core.designsystem.owner.DocumentGuard
 import app.scanova.feature.auth.ChangePasswordRoute
 import app.scanova.feature.auth.DeleteAccountRoute
 import app.scanova.feature.auth.RecoverRoute
@@ -34,6 +35,7 @@ import app.scanova.feature.documents.navigation.navigateToDocument
 import app.scanova.feature.documents.navigation.navigateToInvitation
 import app.scanova.feature.documents.navigation.navigateToSharePeople
 import app.scanova.feature.documents.navigation.navigateToShared
+import app.scanova.feature.documents.privacy.PrivateGuard
 import app.scanova.feature.pairing.PairingRoute
 import app.scanova.feature.scan.navigation.ScanGraph
 import app.scanova.feature.scan.navigation.editorScreens
@@ -204,9 +206,10 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
             },
             onExit = leaveScan,
         )
-        editorScreens(navController = navController, onDone = { navController.popBackStack() })
+        editorScreens(guard = PrivateDocuments, onDone = { navController.popBackStack() })
         toolsScreens(
             navController = navController,
+            guard = PrivateDocuments,
             onScan = { tool -> navController.navigateToScanFor(tool) },
             onOpenDocument = { documentId -> navController.navigateToDocument(documentId) },
             onSignDocument = { documentId -> navController.navigateToEditor(documentId, markup = true) },
@@ -265,6 +268,11 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
             )
         }
     }
+}
+
+/** What stands in front of a private document on the screens outside the documents feature. */
+private val PrivateDocuments: DocumentGuard = { documentIds, inDialog, onLeave, content ->
+    PrivateGuard(documentIds, inDialog, onLeave, content)
 }
 
 /** Opens the camera for what [tool] scans; for pages without one. */

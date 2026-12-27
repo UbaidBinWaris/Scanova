@@ -31,10 +31,12 @@ import {
   DocumentPagesSchema,
   DocumentSchema,
   DocumentTextSchema,
+  PrivateDocumentsSchema,
   type CreateDocumentRequest,
   type Document,
   type DocumentPages,
   type DocumentText,
+  type PrivateDocuments,
   type UpdateDocumentRequest,
 } from '@scanova/contracts/documents';
 import {
@@ -230,6 +232,13 @@ export function scanovaApi(client: ApiClient) {
         return client.request(context, {
           path: `${CLIENT}/documents/${id}`,
           schema: DocumentSchema,
+        });
+      },
+      /** Documents only the app shows. A browser learns how many there are, and nothing else. */
+      countPrivate(context: CallContext): Promise<ApiResult<PrivateDocuments>> {
+        return client.request(context, {
+          path: `${CLIENT}/documents/private`,
+          schema: PrivateDocumentsSchema,
         });
       },
       /** Announces a document; it shows up in lists once its file has arrived. */

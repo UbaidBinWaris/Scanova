@@ -10,6 +10,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.FilterChip
@@ -23,12 +25,13 @@ import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.feature.documents.R
 import app.scanova.feature.documents.common.ChipLabel
 
-/** The parts of the library side by side: everything, favourites, reminders once there are any, each folder, the trash. */
+/** The parts of the library side by side: everything, favourites, reminders once there are any, each folder, the private one, the trash. */
 @Composable
 internal fun LibraryChips(
     view: LibraryView,
     folders: List<String>,
     hasReminders: Boolean,
+    privateIsOpen: Boolean,
     enabled: Boolean,
     onViewChange: (LibraryView) -> Unit,
     modifier: Modifier = Modifier,
@@ -38,6 +41,7 @@ internal fun LibraryChips(
         add(LibraryView.Favorites)
         if (hasReminders || view == LibraryView.Reminders) add(LibraryView.Reminders)
         folders.forEach { add(LibraryView.Folder(it)) }
+        add(LibraryView.Private)
         add(LibraryView.Trash)
     }
     LazyRow(
@@ -53,7 +57,7 @@ internal fun LibraryChips(
                 enabled = enabled,
                 onClick = { onViewChange(option) },
                 label = { ChipLabel(libraryViewLabel(option), maxLines = 1) },
-                leadingIcon = libraryViewIcon(option)?.let { icon ->
+                leadingIcon = libraryViewIcon(option, privateIsOpen)?.let { icon ->
                     { Icon(icon, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
                 },
             )
@@ -66,14 +70,16 @@ internal fun libraryViewLabel(view: LibraryView): String = when (view) {
     LibraryView.All -> stringResource(R.string.feature_documents_view_all)
     LibraryView.Favorites -> stringResource(R.string.feature_documents_view_favorites)
     LibraryView.Reminders -> stringResource(R.string.feature_documents_view_reminders)
+    LibraryView.Private -> stringResource(R.string.feature_documents_view_private)
     LibraryView.Trash -> stringResource(R.string.feature_documents_view_trash)
     is LibraryView.Folder -> view.name
 }
 
-private fun libraryViewIcon(view: LibraryView): ImageVector? = when (view) {
+private fun libraryViewIcon(view: LibraryView, privateIsOpen: Boolean): ImageVector? = when (view) {
     LibraryView.All -> null
     LibraryView.Favorites -> Icons.Rounded.Star
     LibraryView.Reminders -> Icons.Rounded.Notifications
+    LibraryView.Private -> if (privateIsOpen) Icons.Rounded.LockOpen else Icons.Rounded.Lock
     LibraryView.Trash -> Icons.Rounded.Delete
     is LibraryView.Folder -> Icons.Rounded.Folder
 }

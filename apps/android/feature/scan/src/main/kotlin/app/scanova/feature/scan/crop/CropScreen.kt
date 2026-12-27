@@ -10,7 +10,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -31,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.scanova.core.designsystem.component.BannerTone
+import app.scanova.core.designsystem.component.ButtonRow
 import app.scanova.core.designsystem.component.ErrorState
 import app.scanova.core.designsystem.component.LoadingState
 import app.scanova.core.designsystem.component.MessageBanner
@@ -161,20 +161,18 @@ private fun CropControls(
                 tone = if (saveFailed) BannerTone.Error else BannerTone.Info,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        ButtonRow {
             SecondaryButton(
                 text = stringResource(R.string.feature_scan_crop_auto_detect),
                 onClick = onAutoDetect,
                 enabled = !busy,
                 icon = Icons.Rounded.AutoFixHigh,
-                modifier = Modifier.weight(1f),
             )
             SecondaryButton(
                 text = stringResource(R.string.feature_scan_crop_whole_photo),
                 onClick = onUseWholePhoto,
                 enabled = !busy,
                 icon = Icons.Rounded.Fullscreen,
-                modifier = Modifier.weight(1f),
             )
         }
         PrimaryButton(

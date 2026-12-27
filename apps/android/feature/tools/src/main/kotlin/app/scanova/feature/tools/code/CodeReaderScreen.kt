@@ -55,6 +55,7 @@ import app.scanova.core.codes.ScannedCode
 import app.scanova.core.codes.WifiSecurity
 import app.scanova.core.common.log.ScanovaLog
 import app.scanova.core.common.util.copyToClipboard
+import app.scanova.core.designsystem.component.ButtonRow
 import app.scanova.core.designsystem.component.PrimaryButton
 import app.scanova.core.designsystem.component.QuietButton
 import app.scanova.core.designsystem.component.ScanovaCard
@@ -187,7 +188,7 @@ private fun CodeResult(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            ButtonRow {
                 val password = (code as? ScannedCode.Wifi)?.password.orEmpty()
                 SecondaryButton(
                     text = stringResource(
@@ -195,13 +196,11 @@ private fun CodeResult(
                     ),
                     onClick = { copy(password.ifEmpty { code.raw }) },
                     icon = Icons.Rounded.ContentCopy,
-                    modifier = Modifier.weight(1f),
                 )
                 SecondaryButton(
                     text = stringResource(R.string.feature_tools_code_share),
                     onClick = { open(ShareIntents.forText(code.raw, copyLabel, chooserTitle)) },
                     icon = Icons.Rounded.Share,
-                    modifier = Modifier.weight(1f),
                 )
             }
             QuietButton(

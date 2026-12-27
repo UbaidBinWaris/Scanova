@@ -71,6 +71,7 @@ import app.scanova.core.data.model.MarkupStroke
 import app.scanova.core.data.model.MarkupTool
 import app.scanova.core.data.model.PagePoint
 import app.scanova.core.data.signature.Signature
+import app.scanova.core.designsystem.component.ButtonRow
 import app.scanova.core.designsystem.component.PrimaryButton
 import app.scanova.core.designsystem.component.QuietButton
 import app.scanova.core.designsystem.component.ScanovaTextField
@@ -206,17 +207,15 @@ internal fun PlacingBar(
                 onClick = onChange,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        ButtonRow {
             SecondaryButton(
                 text = stringResource(R.string.feature_scan_place_cancel),
                 onClick = onCancel,
-                modifier = Modifier.weight(1f),
             )
             PrimaryButton(
                 text = stringResource(if (signed) R.string.feature_scan_place_signature else R.string.feature_scan_place_text),
                 onClick = onPlace,
                 icon = Icons.Rounded.Check,
-                modifier = Modifier.weight(1f),
             )
         }
     }

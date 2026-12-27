@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import app.scanova.core.data.forms.FormField
 import app.scanova.core.data.forms.FormFieldKind
 import app.scanova.core.data.forms.FormOption
+import app.scanova.core.designsystem.component.ButtonRow
 import app.scanova.core.designsystem.component.PrimaryButton
 import app.scanova.core.designsystem.component.QuietButton
 import app.scanova.core.designsystem.component.SecondaryButton
@@ -142,16 +143,14 @@ private fun Finish(changed: Boolean, onStart: () -> Unit, onSave: (sign: Boolean
         return
     }
     Hint(stringResource(R.string.feature_tools_form_save_hint))
-    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+    ButtonRow {
         SecondaryButton(
             text = stringResource(R.string.feature_tools_form_save_and_sign),
             onClick = { onSave(true) },
-            modifier = Modifier.weight(1f),
         )
         PrimaryButton(
             text = stringResource(R.string.feature_tools_form_save),
             onClick = { onSave(false) },
-            modifier = Modifier.weight(1f),
         )
     }
 }

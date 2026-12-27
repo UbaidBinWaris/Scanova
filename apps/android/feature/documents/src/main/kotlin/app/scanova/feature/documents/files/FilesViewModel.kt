@@ -11,17 +11,17 @@ import app.scanova.core.data.documents.DocumentRepository
 import app.scanova.core.data.documents.cleanFolderName
 import app.scanova.core.data.documents.isSameFolder
 import app.scanova.core.data.model.Document
+import app.scanova.core.data.privacy.PrivateAccess
 import app.scanova.core.data.settings.LibraryLayout
 import app.scanova.core.data.settings.SettingsRepository
 import app.scanova.core.data.sharing.SharingRepository
 import app.scanova.core.data.sharing.SharingState
 import app.scanova.feature.documents.common.DocumentThumbnails
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.time.LocalDate
 import javax.inject.Inject
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -53,10 +52,14 @@ internal sealed interface FilesMessage {
     data class Renamed(val count: Int) : FilesMessage
 
     data object TagsSaved : FilesMessage
+
+    data class MovedToPrivate(val count: Int) : FilesMessage
+
+    data class TakenOutOfPrivate(val count: Int) : FilesMessage
 }
 
 /** What is being asked about the picked documents. */
-internal enum class SelectionDialog { FOLDER, TAGS, RENAME }
+internal enum class SelectionDialog { FOLDER, TAGS, RENAME, PRIVATE }
 
 internal data class FilesUiState(
     val isLoading: Boolean = true,
@@ -71,6 +74,13 @@ internal data class FilesUiState(
     /** At least one document has a reminder. */
     val hasReminders: Boolean = false,
     val trashCount: Int = 0,
+    /** There is something in the private folder. */
+    val hasPrivate: Boolean = false,
+    val privateIsOpen: Boolean = false,
+    /** The private folder is what is to be shown, and it is locked. */
+    val isLocked: Boolean = false,
+    /** Documents in the trash that are not listed, because the private folder is locked. */
+    val hiddenInTrash: Int = 0,
     val filter: DocumentFilter = DocumentFilter(),
     /** What there is to filter by. */
     val tagsInUse: TagsInUse = TagsInUse(),
@@ -101,7 +111,7 @@ internal data class FilesUiState(
         get() = !isLoading && !loadFailed && documents.isEmpty() && query.isBlank() && view == LibraryView.All && !filter.isActive
 
     /** The row that switches between the parts of the library; pointless while there is nothing in any of them. */
-    val showViews: Boolean get() = !isLoading && !loadFailed && !(isEmptyLibrary && trashCount == 0)
+    val showViews: Boolean get() = !isLoading && !loadFailed && !(isEmptyLibrary && trashCount == 0 && !hasPrivate)
 
     val selectedDocuments: List<Document> get() = documents.filter { it.id in selectedIds }
 }
@@ -115,6 +125,7 @@ internal class FilesViewModel @Inject constructor(
     private val backupRepository: BackupRepository,
     private val thumbnails: DocumentThumbnails,
     private val libraryRequests: LibraryRequests,
+    private val privateAccess: PrivateAccess,
     sharing: SharingRepository,
 ) : ViewModel() {
 
@@ -125,6 +136,8 @@ internal class FilesViewModel @Inject constructor(
     )
     private val view = MutableStateFlow(LibraryView.restore(savedStateHandle[KEY_VIEW]))
     private val filter = MutableStateFlow(DocumentFilter.restore(savedStateHandle.get<ArrayList<String>>(KEY_FILTER)))
+    private val shown: Flow<Shown> = combine(view, privateAccess.isOpen, Shown::of)
+    private val listing = FilesListing(documentRepository)
     private val mutableState = MutableStateFlow(FilesUiState(sort = sort.value, view = view.value, filter = filter.value))
     val state: StateFlow<FilesUiState> = mutableState.asStateFlow()
 
@@ -135,8 +148,7 @@ internal class FilesViewModel @Inject constructor(
         viewModelScope.launch {
             libraryRequests.view.filterNotNull().collect { part ->
                 libraryRequests.onShown()
-                onQueryChange("")
-                onFilterChange(DocumentFilter())
+                clearSearch()
                 onViewChange(part)
             }
         }
@@ -160,49 +172,77 @@ internal class FilesViewModel @Inject constructor(
                 .collect { has -> mutableState.update { it.copy(hasSharing = has) } }
         }
         viewModelScope.launch {
-            combine(documentRepository.observeFolders(), documentRepository.observeTrash(), ::Pair)
+            documentRepository.observeFolders()
+                .catch { error -> ScanovaLog.warn(TAG, "folders_failed", error) }
+                .collect { folders -> onFoldersChanged(folders) }
+        }
+        viewModelScope.launch {
+            combine(
+                documentRepository.observeTrash(),
+                documentRepository.observePrivateTrash(),
+                documentRepository.observePrivateDocuments(""),
+                privateAccess.isOpen,
+            ) { trash, privateTrash, private, isOpen ->
+                { state: FilesUiState ->
+                    state.copy(
+                        trashCount = trash.size + privateTrash.size,
+                        hiddenInTrash = if (isOpen) 0 else privateTrash.size,
+                        hasPrivate = private.isNotEmpty(),
+                    )
+                }
+            }
                 .catch { error -> ScanovaLog.warn(TAG, "views_failed", error) }
-                .collect { (folders, trash) -> onViewsChanged(folders, trash.size) }
+                .collect { change -> mutableState.update(change) }
         }
         viewModelScope.launch {
             documentRepository.observeDocuments("")
-                .map { documents -> documents.any { it.reminder != null } to tagsInUse(documents) }
+                .map { documents -> documents.any { it.reminder != null } }
                 .distinctUntilChanged()
+                .catch { error -> ScanovaLog.warn(TAG, "reminders_failed", error) }
+                .collect { reminders -> mutableState.update { it.copy(hasReminders = reminders) } }
+        }
+        viewModelScope.launch {
+            listing.tags(shown)
                 .catch { error -> ScanovaLog.warn(TAG, "tags_failed", error) }
-                .collect { (reminders, tags) -> mutableState.update { it.copy(hasReminders = reminders, tagsInUse = tags) } }
+                .collect { tags -> mutableState.update { it.copy(tagsInUse = tags) } }
+        }
+        viewModelScope.launch {
+            privateAccess.isOpen.collect { isOpen ->
+                mutableState.update { it.copy(privateIsOpen = isOpen) }
+                if (!isOpen) onLocked()
+            }
         }
     }
 
-    private fun onViewsChanged(folders: List<String>, trashCount: Int) {
-        mutableState.update { it.copy(folders = folders, trashCount = trashCount) }
+    /** Nothing about a private document stays behind when its folder locks: not picked, not asked about, not searched for. */
+    private fun onLocked() {
+        when (view.value) {
+            LibraryView.Private -> {
+                onClearSelection()
+                clearSearch()
+            }
+            LibraryView.Trash -> onClearSelection()
+            else -> Unit
+        }
+    }
+
+    private fun onFoldersChanged(folders: List<String>) {
+        mutableState.update { it.copy(folders = folders) }
         // A folder is gone once its last document left it; do not leave the user in an empty one.
         val open = view.value
         if (open is LibraryView.Folder && folders.none { isSameFolder(it, open.name) }) onViewChange(LibraryView.All)
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    @OptIn(FlowPreview::class)
     private fun observeDocuments() {
         documentsJob?.cancel()
         documentsJob = viewModelScope.launch {
-            val matches = query
+            val words = query
                 // Wait for a pause in typing before searching.
                 .debounce { if (it.isBlank()) 0L else SEARCH_DEBOUNCE_MILLIS }
                 .map { it.trim() }
                 .distinctUntilChanged()
-                .flatMapLatest { documentRepository.observeDocuments(it) }
-            view
-                .flatMapLatest { part ->
-                    val documents = if (part == LibraryView.Trash) {
-                        documentRepository.observeTrash()
-                    } else {
-                        combine(matches, sort, filter) { documents, order, wanted ->
-                            val listed = filterDocuments(documentsIn(part, documents), wanted, LocalDate.now())
-                            // Reminders have an order of their own.
-                            if (part == LibraryView.Reminders) listed else sortDocuments(listed, order)
-                        }
-                    }
-                    documents.map { part to it }
-                }
+            listing.listed(shown, words, sort, filter)
                 .catch { error ->
                     ScanovaLog.error(TAG, "files_load_failed", error)
                     mutableState.update { it.copy(isLoading = false, loadFailed = true) }
@@ -212,7 +252,8 @@ internal class FilesViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             loadFailed = false,
-                            view = part,
+                            view = part.view,
+                            isLocked = part.isLocked,
                             documents = documents,
                             selectedIds = pruneSelection(it.selectedIds, documents),
                         )
@@ -231,11 +272,18 @@ internal class FilesViewModel @Inject constructor(
     fun onViewChange(value: LibraryView) {
         if (value == view.value) return
         savedStateHandle[KEY_VIEW] = value.save()
-        // The search looks through the library, not through the trash.
+        // The search looks through the library, not through the trash. And what was looked for
+        // in the private folder is nobody's business outside it.
         if (value == LibraryView.Trash) onQueryChange("")
+        if (value == LibraryView.Private || view.value == LibraryView.Private) clearSearch()
         onClearSelection()
         // The state follows together with the new view's documents, so the old ones never show under its name.
         view.value = value
+    }
+
+    private fun clearSearch() {
+        onQueryChange("")
+        onFilterChange(DocumentFilter())
     }
 
     fun onFilterChange(value: DocumentFilter) {
@@ -258,6 +306,24 @@ internal class FilesViewModel @Inject constructor(
                 .onFailure { error -> ScanovaLog.warn(TAG, "layout_save_failed", error) }
         }
     }
+
+    // ── Private folder ──────────────────────────────────────────────────
+
+    /** The phone's owner was here a moment ago. */
+    fun onOwnerConfirmed() = privateAccess.open()
+
+    fun onLockPrivate() = privateAccess.close()
+
+    /** Moves the picked documents into the private folder. Only for the phone's owner. */
+    fun onMoveToPrivate() = change(
+        action = { id -> documentRepository.setPrivate(id, true) },
+        message = { ids -> FilesMessage.MovedToPrivate(ids.size) },
+    )
+
+    fun onTakeOutOfPrivate() = change(
+        action = { id -> documentRepository.setPrivate(id, false) },
+        message = { ids -> FilesMessage.TakenOutOfPrivate(ids.size) },
+    )
 
     // ── Selection ───────────────────────────────────────────────────────
 

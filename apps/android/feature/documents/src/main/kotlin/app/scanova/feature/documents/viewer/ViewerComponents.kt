@@ -40,6 +40,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.SaveAlt
@@ -418,6 +420,8 @@ internal fun ViewerActionBar(
     hasNote: Boolean,
     onEditNote: () -> Unit,
     onSaveToDevice: () -> Unit,
+    isPrivate: Boolean,
+    onChangePrivate: () -> Unit,
     onRetryUpload: () -> Unit,
     onMoveToTrash: () -> Unit,
 ) {
@@ -465,6 +469,8 @@ internal fun ViewerActionBar(
                     hasNote = hasNote,
                     onEditNote = onEditNote,
                     onSaveToDevice = onSaveToDevice,
+                    isPrivate = isPrivate,
+                    onChangePrivate = onChangePrivate,
                     onRetryUpload = onRetryUpload,
                     onMoveToTrash = onMoveToTrash,
                     modifier = Modifier.weight(1f),
@@ -486,6 +492,8 @@ private fun MoreAction(
     hasNote: Boolean,
     onEditNote: () -> Unit,
     onSaveToDevice: () -> Unit,
+    isPrivate: Boolean,
+    onChangePrivate: () -> Unit,
     onRetryUpload: () -> Unit,
     onMoveToTrash: () -> Unit,
     modifier: Modifier = Modifier,
@@ -533,6 +541,11 @@ private fun MoreAction(
                 action = onEditNote,
             )
             item(R.string.feature_documents_save_to_device, Icons.Rounded.SaveAlt, action = onSaveToDevice)
+            item(
+                if (isPrivate) R.string.feature_documents_private_take_out else R.string.feature_documents_private_move,
+                if (isPrivate) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                action = onChangePrivate,
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             item(R.string.feature_documents_move_to_trash, Icons.Rounded.Delete, destructive = true, action = onMoveToTrash)
         }

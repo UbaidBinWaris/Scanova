@@ -3,6 +3,7 @@ package app.scanova.feature.settings.archive
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.scanova.core.common.coroutines.AppDispatchers
@@ -12,6 +13,7 @@ import app.scanova.core.common.result.AppResult
 import app.scanova.core.data.documents.DocumentRepository
 import app.scanova.core.data.export.ArchiveExporter
 import app.scanova.core.data.export.ArchiveSummary
+import app.scanova.core.data.privacy.PrivateAccess
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,10 +43,16 @@ internal sealed interface SaveProgress {
 }
 
 internal data class SaveEverythingUiState(
-    /** Null until the library has been read. */
+    /** Null until the library has been read. Without the private documents. */
     val documentCount: Int? = null,
+    val privateCount: Int = 0,
     val progress: SaveProgress = SaveProgress.Idle,
-)
+) {
+    val hasDocuments: Boolean get() = (documentCount ?: 0) > 0
+
+    /** Nothing at all to save; false while that is not known yet. */
+    val isEmpty: Boolean get() = documentCount == 0 && privateCount == 0
+}
 
 /** State holder for "Save everything": the whole library as one ZIP, wherever the user wants it. */
 @HiltViewModel
@@ -51,6 +60,8 @@ internal class SaveEverythingViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val exporter: ArchiveExporter,
     private val dispatchers: AppDispatchers,
+    private val privateAccess: PrivateAccess,
+    private val savedState: SavedStateHandle,
     documents: DocumentRepository,
 ) : ViewModel() {
 
@@ -61,17 +72,28 @@ internal class SaveEverythingViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            documents.observeDocuments(query = "")
+            combine(documents.observeDocuments(query = ""), documents.observePrivateDocuments(query = "")) { open, private ->
+                open.size to private.size
+            }
                 .catch { ScanovaLog.warn(TAG, "count_failed", it) }
-                .collect { all -> mutableState.update { it.copy(documentCount = all.size) } }
+                .collect { (open, private) -> mutableState.update { it.copy(documentCount = open, privateCount = private) } }
         }
     }
 
     fun suggestedFileName(): String = ArchiveExporter.fileName(LocalDate.now())
 
+    /** The private folder is unlocked, so there is no need to ask for the owner again. */
+    val privateIsOpen: Boolean get() = privateAccess.isOpen.value
+
+    /** What the archive is to hold. Kept for when the app is closed while the user chooses a place. */
+    fun onContentsChosen(withPrivate: Boolean) {
+        savedState[WITH_PRIVATE] = withPrivate
+    }
+
     /** Writes the archive to [target], a file the user made with the system's "save" screen; null when they backed out. */
     fun onTargetChosen(target: Uri?) {
         if (target == null || work?.isActive == true) return
+        val withPrivate = savedState[WITH_PRIVATE] ?: false
         show(SaveProgress.Saving(done = 0, total = 0))
         work = viewModelScope.launch {
             var complete = false
@@ -80,7 +102,7 @@ internal class SaveEverythingViewModel @Inject constructor(
                 val result = if (output == null) {
                     AppResult.Failure(SAVE_FAILED)
                 } else {
-                    exporter.writeTo(output, ::showCount)
+                    exporter.writeTo(output, withPrivate, ::showCount)
                 }
                 when (result) {
                     is AppResult.Success -> {
@@ -142,6 +164,7 @@ internal class SaveEverythingViewModel @Inject constructor(
 
     private companion object {
         const val TAG = "SaveEverything"
+        const val WITH_PRIVATE = "with_private"
         val SAVE_FAILED = AppError.Unexpected("save_failed")
     }
 }

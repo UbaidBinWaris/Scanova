@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.ContactPage
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Receipt
@@ -103,6 +104,8 @@ internal fun DocumentListItem(
     onLongClick: (() -> Unit)? = null,
     /** Off inside a folder, where every row would repeat its name. */
     showFolder: Boolean = true,
+    /** Off inside the private folder, where every document is private. */
+    showPrivate: Boolean = true,
     /** The document is open next to the list. */
     open: Boolean = false,
 ) {
@@ -144,13 +147,15 @@ internal fun DocumentListItem(
                 val folder = document.folder.takeIf { showFolder && it.isNotEmpty() }
                 // In the trash nobody is reminded of anything.
                 val reminder = document.reminder.takeIf { document.trashedAt == null }
-                if (type != null || syncKind != null || folder != null || reminder != null) {
+                val isPrivate = showPrivate && document.isPrivate
+                if (type != null || syncKind != null || folder != null || reminder != null || isPrivate) {
                     // Wraps on a narrow screen instead of cutting the second badge off.
                     FlowRow(
                         modifier = Modifier.padding(top = Spacing.xs),
                         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                     ) {
+                        if (isPrivate) PrivateBadge()
                         if (reminder != null) ReminderBadge(reminder)
                         if (folder != null) FolderBadge(folder)
                         if (type != null) TypeBadge(type)
@@ -256,6 +261,17 @@ private fun TitleLine(document: Document, title: @Composable (Modifier) -> Unit)
             )
         }
     }
+}
+
+/** Marks a document that only the phone's owner gets to see. */
+@Composable
+internal fun PrivateBadge(modifier: Modifier = Modifier) {
+    StatusBadge(
+        label = stringResource(R.string.feature_documents_private_badge),
+        icon = Icons.Rounded.Lock,
+        tone = BadgeTone.Neutral,
+        modifier = modifier,
+    )
 }
 
 /** The folder a document is filed in. */

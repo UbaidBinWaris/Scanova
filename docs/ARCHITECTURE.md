@@ -189,7 +189,7 @@ the config schema, and (if a container needs it) in `infra/compose.yaml`.
 Deliberately **not** encrypted in the database, because the system needs to query
 them and they reveal no content: random IDs, timestamps, sizes, page counts, page
 order and pixel dimensions, status enums, key versions, whether a document is a
-favourite and when it went to the trash, which documents are in which link or shared folder,
+favourite or in the private folder and when it went to the trash, which documents are in which link or shared folder,
 who is in it, and when and how often a link was opened. Run the server's data disk on LUKS to cover residue
 such as WAL, indexes and Garage metadata.
 
@@ -422,6 +422,8 @@ a place they move to.
   uses the invitation up; of two people at the same time, one gets in.
 - The folder's owner sees the members' e-mail addresses, the members see each other's names. Whoever
   is invited is told so before joining.
+- A document put in the private folder leaves every link and shared folder for good (§6); a link with
+  nothing left to show ends.
 - The apps keep nothing of other people's documents: phone and browser hold them in memory while they
   are open. Whoever wants to keep one saves a copy, which is a document of their own.
 
@@ -455,7 +457,7 @@ There are two databases. They share nothing but public UUIDs.
 | `users` | accounts | `email_index` (unique), `email_enc`, `name_enc`, `user_type`, `status`, `password_hash`, `must_change_password`, `recovery_code_hash` and `recovery_code_created_at` (null = no code), quota |
 | `sessions` | one per signed-in device | `client`, `refresh_token_hash`, device name and model (encrypted), `platform` and `app_version` (plain), `revoked_at`, `last_used_at` |
 | `spent_refresh_tokens` | hashes of every rotated-out refresh token | `session_id`, `token_hash`; a replay revokes the session |
-| `documents` | one per scan | `title_enc`, `tags_enc`, `folder_enc`, `note_enc` and `reminder_enc` (null = none), `favorite`, `page_count`, `status`, `ocr_status`, `pages_updated_at`, `trashed_at`, `deleted_at` |
+| `documents` | one per scan | `title_enc`, `tags_enc`, `folder_enc`, `note_enc` and `reminder_enc` (null = none), `favorite`, `is_private`, `page_count`, `status`, `ocr_status`, `pages_updated_at`, `trashed_at`, `deleted_at` |
 | `document_texts` | OCR text | `text_enc`, `source` (`CLIENT` \| `SERVER`) |
 | `file_objects` | one per stored PDF | `document_id`, `variant` (`ORIGINAL` \| `SEARCHABLE`), `object_key`, `size_bytes`, `sha256` |
 | `document_previews` | a small picture of the first page, for lists | `document_id` (unique), `source_object_id` (the PDF it was drawn from), `object_id`, `object_key`, `size_bytes`, `sha256` (all four null: that PDF has no page that can be drawn) |
@@ -489,6 +491,18 @@ phone and the browser do. Leaving the library has two steps:
 - `deleted_at`: deleted for good. Devices remove their copies at the next sync;
   the row stays that long as a tombstone, until the same job purges it
   `TRASH_RETENTION_DAYS` later.
+
+**Private folder.** `is_private` marks what only its owner's phones may show, behind the phone's
+lock (§9). It is a plain flag beside the folder, which the document keeps. What the server does with it:
+
+- A session of the web app never gets such a document: not in lists, search, `updatedSince`, by its id, its
+  files or the export (`visibleTo`). It learns only how many there are. So a browser that was left
+  signed in shows nothing of them. A phone gets everything, because it is the phone that locks.
+- Setting the flag takes the document out of all links and shared folders at once and for good;
+  taking it out of the private folder brings no sharing back.
+
+This is no second encryption: the documents have the same keys as all others, and whoever knows the
+account's password can sign in on a phone of their own.
 
 **Notes and reminders.** A document can carry one note (the person's own words, at most
 2,000 characters, found by the search) and one reminder: a calendar day without a time zone,
@@ -592,6 +606,7 @@ Session  { id, deviceName, platform, model, createdAt, lastUsedAt, current: bool
 Reminder { date: "2027-01-12",            // a day, not a moment
            kind: "DUE"|"EXPIRY"|"OTHER", daysBefore: 0–365 }
 Document { id, title, tags: string[], folder: string|null, favorite: boolean,
+           private: boolean,         // in the private folder (§6)
            note: string,             // "" when there is none, never null (see below)
            reminder: Reminder|null, pageCount: number, sizeBytes: number|null,
            contentSha256: string|null, status: "PENDING_UPLOAD"|"READY",
@@ -651,9 +666,10 @@ InvitationPreview { folderName, ownerName, role, alreadyIn: boolean, expiresAt }
 | `POST /ai/runtime/heartbeat` | owner | `?group=` | `AiRuntimeStatus`; keeps that switch's models loaded 15 more minutes |
 | `POST /ai/images/enhance` | owner | raw `image/jpeg` body, the flattened page (≤ 16 MB) | the cleaned JPEG (not enveloped, `Cache-Control: no-store`); only while the `image` switch is `READY`, otherwise `AI_NOT_READY` (§11.8) |
 | `GET /documents` | ✓ | `?limit&cursor&updatedSince&q&trashed` | `Document[]` |
-| `POST /documents` | ✓ | `{ id, title, pageCount, capturedAt, tags?, folder?, favorite?, note?, reminder?, clientOcrText? }` | `Document` (201; 200 if it already exists) |
+| `GET /documents/private` | ✓ | | `{ count }`: how many documents are in the private folder, outside the trash |
+| `POST /documents` | ✓ | `{ id, title, pageCount, capturedAt, tags?, folder?, favorite?, private?, note?, reminder?, clientOcrText? }` | `Document` (201; 200 if it already exists) |
 | `GET /documents/:id` | ✓ | | `Document` |
-| `PATCH /documents/:id` | ✓ | `{ title?, tags?, folder?, favorite?, note?, reminder?, trashed? }` | `Document` |
+| `PATCH /documents/:id` | ✓ | `{ title?, tags?, folder?, favorite?, private?, note?, reminder?, trashed? }` | `Document` |
 | `DELETE /documents/:id` | ✓ | | `{ success: true }` (for good, on every device; the trash is `PATCH { trashed: true }`) |
 | `PUT /documents/:id/file` | ✓ | raw `application/pdf` body; headers `Content-Length`, `X-Content-SHA256` (hex) | `Document` |
 | `GET /documents/:id/file` | ✓ | `?variant=original\|searchable` | PDF bytes (not enveloped) |
@@ -695,7 +711,8 @@ Behaviour:
   as "this server does not know folders yet" and keeps its own values.
 - `note: ""` and `reminder: null` take them away. An answer always has a `note`, so that a
   phone can tell a server from before notes and reminders by a missing one: it then keeps its
-  own, and sends them once the server is updated.
+  own, and sends them once the server is updated. The same goes for `private`.
+- To a session of the web app a private document is `NOT_FOUND`, and lists leave it out (§6).
 - A server from before recovery codes has no `features.recovery` and answers its routes with
   404; the apps then point to the person who runs the server instead of offering a code.
 - A server from before `POST /me/delete` has no `features.accountDeletion`; the phone then does
@@ -709,7 +726,8 @@ Behaviour:
   buffered or stored and its size does not matter. Each PDF (the searchable copy when there is
   one) lies in its folder under its title; names are made safe for Windows, macOS and Linux and
   numbered when they repeat. `Documents.csv` has what a PDF cannot carry: folder, tags,
-  favourite, note, reminder, date. The trash is left out. A damaged or missing file does not cost
+  favourite, note, reminder, date. The trash is left out, and for the
+  web app the private documents. A damaged or missing file does not cost
   the rest: it is named in the table and in a text file, and the export goes on. When the server
   itself is in trouble, or the session ends, the stream breaks off, so an archive that looks
   finished is complete. One export per user and 3 in total run at once (more answer 429
@@ -921,7 +939,7 @@ apps/android/
     ├── scan/               # camera, ID card, book, whiteboard, edge detection, filters, review, page editor
     ├── documents/          # Home, Files, search, filter, viewer, find in a document, notes, reminders, links and shared folders
     ├── tools/              # Tools tab, share sheet, print, extract text, read aloud, code reader, import, merge, split,
-    │                       # forms, receipts to a spreadsheet, business card to contact
+    │                       # forms, receipts to a spreadsheet, business card to contact, find duplicates
     └── settings/           # Me tab, settings, save everything, sessions, server, app lock
 ```
 
@@ -935,7 +953,7 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   only possible while signed out. A first-launch welcome screen is shown once.
 - **Layout.** A bottom bar with four tabs — Home (search, quick actions, up to
   three documents whose day is near, favourites, folders, recent documents), Files (all documents,
-  favourites, reminders, each folder, the trash: sort, filter, list/grid, multi-select), Tools (scan, import and read, paperwork, PDF) and Me
+  favourites, reminders, each folder, the private folder, the trash: sort, filter, list/grid, multi-select), Tools (scan, import and read, paperwork, PDF) and Me
   (account, backup, appearance, scanning defaults) — around a round Scan button.
   Full-screen flows (camera, viewer, editor) slide the bar away. Light, dark or the
   phone's setting (Me → Appearance); switching cross-fades every colour. Tabs restore
@@ -986,6 +1004,20 @@ another only through callbacks the app module wires (and the shared `AppTool` li
     "Done". On the lock screen the title is hidden whenever the phone hides private content.
   - WorkManager is inexact on purpose: some phones delay it to save battery, by minutes to
     hours. In return the app needs no permission for exact alarms.
+- **Private folder** (`core/data/privacy`, `core/designsystem/owner`). For papers that somebody holding
+  the unlocked phone should not come across. A document is moved there from Files or the viewer, after a
+  text that says what it does; the server's side is in §6.
+  - `PrivateAccess` is open or closed. It opens after the phone's own check (fingerprint, face or PIN,
+    `OwnerCheck`), and closes when the screen goes off, when the app was away for more than a minute, and
+    with "Lock". Without a screen lock on the phone there is no private folder: the app says so.
+  - Closed, private documents are in no list, search, tool or reminder's text; only the trash says how many of
+    them it holds. Every screen for one document asks first (`DocumentGuard`), however it was reached: a
+    notification, a restored screen, the place beside the list.
+  - Tools never list them, open or not, and "Save everything" asks whether to take them along, into a folder `Private`.
+  - While it is open the window is `FLAG_SECURE`, whatever the setting for screenshots says.
+  - It adds no second key. A key bound to the screen lock is destroyed when that lock is taken off, and the
+    documents would be lost with it.
+  - App versions from before this do not know the flag and show the documents like any others, until updated.
 - **Viewer.** Pinch or double-tap to zoom, full screen on tap. A zoomed page takes a drag
   only while it can still move that way; otherwise the pager turns the page. The sharp
   picture for a zoomed page is at most 12 megapixels and exists only while zoomed. The
@@ -1070,6 +1102,10 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   recipe is unknown, is edited from its current image instead and keeps its
   original untouched. Filters have stable ids (16 today; ids are never renamed or
   reused), so recipes stay valid across versions and on the server.
+- **Review and page editor** (`EditingBar`). At rest there are five buttons under the page (Filters, Crop, Turn,
+  Markup, More) and nothing else; a tap opens one panel, a second tap closes it. The strip of pages is there while no
+  panel is open, undo and redo only with Markup, and Done is gone while a text or signature is being placed, because
+  that has buttons of its own. What is needed rarely (flatten, turn left, move, retake, delete) is under More.
 - **Markup.** Pen, highlighter, text and blackout are strokes in the recipe, drawn by the
   same renderer. Text is two points along its first line, with `width` as the letter
   height; a blackout is two opposite corners. A signature is drawn once, kept encrypted
@@ -1086,8 +1122,12 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   stays as it is. Printing goes through Android's print service.
 - **Read aloud and code reader.** Read aloud uses the phone's own speech engine and only
   voices that work without a connection; it reads sentence by sentence, marks the one
-  being read, and pauses when another app needs the sound or the screen is left. The code
-  reader (`core/codes`, ML Kit's bundled model, also used for pairing) shows what a code
+  being read, and pauses when another app needs the sound. It goes on with the screen off and in
+  other apps: `ReadAloudService` is a foreground service for media with a notification (pause, one
+  sentence back or on, stop), which the lock screen shows too and which never says what is read. It ends
+  with the document's screen, with Stop, after a pause of ten minutes, and when the app is swiped away. A
+  private document is read to its end with the screen off, but once paused on a locked phone it is over.
+  The code reader (`core/codes`, ML Kit's bundled model, also used for pairing) shows what a code
   contains and does nothing by itself: links open only for http and https and show the
   real host. Codes are not kept.
 - **Sharing and tools.** Share any documents as PDF, as one JPEG per page, as one
@@ -1123,6 +1163,14 @@ another only through callbacks the app module wires (and the shared `AppTool` li
 - **Business card to contact** (`BusinessCardReader`, `feature/tools/card`). The fields that were read are
   shown beside the card and then handed to the phone's contacts app, which saves them. That
   needs no permission: Scanova can neither read nor write contacts.
+- **Find duplicates** (`DocumentPrint`, `DuplicateComparer`, `feature/tools/duplicates`). Compares all documents
+  outside the trash and the private folder with each other, on the phone and with what is on it: nothing is downloaded.
+  - *The same pages*: the same PDF, or every page's picture the same to the last byte. All but one are ticked. The one to
+    keep is the one with the most work in it (folder, tags, note, reminder, favourite), then the longest, then the oldest.
+  - *The same text*: most words (75 %) and numbers (85 %) are shared, and neither the dates nor the total contradict: last month's bill
+    has nearly all the words of this month's. Never ticked, because of two papers with the same text one may be signed.
+  - *The same picture*: for pages with little text, compared by where they get lighter and darker. Never ticked either.
+  - In doubt it is no duplicate. What is ticked goes to the trash, with undo.
 - **Links and shared folders** (§5.6; `core/data/sharing`, `feature/documents/sharing`). Shown when the
   server has them (`features.sharing`), and asking for an account when there is none yet. They are under
   "Shared" (the people icon in Files, a row under Me); "Share with people" in the share sheet makes a link
@@ -1254,6 +1302,13 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   on Android 11+ (rendered from memory). On Android 8–10 they can be shared or
   saved, not previewed, because that would need a plaintext file on disk; once
   their pages are restored (above), page images work on every version.
+- **Accessibility.** Tried with TalkBack and with text at 200 %. What new screens have to keep:
+  - Every control has a name and at least 48 dp. A container with a description of its own needs
+    `mergeDescendants = true`; otherwise it has no place in the reading order and is read first.
+  - Buttons beside each other go in a `ButtonRow`, which puts them below each other as soon as one label does not
+    fit on a line. Above 130 % (`isLargeText`) bars shorten what they show, not what they say.
+  - What can be done by dragging also works without: a screen reader offers actions to move corners
+    and placed texts, and pages can be moved from More. Drawing with the pen is the exception.
 - **Stopping a download.** Reading a file from the server ends as soon as nobody wants it any
   more (`cancellableStream`), not after its last byte.
 - **Sign-out** erases the account's local documents, including unsynced ones,
@@ -1262,7 +1317,7 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   discarded, so a running sync or refresh cannot undo it.
 - **Screenshots** are allowed unless the user turns on "Block screenshots" (Me →
   Security) or the app lock; then the window is `FLAG_SECURE`: no screenshots,
-  recordings, casting or recent-apps snapshot. The window starts protected and
+  recordings, casting or recent-apps snapshot. The same while the private folder is open. The window starts protected and
   opens up only once the stored choice has been read.
 - **Key problems.** If the phone's stored keys cannot be read, the app never
   erases anything on its own. Known transient Keystore errors are retried; then
@@ -1668,7 +1723,7 @@ stay on the site host, served by the edge as before.
   (`PENDING_UPLOAD`) are hidden, like in the app. Each row shows the server's preview
   (`/app/documents/:id/preview`, streamed like the files; `?v=` is the start of the PDF's
   SHA-256, so a new version is a new address). After an upload the list asks again until
-  the picture is there.
+  the picture is there. Private documents are not here (§6); under the list stands how many there are.
 - **Several documents at once:** move, tag, rename (with a preview of the new titles), trash;
   in the trash, restore or delete for good. The browser sends them in batches, a server action
   makes one API call per document, and what failed is counted and said.

@@ -90,7 +90,7 @@ fun CodeScanner(
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.medium)
                     .background(MaterialTheme.colorScheme.scrim)
-                    .semantics { contentDescription = previewDescription },
+                    .semantics(mergeDescendants = true) { contentDescription = previewDescription },
             ) {
                 CodeCamera(
                     kind = kind,

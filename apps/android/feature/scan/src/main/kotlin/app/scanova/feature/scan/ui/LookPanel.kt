@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,12 +29,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,17 +44,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.scanova.core.designsystem.component.QuietButton
 import app.scanova.core.designsystem.theme.Motion
 import app.scanova.core.designsystem.theme.Spacing
+import app.scanova.core.designsystem.theme.isLargeText
 import app.scanova.feature.scan.R
 import app.scanova.feature.scan.filter.FilterCatalogue
 import app.scanova.feature.scan.filter.PageFilter
@@ -71,10 +69,9 @@ import kotlin.math.roundToInt
 internal enum class LookMode { FILTERS, ADJUST }
 
 /**
- * Everything about a page's look, for the review and the editor: a switch
- * between filters and adjustments, "apply to all pages", and below it either
- * the row of live filter previews or the strength / brightness / contrast
- * sliders.
+ * Everything about a page's look, for the review and the editor: the row of live
+ * filter previews, and behind "Adjust" the strength / brightness / contrast sliders
+ * in its place.
  *
  * Slider moves call [onLookChange] continuously (the page view composes them
  * live); [onLookChangeFinished] is called when the finger lifts, which is when
@@ -83,80 +80,65 @@ internal enum class LookMode { FILTERS, ADJUST }
  * [cleanupAvailable]: this account can clean pages on its server, so the
  * filter row offers Server clean-up ([ServerCleanup.isOffered]).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LookPanel(
     look: PageLook,
     thumbnails: Map<String, Bitmap>,
     mode: LookMode,
     enabled: Boolean,
-    canApplyToAll: Boolean,
     cleanupAvailable: Boolean,
     onModeChange: (LookMode) -> Unit,
     onFilterSelected: (String) -> Unit,
     onLookChange: (PageLook) -> Unit,
     onLookChangeFinished: () -> Unit,
-    onApplyToAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.lg),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            val modes = LookMode.entries
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
-                modes.forEachIndexed { index, entry ->
-                    SegmentedButton(
-                        selected = mode == entry,
-                        onClick = { onModeChange(entry) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                        label = {
-                            Text(
-                                stringResource(
-                                    if (entry == LookMode.FILTERS) R.string.feature_scan_look_filters else R.string.feature_scan_look_adjust,
-                                ),
-                                maxLines = 1,
-                            )
-                        },
+    AnimatedContent(
+        targetState = mode,
+        transitionSpec = { fadeIn(Motion.enter()) togetherWith fadeOut(Motion.exit()) },
+        modifier = modifier.fillMaxWidth(),
+        label = "lookMode",
+    ) { shown ->
+        Column {
+            when (shown) {
+                LookMode.FILTERS -> {
+                    FilterStrip(
+                        selectedId = look.filterId,
+                        thumbnails = thumbnails,
+                        enabled = enabled,
+                        cleanupAvailable = cleanupAvailable,
+                        onSelect = onFilterSelected,
+                        modifier = Modifier.padding(top = Spacing.sm),
+                    )
+                    QuietButton(
+                        text = stringResource(R.string.feature_scan_look_adjust),
+                        onClick = { onModeChange(LookMode.ADJUST) },
+                        enabled = enabled,
+                        modifier = Modifier.padding(horizontal = Spacing.sm),
                     )
                 }
-            }
-            if (canApplyToAll) {
-                QuietButton(
-                    text = stringResource(R.string.feature_scan_look_apply_all),
-                    onClick = onApplyToAll,
-                    enabled = enabled,
-                )
-            }
-        }
-        AnimatedContent(
-            targetState = mode,
-            transitionSpec = { fadeIn(Motion.enter()) togetherWith fadeOut(Motion.exit()) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = PANEL_MIN_HEIGHT),
-            label = "lookMode",
-        ) { shown ->
-            when (shown) {
-                LookMode.FILTERS -> FilterStrip(
-                    selectedId = look.filterId,
-                    thumbnails = thumbnails,
-                    enabled = enabled,
-                    cleanupAvailable = cleanupAvailable,
-                    onSelect = onFilterSelected,
-                    modifier = Modifier.padding(top = Spacing.sm),
-                )
-                LookMode.ADJUST -> AdjustSliders(
-                    look = look,
-                    enabled = enabled,
-                    onChange = onLookChange,
-                    onChangeFinished = onLookChangeFinished,
-                    modifier = Modifier.padding(horizontal = Spacing.lg),
-                )
+                LookMode.ADJUST -> {
+                    AdjustSliders(
+                        look = look,
+                        enabled = enabled,
+                        onChange = onLookChange,
+                        onChangeFinished = onLookChangeFinished,
+                        modifier = Modifier.padding(horizontal = Spacing.lg),
+                    )
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.sm), horizontalArrangement = Arrangement.SpaceBetween) {
+                        QuietButton(text = stringResource(R.string.feature_scan_look_back), onClick = { onModeChange(LookMode.FILTERS) })
+                        if (look.hasAdjustments) {
+                            QuietButton(
+                                text = stringResource(R.string.feature_scan_adjust_reset),
+                                onClick = {
+                                    onLookChange(look.withoutAdjustments())
+                                    onLookChangeFinished()
+                                },
+                                enabled = enabled,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -219,7 +201,7 @@ private fun FilterItem(filter: PageFilter, thumbnail: Bitmap?, selected: Boolean
     val shape = MaterialTheme.shapes.small
     Column(
         modifier = Modifier
-            .width(ITEM_WIDTH)
+            .width(ITEM_WIDTH * LocalDensity.current.fontScale.coerceIn(1f, LABEL_MAX_GROWTH))
             .clip(MaterialTheme.shapes.medium)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .semantics { contentDescription = label }
@@ -310,17 +292,6 @@ internal fun AdjustSliders(
             onChange = { onChange(look.copy(contrast = it)) },
             onChangeFinished = onChangeFinished,
         )
-        if (look.hasAdjustments) {
-            QuietButton(
-                text = stringResource(R.string.feature_scan_adjust_reset),
-                onClick = {
-                    onChange(look.withoutAdjustments())
-                    onChangeFinished()
-                },
-                enabled = enabled,
-                modifier = Modifier.align(Alignment.End),
-            )
-        }
     }
 }
 
@@ -334,34 +305,46 @@ private fun AdjustRow(
     onChange: (Float) -> Unit,
     onChangeFinished: () -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(LABEL_WIDTH),
-        )
+    val name: @Composable (Modifier) -> Unit = {
+        Text(text = label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, modifier = it)
+    }
+    val slider: @Composable (Modifier) -> Unit = {
         Slider(
             value = value,
             onValueChange = onChange,
             valueRange = range,
             enabled = enabled,
             onValueChangeFinished = onChangeFinished,
-            modifier = Modifier
-                .weight(1f)
-                .semantics { contentDescription = label },
+            modifier = it.semantics {
+                contentDescription = label
+                stateDescription = valueText
+            },
         )
+    }
+    val amount: @Composable (Modifier) -> Unit = {
         Text(
             text = valueText,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.End,
-            modifier = Modifier
-                .width(VALUE_WIDTH)
-                .clearAndSetSemantics { },
+            modifier = it.clearAndSetSemantics { },
         )
+    }
+    if (isLargeText()) {
+        // Large letters need the whole width; the slider goes below them.
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                name(Modifier.weight(1f))
+                amount(Modifier)
+            }
+            slider(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            name(Modifier.width(LABEL_WIDTH))
+            slider(Modifier.weight(1f))
+            amount(Modifier.width(VALUE_WIDTH))
+        }
     }
 }
 
@@ -379,7 +362,9 @@ private val BADGE_SIZE = 18.dp
 private val BADGE_ICON = 12.dp
 private val LABEL_WIDTH = 88.dp
 private val VALUE_WIDTH = 44.dp
-private val PANEL_MIN_HEIGHT = 136.dp
 private const val UNSELECTED_SCALE = 0.94f
 private const val DISABLED_ALPHA = 0.38f
 private const val LABEL_MAX_LINES = 2
+
+/** With larger text the names get wider than the pictures, up to this. */
+private const val LABEL_MAX_GROWTH = 1.75f

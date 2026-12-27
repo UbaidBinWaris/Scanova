@@ -157,7 +157,6 @@
 
     <!-- Sharing documents: with a link, or in a shared folder -->
     <string name="feature_documents_share_people">Share with people</string>
-    <string name="feature_documents_share_way">How to share</string>
     <string name="feature_documents_share_way_link">With a link</string>
     <string name="feature_documents_share_way_folder">In a shared folder</string>
     <string name="feature_documents_share_link_body">For someone without an account. They see the pages and the title, never your notes, tags or original photos.</string>

@@ -1,23 +1,19 @@
 package app.scanova.feature.scan.review
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,12 +21,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PhotoFilter
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -71,12 +69,14 @@ import app.scanova.core.designsystem.theme.Motion
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.feature.scan.R
 import app.scanova.feature.scan.session.PhotoGlare
-import app.scanova.feature.scan.ui.EditingTab
-import app.scanova.feature.scan.ui.EditingTabs
+import app.scanova.feature.scan.ui.EditingBar
 import app.scanova.feature.scan.ui.LookPanel
+import app.scanova.feature.scan.ui.MoreAction
 import app.scanova.feature.scan.ui.PageBesideTools
 import app.scanova.feature.scan.ui.PageThumbStrip
 import app.scanova.feature.scan.ui.StripPage
+import app.scanova.feature.scan.ui.ToolButton
+import app.scanova.feature.scan.ui.pageActions
 import app.scanova.feature.scan.ui.toolsFitBeside
 
 @Composable
@@ -97,17 +97,14 @@ internal fun ReviewRoute(
         if (state.discarded) onDiscarded()
     }
     val leave = { if (!state.isSaving) viewModel.onDiscardRequested() }
-    BackHandler(enabled = !state.isSaving, onBack = leave)
+    BackHandler(enabled = !state.isSaving) { if (state.lookOpen) viewModel.onLookToggled() else leave() }
+    val adjustPage = { pageId: String ->
+        viewModel.onCropOpened(pageId)
+        onAdjustPage(pageId)
+    }
 
     val beside = toolsFitBeside()
-    val tabs: @Composable () -> Unit = {
-        EditingTabs(
-            tabs = REVIEW_TABS,
-            selected = state.tab.ordinal,
-            enabled = !state.isSaving,
-            onSelect = { viewModel.onTabSelected(ReviewTab.entries[it]) },
-        )
-    }
+    val bar: @Composable () -> Unit = { ReviewBar(state, viewModel, onAddPage, adjustPage) }
     Scaffold(
         topBar = {
             ReviewTopBar(
@@ -120,7 +117,7 @@ internal fun ReviewRoute(
                 onSave = viewModel::onSave,
             )
         },
-        bottomBar = { if (state.pages.isNotEmpty() && !beside) tabs() },
+        bottomBar = { if (state.pages.isNotEmpty() && !beside) bar() },
     ) { padding ->
         if (state.pages.isEmpty()) {
             EmptyState(
@@ -138,11 +135,8 @@ internal fun ReviewRoute(
                 viewModel = viewModel,
                 onAddPage = onAddPage,
                 onAddPhotos = onAddPhotos,
-                onAdjustPage = { pageId ->
-                    viewModel.onCropOpened(pageId)
-                    onAdjustPage(pageId)
-                },
-                tabs = tabs.takeIf { beside },
+                onAdjustPage = adjustPage,
+                bar = bar.takeIf { beside },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
@@ -274,7 +268,7 @@ private fun ReviewTopBar(
     }
 }
 
-/** [tabs]: the tabs' own place in the panel beside the page; null when they are the bar under everything. */
+/** [bar]: the tools' own place in the panel beside the page; null when they are the bar under everything. */
 @Composable
 private fun ReviewContent(
     state: ReviewUiState,
@@ -282,7 +276,7 @@ private fun ReviewContent(
     onAddPage: () -> Unit,
     onAddPhotos: () -> Unit,
     onAdjustPage: (pageId: String) -> Unit,
-    tabs: (@Composable () -> Unit)?,
+    bar: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val editable = !state.isSaving
@@ -306,10 +300,10 @@ private fun ReviewContent(
             modifier = Modifier.padding(vertical = Spacing.xs),
         )
     }
-    if (tabs != null) {
-        PageBesideTools(page = page, modifier = modifier, tabs = tabs, strip = strip) {
+    if (bar != null) {
+        PageBesideTools(page = page, modifier = modifier, tabs = bar, strip = strip) {
             ReviewNotes(state, viewModel, onAddPage, onAdjustPage)
-            ReviewTools(state, viewModel, onAddPage, onAdjustPage)
+            ReviewLook(state, viewModel)
         }
     } else {
         Column(modifier = modifier) {
@@ -320,9 +314,9 @@ private fun ReviewContent(
                     .fillMaxWidth()
                     .padding(top = Spacing.sm),
             )
-            strip()
-            ReviewTools(state, viewModel, onAddPage, onAdjustPage)
-            Spacer(Modifier.height(Spacing.xs))
+            // The open filters take the place of the other pages, so the page itself stays large.
+            if (!state.lookOpen) strip()
+            ReviewLook(state, viewModel)
         }
     }
 }
@@ -390,56 +384,92 @@ private fun ReviewNotes(
     }
 }
 
-/** The tools of the tab that is open, for the selected page. */
+/** The tools used all the time, for the selected page; the rest is under "More". */
 @Composable
-private fun ReviewTools(
-    state: ReviewUiState,
-    viewModel: ReviewViewModel,
-    onAddPage: () -> Unit,
-    onAdjustPage: (pageId: String) -> Unit,
-) {
+private fun ReviewBar(state: ReviewUiState, viewModel: ReviewViewModel, onAddPage: () -> Unit, onAdjustPage: (pageId: String) -> Unit) {
     val selected = state.selected ?: return
     val number = state.selectedIndex + 1
-    val total = state.pages.size
-    val editable = !state.isSaving
-    AnimatedContent(
-        targetState = state.tab,
-        transitionSpec = { fadeIn(Motion.enter()) togetherWith fadeOut(Motion.exit()) },
-        label = "reviewTab",
-    ) { tab ->
-        when (tab) {
-            ReviewTab.FILTERS -> LookPanel(
-                look = selected.look,
-                thumbnails = state.live.thumbnails.takeIf { state.live.layers?.pageId == selected.id }.orEmpty(),
-                mode = state.lookMode,
-                enabled = editable,
-                canApplyToAll = total > 1,
-                cleanupAvailable = state.cleanupAvailable,
-                onModeChange = viewModel::onLookModeChange,
-                onFilterSelected = viewModel::onFilterSelected,
-                onLookChange = viewModel::onLookChange,
-                onLookChangeFinished = viewModel::onLookChangeFinished,
-                onApplyToAll = viewModel::onApplyLookToAll,
-                modifier = Modifier.padding(bottom = Spacing.sm),
+    val enabled = !state.isSaving
+    EditingBar(
+        enabled = enabled,
+        more = buildList {
+            if (selected.canFlatten) {
+                add(
+                    MoreAction(
+                        label = stringResource(R.string.feature_scan_flatten_description, number),
+                        icon = Icons.Rounded.Straighten,
+                        checked = selected.flattened,
+                        onClick = viewModel::onFlattenToggled,
+                    ),
+                )
+            }
+            addAll(
+                pageActions(
+                    number = number,
+                    total = state.pages.size,
+                    onTurnLeft = { viewModel.onRotate(-1) },
+                    onMove = { viewModel.onMovePage(selected.id, it) },
+                    onLookToAll = viewModel::onApplyLookToAll,
+                    onDelete = { viewModel.onDeleteRequested(selected.id) },
+                ),
             )
-            ReviewTab.PAGE -> ReviewPageTools(
-                number = number,
-                total = total,
-                enabled = editable,
-                onCrop = { onAdjustPage(selected.id) },
-                onRotateLeft = { viewModel.onRotate(-1) },
-                onRotateRight = { viewModel.onRotate(1) },
-                onRetake = {
-                    viewModel.onRetakePage(selected.id)
-                    onAddPage()
-                },
-                onMoveEarlier = { viewModel.onMovePage(selected.id, -1) },
-                onMoveLater = { viewModel.onMovePage(selected.id, 1) },
-                onDelete = { viewModel.onDeleteRequested(selected.id) },
-                flattened = selected.flattened.takeIf { selected.canFlatten },
-                onFlatten = viewModel::onFlattenToggled,
-            )
-        }
+        },
+    ) {
+        ToolButton(
+            icon = Icons.Rounded.PhotoFilter,
+            label = stringResource(R.string.feature_scan_look_filters),
+            description = stringResource(R.string.feature_scan_look_filters),
+            enabled = enabled,
+            open = state.lookOpen,
+            onClick = viewModel::onLookToggled,
+        )
+        ToolButton(
+            icon = Icons.Rounded.Crop,
+            label = stringResource(R.string.feature_scan_tool_crop),
+            description = stringResource(R.string.feature_scan_review_adjust, number),
+            enabled = enabled,
+            onClick = { onAdjustPage(selected.id) },
+        )
+        ToolButton(
+            icon = Icons.AutoMirrored.Rounded.RotateRight,
+            label = stringResource(R.string.feature_scan_tool_turn),
+            description = stringResource(R.string.feature_scan_rotate_right_description, number),
+            enabled = enabled,
+            onClick = { viewModel.onRotate(1) },
+        )
+        ToolButton(
+            icon = Icons.Rounded.CameraAlt,
+            label = stringResource(R.string.feature_scan_review_tool_retake),
+            description = stringResource(R.string.feature_scan_review_retake, number),
+            enabled = enabled,
+            onClick = {
+                viewModel.onRetakePage(selected.id)
+                onAddPage()
+            },
+        )
+    }
+}
+
+/** The filters of the selected page, while they are open. */
+@Composable
+private fun ReviewLook(state: ReviewUiState, viewModel: ReviewViewModel) {
+    val selected = state.selected ?: return
+    AnimatedVisibility(
+        visible = state.lookOpen,
+        enter = fadeIn(Motion.enter()) + expandVertically(Motion.enter()),
+        exit = fadeOut(Motion.exit()) + shrinkVertically(Motion.exit()),
+    ) {
+        LookPanel(
+            look = selected.look,
+            thumbnails = state.live.thumbnails.takeIf { state.live.layers?.pageId == selected.id }.orEmpty(),
+            mode = state.lookMode,
+            enabled = !state.isSaving,
+            cleanupAvailable = state.cleanupAvailable,
+            onModeChange = viewModel::onLookModeChange,
+            onFilterSelected = viewModel::onFilterSelected,
+            onLookChange = viewModel::onLookChange,
+            onLookChangeFinished = viewModel::onLookChangeFinished,
+        )
     }
 }
 
@@ -468,8 +498,3 @@ private fun TitleDialog(initial: String, missing: Boolean, onConfirm: (String) -
         dismissButton = { QuietButton(text = stringResource(R.string.feature_scan_review_rename_cancel), onClick = onDismiss) },
     )
 }
-
-private val REVIEW_TABS = listOf(
-    EditingTab(R.string.feature_scan_tab_filters, Icons.Rounded.PhotoFilter),
-    EditingTab(R.string.feature_scan_tab_page, Icons.Rounded.Description),
-)

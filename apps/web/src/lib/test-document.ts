@@ -9,6 +9,7 @@ export function testDocument(overrides: Partial<Document> = {}): Document {
     tags: [],
     folder: null,
     favorite: false,
+    private: false,
     note: '',
     reminder: null,
     pageCount: 1,

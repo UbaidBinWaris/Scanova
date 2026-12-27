@@ -43,6 +43,7 @@ internal fun DocumentEntity.toDomain(): Document = Document(
     note = note,
     reminder = reminder(),
     suggestedReminder = suggestedReminder(),
+    isPrivate = isPrivate,
 )
 
 internal fun DocumentEntity.reminder(): Reminder? {

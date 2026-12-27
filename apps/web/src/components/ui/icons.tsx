@@ -104,6 +104,11 @@ export const KeyIcon = (props: IconProps): ReactNode => (
     <path d="m11 12 9-9M17 6l3 3M15 8l2 2" />
   </Icon>
 );
+export const LockIcon = (props: IconProps): ReactNode => (
+  <Icon {...props}>
+    <path d="M6 11h12a1 1 0 0 1 1 1v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7a1 1 0 0 1 1-1zM8 11V8a4 4 0 0 1 8 0v3" />
+  </Icon>
+);
 export const ListIcon = (props: IconProps): ReactNode => (
   <Icon {...props}>
     <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />

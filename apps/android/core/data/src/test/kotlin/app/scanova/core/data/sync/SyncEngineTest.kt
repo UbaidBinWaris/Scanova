@@ -339,7 +339,7 @@ class SyncEngineTest {
     fun `a failed pull keeps the old cursor so nothing is skipped`() = runTest {
         val store = FakeSyncStore().apply {
             cursor = "2026-11-01T00:00:00.000Z"
-            notesQueued = true
+            met += LaterField.entries
         }
         api.listPages = mutableListOf(
             AppResult.Success(RemotePage(listOf(remoteDocument("r1", updatedAt = "2026-11-10T09:05:00.000Z")), "page-2")),
@@ -441,7 +441,7 @@ class SyncEngineTest {
             localDocument("b", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true, note = "Old", reminder = rent),
         )
         // Not the first contact with a server that keeps notes.
-        store.notesQueued = true
+        store.met += LaterField.entries
         api.listPages = mutableListOf(
             AppResult.Success(RemotePage(listOf(remoteDocument("b", notes = RemoteNotes("New", null))), null)),
         )
@@ -464,7 +464,70 @@ class SyncEngineTest {
         engine(store).run()
 
         assertEquals(SyncMetadata("Renamed", emptyList(), note = "Paid", reminder = rent), store.documents.getValue("a").metadata)
-        assertFalse(store.notesQueued)
+        assertFalse(LaterField.NOTES in store.met)
+    }
+
+    @Test
+    fun `a private document stays private when the server does not know about that yet`() = runTest {
+        val store = FakeSyncStore(
+            localDocument("a", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true, isPrivate = true),
+        )
+        api.listPages = mutableListOf(AppResult.Success(RemotePage(listOf(remoteDocument("a", isPrivate = null)), null)))
+
+        engine(store).run()
+
+        assertTrue(store.documents.getValue("a").metadata.isPrivate)
+        assertFalse(LaterField.PRIVACY in store.met)
+    }
+
+    @Test
+    fun `a server that has just learned about private documents is told, and opens none of them`() = runTest {
+        val store = FakeSyncStore(
+            localDocument("a", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true, isPrivate = true),
+            localDocument("b", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true),
+        )
+        // The notes were met long ago: only this is new.
+        store.met += LaterField.NOTES
+        // It took the change back then and dropped it, so it says "not private".
+        api.listPages = mutableListOf(AppResult.Success(RemotePage(listOf(remoteDocument("a"), remoteDocument("b")), null)))
+
+        engine(store).run()
+
+        assertTrue(store.documents.getValue("a").metadata.isPrivate)
+        assertEquals(setOf("a"), api.patched.keys)
+        assertTrue(api.patched.getValue("a").isPrivate)
+    }
+
+    @Test
+    fun `a document made private or opened up on another phone follows here`() = runTest {
+        val store = FakeSyncStore(
+            localDocument("a", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true),
+            localDocument("b", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true, isPrivate = true),
+        )
+        store.met += LaterField.entries
+        api.listPages = mutableListOf(
+            AppResult.Success(RemotePage(listOf(remoteDocument("a", isPrivate = true), remoteDocument("b"), remoteDocument("c", isPrivate = true)), null)),
+        )
+
+        engine(store).run()
+
+        assertTrue(store.documents.getValue("a").metadata.isPrivate)
+        assertFalse(store.documents.getValue("b").metadata.isPrivate)
+        assertTrue(store.documents.getValue("c").metadata.isPrivate)
+        assertTrue(api.patched.isEmpty())
+    }
+
+    @Test
+    fun `an app that learns about notes and private documents at once starts over once`() = runTest {
+        val store = FakeSyncStore(localDocument("a", state = SyncState.SYNCED, remoteCreated = true, fileUploaded = true))
+        store.cursor = "2026-12-20T00:00:00.000Z"
+        val everything = AppResult.Success(RemotePage(listOf(remoteDocument("a", isPrivate = true)), null))
+        api.listPages = mutableListOf(everything, everything)
+
+        engine(store).run()
+
+        assertEquals(2, api.calls.count { it.startsWith("list") })
+        assertTrue(store.documents.getValue("a").metadata.isPrivate)
     }
 
     @Test

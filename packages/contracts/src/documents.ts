@@ -56,6 +56,11 @@ export const DocumentSchema = z.object({
   folder: z.string().nullable(),
   favorite: z.boolean(),
   /**
+   * In the private folder: the app shows it only after the phone's lock was opened, and
+   * browsers never get it. A server from before the private folder leaves this out.
+   */
+  private: z.boolean(),
+  /**
    * Empty when there is none, never null: phones cannot tell null from missing, and
    * a missing note is how they recognise a server from before notes and reminders.
    */
@@ -99,6 +104,7 @@ export const CreateDocumentRequestSchema = z.object({
   tags: DocumentTagsSchema.optional(),
   folder: DocumentFolderSchema.optional(),
   favorite: z.boolean().optional(),
+  private: z.boolean().optional(),
   note: DocumentNoteSchema.optional(),
   reminder: DocumentReminderSchema.nullable().optional(),
   clientOcrText: z
@@ -117,6 +123,8 @@ export const UpdateDocumentRequestSchema = z
     tags: DocumentTagsSchema.optional(),
     folder: DocumentFolderSchema.optional(),
     favorite: z.boolean().optional(),
+    /** `true` puts the document in the private folder and ends every sharing of it. */
+    private: z.boolean().optional(),
     note: DocumentNoteSchema.optional(),
     /** `null` takes the reminder away. */
     reminder: DocumentReminderSchema.nullable().optional(),
@@ -124,7 +132,8 @@ export const UpdateDocumentRequestSchema = z
     trashed: z.boolean().optional(),
   })
   .refine((value) => Object.values(value).some((field) => field !== undefined), {
-    message: 'Provide a title, tags, a folder, favorite, a note, a reminder or trashed to change.',
+    message:
+      'Provide a title, tags, a folder, favorite, private, a note, a reminder or trashed to change.',
   });
 export type UpdateDocumentRequest = z.infer<typeof UpdateDocumentRequestSchema>;
 
@@ -145,6 +154,13 @@ export const ListDocumentsQuerySchema = PageQuerySchema.extend({
     .transform((value) => value === 'true'),
 });
 export type ListDocumentsQuery = z.infer<typeof ListDocumentsQuerySchema>;
+
+/**
+ * `GET /documents/private`: how many documents the private folder holds, outside the trash.
+ * All that a browser learns about them, so that nobody wonders where they went.
+ */
+export const PrivateDocumentsSchema = z.object({ count: z.number().int().nonnegative() });
+export type PrivateDocuments = z.infer<typeof PrivateDocumentsSchema>;
 
 export const FileVariantQuerySchema = z.object({
   variant: z.enum(['original', 'searchable']).default('original'),

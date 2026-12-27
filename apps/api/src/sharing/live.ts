@@ -14,11 +14,12 @@ export const LIVE_OWNER = {
   userType: 'MEMBER',
 } as const satisfies Prisma.UserWhereInput;
 
-/** Uploaded, and neither in the trash nor deleted. */
+/** Uploaded, neither in the trash nor deleted, and not in its owner's private folder. */
 export const LIVE_DOCUMENT = {
   status: 'READY',
   deletedAt: null,
   trashedAt: null,
+  isPrivate: false,
 } as const satisfies Prisma.DocumentWhereInput;
 
 /** In a folder the documents belong to several people, so each one's owner counts too. */

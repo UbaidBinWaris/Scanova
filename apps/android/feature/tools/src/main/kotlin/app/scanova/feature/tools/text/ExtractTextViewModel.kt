@@ -11,10 +11,12 @@ import app.scanova.core.common.coroutines.ApplicationScope
 import app.scanova.core.common.log.ScanovaLog
 import app.scanova.core.common.result.AppError
 import app.scanova.core.common.result.AppResult
+import app.scanova.core.data.documents.DocumentRepository
 import app.scanova.core.data.export.DocumentExporter
 import app.scanova.core.data.export.ExportBundle
 import app.scanova.core.data.export.ExportNames
 import app.scanova.core.data.export.TextSection
+import app.scanova.core.data.privacy.PrivateAccess
 import app.scanova.feature.tools.R
 import app.scanova.feature.tools.common.ShareIntents
 import app.scanova.feature.tools.navigation.ExtractTextDestination
@@ -26,6 +28,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,6 +60,8 @@ internal class ExtractTextViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     @ApplicationContext private val context: Context,
     private val exporter: DocumentExporter,
+    private val documents: DocumentRepository,
+    private val privateAccess: PrivateAccess,
     private val dispatchers: AppDispatchers,
     private val reader: ReadAloud,
     @ApplicationScope private val applicationScope: CoroutineScope,
@@ -73,6 +79,18 @@ internal class ExtractTextViewModel @Inject constructor(
 
     init {
         load()
+        endWhenLocked()
+    }
+
+    /** A private document that is paused is not read on by whoever picks up the phone next. */
+    private fun endWhenLocked() {
+        viewModelScope.launch {
+            combine(documents.observePrivateIds(), privateAccess.isOpen, reader.state) { private, isOpen, reading ->
+                reading.isOverWhenPaused(isLocked = documentId in private && !isOpen)
+            }
+                .catch { error -> ScanovaLog.warn(TAG, "private_ids_failed", error) }
+                .collect { isOver -> if (isOver) reader.stop() }
+        }
     }
 
     fun onRetry() = load()
@@ -100,8 +118,6 @@ internal class ExtractTextViewModel @Inject constructor(
     fun onPlayPause() {
         if (reader.state.value.status == ReadAloudStatus.PAUSED) reader.resume() else reader.pause()
     }
-
-    fun onPauseReading() = reader.pause()
 
     fun onSkip(by: Int) = reader.skip(by)
 

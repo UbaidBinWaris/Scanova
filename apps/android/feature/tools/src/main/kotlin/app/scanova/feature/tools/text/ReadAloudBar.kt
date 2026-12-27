@@ -30,7 +30,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import app.scanova.core.designsystem.component.KeepScreenOn
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.feature.tools.R
 import java.text.NumberFormat
@@ -44,9 +43,7 @@ internal fun ReadAloudBar(
     onSpeed: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val reading = state.status == ReadAloudStatus.READING || state.status == ReadAloudStatus.STARTING
-    // Reading stops when the screen turns off.
-    KeepScreenOn(reading)
+    val reading = state.isTalking
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.navigationBarsPadding()) {
             LinearProgressIndicator(

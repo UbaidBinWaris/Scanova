@@ -70,7 +70,10 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }): ReactNode {
       <form onSubmit={(event) => void onSubmit(event)} noValidate className="flex flex-col gap-4">
         {errors.root?.message !== undefined ? <Alert>{errors.root.message}</Alert> : null}
         <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
-          <li>Every document on the server is deleted, with its photos, notes and reminders.</li>
+          <li>
+            Every document on the server is deleted, private ones too, with its photos, notes and
+            reminders.
+          </li>
           <li>Every phone and browser is signed out.</li>
           <li>Documents that a phone has stored itself stay on that phone.</li>
         </ul>

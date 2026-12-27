@@ -76,6 +76,7 @@ import app.scanova.core.data.export.ExportFormat
 import app.scanova.core.data.export.ImageQuality
 import app.scanova.core.data.export.PdfOptions
 import app.scanova.core.designsystem.component.BannerTone
+import app.scanova.core.designsystem.component.ButtonRow
 import app.scanova.core.designsystem.component.ListRow
 import app.scanova.core.designsystem.component.MessageBanner
 import app.scanova.core.designsystem.component.PrimaryButton
@@ -225,7 +226,7 @@ internal fun ShareSheetRoute(
             onPdfOptions = viewModel::onPdfOptions,
             startWithPassword = startWithPassword,
             onRetryLoad = viewModel::onRetryLoad,
-            onShareWithPeople = onShareWithPeople?.takeIf { state.hasSharing }?.let { next -> { closeThen(next) } },
+            onShareWithPeople = onShareWithPeople?.takeIf { state.canShareWithPeople }?.let { next -> { closeThen(next) } },
             onClose = close,
         )
     }
@@ -435,13 +436,12 @@ private fun Actions(
         working -> WorkingLine(state, onStop)
         // Saving is this sheet's one action; sharing has a sheet of its own.
         purpose == SheetPurpose.SAVE -> Unit
-        else -> Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        else -> ButtonRow {
             if (onPrint != null) {
                 SecondaryButton(
                     text = stringResource(R.string.feature_tools_share_print),
                     onClick = onPrint,
                     icon = Icons.Rounded.Print,
-                    modifier = Modifier.weight(PRINT_WEIGHT),
                 )
             }
             SecondaryButton(
@@ -449,7 +449,6 @@ private fun Actions(
                 onClick = onSave,
                 icon = Icons.Rounded.Download,
                 enabled = state.isAvailable(state.format),
-                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -569,7 +568,7 @@ private fun FormatOption(
                     text = stringResource(looks.label),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
@@ -677,5 +676,4 @@ private fun ImageQuality.label(): Int = when (this) {
 private const val DISABLED_ALPHA = 0.5f
 
 /** "Print" is a shorter word than "Save to device". */
-private const val PRINT_WEIGHT = 0.7f
 private val LoadingHeight = 240.dp

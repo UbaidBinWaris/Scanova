@@ -1,7 +1,6 @@
 package app.scanova.feature.scan.ui
 
 import android.graphics.Bitmap
-import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,12 +31,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
-import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -55,8 +51,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -233,13 +231,17 @@ private fun AddPageTile(icon: ImageVector, label: String, description: String, e
 
 /** A horizontally scrolling row of [ToolButton]s, centred when they fit. */
 @Composable
-internal fun ToolRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+internal fun ToolRow(
+    modifier: Modifier = Modifier,
+    arrangement: Arrangement.Horizontal = Arrangement.spacedBy(Spacing.xs, Alignment.CenterHorizontally),
+    content: @Composable RowScope.() -> Unit,
+) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = Spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.CenterHorizontally),
+        horizontalArrangement = arrangement,
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
@@ -248,7 +250,8 @@ internal fun ToolRow(modifier: Modifier = Modifier, content: @Composable RowScop
 /**
  * Icon over a short label. The accessible name ([description]) says what it
  * acts on. With [toggled] it is an on/off switch (shown selected when on, and
- * announced as a switch with its state); otherwise a button.
+ * announced as a switch with its state); with [open] it opens and closes a panel
+ * (announced as expanded or collapsed); otherwise a button.
  */
 @Composable
 internal fun ToolButton(
@@ -258,13 +261,14 @@ internal fun ToolButton(
     enabled: Boolean,
     onClick: () -> Unit,
     destructive: Boolean = false,
-    selected: Boolean = false,
     toggled: Boolean? = null,
+    open: Boolean? = null,
 ) {
+    val on = toggled == true || open == true
     val color = when {
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_ALPHA)
         destructive -> MaterialTheme.colorScheme.error
-        selected || toggled == true -> MaterialTheme.colorScheme.primary
+        on -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val interaction = remember { MutableInteractionSource() }
@@ -285,16 +289,20 @@ internal fun ToolButton(
             .pressScale(interaction)
             .clip(MaterialTheme.shapes.medium)
             .then(action)
-            .semantics { contentDescription = description }
+            .semantics {
+                contentDescription = description
+                val toggle = { onClick(); true }
+                if (enabled && open == true) collapse(action = toggle)
+                if (enabled && open == false) expand(action = toggle)
+            }
             .widthIn(min = TOOL_MIN_WIDTH)
             .heightIn(min = MinTouchTarget)
             .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        // A switch that is on also gets a filled pill behind its icon (as a selected
+        // What is on or open also gets a filled pill behind its icon (as a selected
         // navigation item does), so its state never rests on colour alone.
-        val on = toggled == true
         Box(
             modifier = Modifier
                 .clip(CircleShape)
@@ -316,42 +324,6 @@ internal fun ToolButton(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.clearAndSetSemantics { },
         )
-    }
-}
-
-/**
- * "Flatten" for page [number]: on while the page is flattened along the curl
- * model's mesh (it is turned on automatically for curled pages); tapping it
- * turns flattening off, or on for a page the model left alone.
- */
-@Composable
-internal fun FlattenTool(number: Int, flattened: Boolean, enabled: Boolean, onFlatten: () -> Unit) {
-    ToolButton(
-        icon = Icons.Rounded.Straighten,
-        label = stringResource(R.string.feature_scan_tool_flatten),
-        description = stringResource(R.string.feature_scan_flatten_description, number),
-        enabled = enabled,
-        toggled = flattened,
-        onClick = onFlatten,
-    )
-}
-
-/** A tab of [EditingTabs]. */
-internal data class EditingTab(@param:StringRes val label: Int, val icon: ImageVector)
-
-/** The editing screens' bottom tabs (Material navigation bar: indicator, insets and semantics included). */
-@Composable
-internal fun EditingTabs(tabs: List<EditingTab>, selected: Int, enabled: Boolean, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    NavigationBar(modifier = modifier, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        tabs.forEachIndexed { index, tab ->
-            NavigationBarItem(
-                selected = index == selected,
-                onClick = { onSelect(index) },
-                enabled = enabled,
-                icon = { Icon(tab.icon, contentDescription = null) },
-                label = { Text(stringResource(tab.label), maxLines = 1) },
-            )
-        }
     }
 }
 

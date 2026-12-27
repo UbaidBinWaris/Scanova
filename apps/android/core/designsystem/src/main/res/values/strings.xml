@@ -12,6 +12,11 @@
     <string name="core_designsystem_password_show">Show password</string>
     <string name="core_designsystem_password_hide">Hide password</string>
 
+    <!-- Something asks for the owner of the phone, which has no fingerprint, face, PIN, pattern or password set up. -->
+    <string name="core_designsystem_no_screen_lock_title">This phone has no screen lock</string>
+    <string name="core_designsystem_no_screen_lock_body">Scanova asks for your fingerprint, face or PIN here. Set up a screen lock in the phone\'s settings first, then try again.</string>
+    <string name="core_designsystem_no_screen_lock_open">Open settings</string>
+
     <!-- Error messages. One full sentence each, with no inserted fragments, so
          every language can order its words freely. -->
     <string name="core_designsystem_error_no_connection">The server can\'t be reached. Check your internet connection and try again.</string>

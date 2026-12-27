@@ -5357,6 +5357,9 @@
                           "favorite": {
                             "type": "boolean"
                           },
+                          "private": {
+                            "type": "boolean"
+                          },
                           "note": {
                             "type": "string"
                           },
@@ -5498,6 +5501,7 @@
                           "tags",
                           "folder",
                           "favorite",
+                          "private",
                           "note",
                           "reminder",
                           "pageCount",
@@ -5738,6 +5742,9 @@
                   "favorite": {
                     "type": "boolean"
                   },
+                  "private": {
+                    "type": "boolean"
+                  },
                   "note": {
                     "type": "string",
                     "maxLength": 2000
@@ -5828,6 +5835,9 @@
                           ]
                         },
                         "favorite": {
+                          "type": "boolean"
+                        },
+                        "private": {
                           "type": "boolean"
                         },
                         "note": {
@@ -5971,6 +5981,7 @@
                         "tags",
                         "folder",
                         "favorite",
+                        "private",
                         "note",
                         "reminder",
                         "pageCount",
@@ -6174,6 +6185,176 @@
         }
       }
     },
+    "/api/v1/documents/private": {
+      "get": {
+        "operationId": "get_api_v1_documents_private",
+        "summary": "How many documents are in the private folder (all a browser learns about them)",
+        "tags": [
+          "documents"
+        ],
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "error",
+                    "meta"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "count"
+                      ]
+                    },
+                    "error": {
+                      "type": "null"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "required": [
+                        "nextCursor"
+                      ],
+                      "properties": {
+                        "nextCursor": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED | SESSION_REVOKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "properties": {
+                            "code": {
+                              "enum": [
+                                "UNAUTHENTICATED",
+                                "SESSION_REVOKED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ACCOUNT_DISABLED | PASSWORD_CHANGE_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "properties": {
+                            "code": {
+                              "enum": [
+                                "ACCOUNT_DISABLED",
+                                "PASSWORD_CHANGE_REQUIRED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "properties": {
+                            "code": {
+                              "enum": [
+                                "INTERNAL_ERROR"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SERVICE_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorEnvelope"
+                    },
+                    {
+                      "properties": {
+                        "error": {
+                          "properties": {
+                            "code": {
+                              "enum": [
+                                "SERVICE_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/documents/{id}": {
       "get": {
         "operationId": "get_api_v1_documents_id",
@@ -6234,6 +6415,9 @@
                           ]
                         },
                         "favorite": {
+                          "type": "boolean"
+                        },
+                        "private": {
                           "type": "boolean"
                         },
                         "note": {
@@ -6377,6 +6561,7 @@
                         "tags",
                         "folder",
                         "favorite",
+                        "private",
                         "note",
                         "reminder",
                         "pageCount",
@@ -6636,6 +6821,9 @@
                   "favorite": {
                     "type": "boolean"
                   },
+                  "private": {
+                    "type": "boolean"
+                  },
                   "note": {
                     "type": "string",
                     "maxLength": 2000
@@ -6720,6 +6908,9 @@
                           ]
                         },
                         "favorite": {
+                          "type": "boolean"
+                        },
+                        "private": {
                           "type": "boolean"
                         },
                         "note": {
@@ -6863,6 +7054,7 @@
                         "tags",
                         "folder",
                         "favorite",
+                        "private",
                         "note",
                         "reminder",
                         "pageCount",
@@ -7381,6 +7573,9 @@
                         "favorite": {
                           "type": "boolean"
                         },
+                        "private": {
+                          "type": "boolean"
+                        },
                         "note": {
                           "type": "string"
                         },
@@ -7522,6 +7717,7 @@
                         "tags",
                         "folder",
                         "favorite",
+                        "private",
                         "note",
                         "reminder",
                         "pageCount",

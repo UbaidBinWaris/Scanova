@@ -11,6 +11,7 @@ import app.scanova.core.common.coroutines.ApplicationScope
 import app.scanova.core.common.log.ScanovaLog
 import app.scanova.core.common.result.AppError
 import app.scanova.core.common.result.AppResult
+import app.scanova.core.data.documents.DocumentRepository
 import app.scanova.core.data.export.DocumentExporter
 import app.scanova.core.data.export.ExportBundle
 import app.scanova.core.data.export.ExportEstimate
@@ -33,6 +34,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,8 +70,8 @@ internal data class ShareUiState(
     val readyToPrint: ExportBundle? = null,
     /** How many files were just saved to the device. */
     val savedCount: Int? = null,
-    /** The server has links and shared folders. */
-    val hasSharing: Boolean = false,
+    /** The server has links and shared folders, and these documents can go there: private ones cannot. */
+    val canShareWithPeople: Boolean = false,
     /** The share is over: the sheet closes. */
     val closed: Boolean = false,
 ) {
@@ -108,12 +111,15 @@ internal class ShareViewModel @Inject constructor(
     private val dispatchers: AppDispatchers,
     @ApplicationScope private val applicationScope: CoroutineScope,
     sharing: SharingRepository,
+    documents: DocumentRepository,
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(ShareUiState())
     val state: StateFlow<ShareUiState> = mutableState.asStateFlow()
 
-    private var documentIds: List<String>? = null
+    /** What the sheet was opened for; null until [start]. */
+    private val documentIds = MutableStateFlow<List<String>?>(null)
+    private val asked = documentIds.filterNotNull()
     private var initialFormat: ExportFormat? = null
     private var work: Job? = null
 
@@ -125,16 +131,18 @@ internal class ShareViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            sharing.state
+            combine(sharing.state, documents.observePrivateIds(), asked) { access, private, ids ->
+                access != SharingState.UNSUPPORTED && ids.none { it in private }
+            }
                 .catch { error -> ScanovaLog.warn(TAG, "sharing_failed", error) }
-                .collect { access -> mutableState.update { it.copy(hasSharing = access != SharingState.UNSUPPORTED) } }
+                .collect { can -> mutableState.update { it.copy(canShareWithPeople = can) } }
         }
     }
 
     /** Loads the documents once; later calls (recomposition, rotation) do nothing. */
     fun start(ids: List<String>, format: ExportFormat?) {
-        if (documentIds != null) return
-        documentIds = ids
+        if (documentIds.value != null) return
+        documentIds.value = ids
         initialFormat = format
         load()
     }
@@ -142,7 +150,7 @@ internal class ShareViewModel @Inject constructor(
     fun onRetryLoad() = load()
 
     private fun load() {
-        val ids = documentIds ?: return
+        val ids = documentIds.value ?: return
         mutableState.update { it.copy(content = ShareContent.Loading) }
         viewModelScope.launch {
             when (val described = exporter.describe(ids)) {

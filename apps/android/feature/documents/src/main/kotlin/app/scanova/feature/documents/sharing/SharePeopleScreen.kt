@@ -239,12 +239,7 @@ private fun WhatIsShared(titles: List<String>) {
 
 @Composable
 private fun WayChoice(way: ShareWay, enabled: Boolean, onChoose: (ShareWay) -> Unit) {
-    val description = stringResource(R.string.feature_documents_share_way)
-    SingleChoiceSegmentedButtonRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { contentDescription = description },
-    ) {
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
         ShareWay.entries.forEachIndexed { index, option ->
             SegmentedButton(
                 selected = way == option,

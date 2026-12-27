@@ -61,7 +61,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class EditorTab { IMAGES, MARKUP, PAGE }
+/** What can be open between the page and the bar of tools. */
+internal enum class EditorPanel { LOOK, MARKUP }
 
 internal enum class EditorProblem { LOAD_FAILED, RENDER_FAILED, SAVE_FAILED, PREVIEW_FAILED, FLATTEN_FAILED, CLEANUP_FAILED }
 
@@ -146,11 +147,13 @@ internal data class EditorUiState(
     val selectedPageId: String? = null,
     val previews: Map<String, EditorPreview> = emptyMap(),
     val live: LiveState = LiveState(),
-    val tab: EditorTab = EditorTab.IMAGES,
+    /** What is open; null while only the page and the bar show. */
+    val panel: EditorPanel? = null,
     val lookMode: LookMode = LookMode.FILTERS,
     /** This account can clean pages on its server: the filter row offers Server clean-up. */
     val cleanupAvailable: Boolean = false,
-    val markupTool: MarkupTool = MarkupTool.PEN,
+    /** What a finger draws with; null while nothing is chosen, when it turns the pages instead. */
+    val markupTool: MarkupTool? = null,
     val markupColor: Int = 0,
     val markupWidth: Int = 1,
     val canUndo: Boolean = false,
@@ -184,6 +187,9 @@ internal data class EditorUiState(
     val selectedIndex: Int get() = pages.indexOfFirst { it.id == selectedPageId }.coerceAtLeast(0)
 
     val selected: EditorPage? get() = pages.getOrNull(selectedIndex)
+
+    /** A finger on the page draws, or moves what is being placed. */
+    val isDrawing: Boolean get() = panel == EditorPanel.MARKUP && (placing != null || markupTool != null)
 
     val hasChanges: Boolean get() = reordered || pages.any { it.changed }
 }
@@ -227,7 +233,7 @@ internal class EditorViewModel @Inject constructor(
     private val detector = DocumentDetector()
 
     private val mutableState = MutableStateFlow(
-        EditorUiState(tab = if (destination.markup) EditorTab.MARKUP else EditorTab.IMAGES),
+        EditorUiState(panel = if (destination.markup) EditorPanel.MARKUP else null),
     )
     val state: StateFlow<EditorUiState> = mutableState.asStateFlow()
 
@@ -289,7 +295,7 @@ internal class EditorViewModel @Inject constructor(
         }
     }
 
-    // ── Selection and tabs ──────────────────────────────────────────────
+    // ── Selection and panels ──────────────────────────────────────────────
 
     fun onPageSelected(pageId: String) {
         if (mutableState.value.crop != null) return
@@ -298,9 +304,14 @@ internal class EditorViewModel @Inject constructor(
         refreshSelection()
     }
 
-    fun onTabSelected(tab: EditorTab) {
-        if (tab != mutableState.value.tab) onPlace()
-        mutableState.update { it.copy(tab = tab) }
+    /** Opens [panel], or closes it when it is open already. */
+    fun onPanelToggled(panel: EditorPanel) = show(panel.takeIf { it != mutableState.value.panel })
+
+    fun onPanelClosed() = show(null)
+
+    private fun show(panel: EditorPanel?) {
+        onPlace()
+        mutableState.update { it.copy(panel = panel, lookMode = LookMode.FILTERS, markupTool = null) }
     }
 
     fun onLookModeChange(mode: LookMode) {
@@ -552,9 +563,10 @@ internal class EditorViewModel @Inject constructor(
 
     // ── Markup ──────────────────────────────────────────────────────────
 
+    /** Takes [tool], or puts it down when it is in use already. */
     fun onMarkupToolSelected(tool: MarkupTool) {
         onPlace()
-        mutableState.update { it.copy(markupTool = tool, markupColor = 0) }
+        mutableState.update { it.copy(markupTool = tool.takeIf { _ -> tool != it.markupTool }, markupColor = 0) }
     }
 
     fun onMarkupColorSelected(index: Int) {
@@ -569,10 +581,11 @@ internal class EditorViewModel @Inject constructor(
     fun onStroke(points: List<PagePoint>) {
         if (points.isEmpty()) return
         val state = mutableState.value
+        val tool = state.markupTool ?: return
         val stroke = MarkupStroke(
-            tool = state.markupTool,
-            color = MarkupPalette.colors(state.markupTool)[state.markupColor.coerceIn(0, MarkupPalette.colors(state.markupTool).lastIndex)],
-            width = MarkupPalette.widths(state.markupTool)[state.markupWidth.coerceIn(0, MarkupPalette.widths(state.markupTool).lastIndex)],
+            tool = tool,
+            color = MarkupPalette.colors(tool)[state.markupColor.coerceIn(0, MarkupPalette.colors(tool).lastIndex)],
+            width = MarkupPalette.widths(tool)[state.markupWidth.coerceIn(0, MarkupPalette.widths(tool).lastIndex)],
             points = points,
         )
         changeMarkup { it + stroke }

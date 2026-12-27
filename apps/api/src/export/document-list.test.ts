@@ -13,6 +13,7 @@ function row(
       tags: [],
       folder: null,
       favorite: false,
+      private: false,
       note: '',
       reminder: null,
       pageCount: 2,

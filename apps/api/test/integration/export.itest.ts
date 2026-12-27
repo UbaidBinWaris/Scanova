@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import { inflateRawSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  browserOf,
   bucket,
   closeAllApps,
   closeInspectors,
@@ -124,6 +125,22 @@ describe('exporting everything', () => {
     expect(
       await mainDb().auditEvent.count({ where: { actorId: user.id, action: 'DATA_EXPORTED' } }),
     ).toBe(1);
+  });
+
+  it('leaves private documents out in a browser, and only there', async () => {
+    const member = await createMember(api);
+    await addDocument(member, { title: 'Lease' }, pdf());
+    await addDocument(member, { title: 'Medical report', private: true }, pdf());
+
+    const names = async (client: typeof member.client): Promise<string[]> => [
+      ...unzip((await client.get(EXPORT)).raw).keys(),
+    ];
+    expect(await names(await browserOf(api, member))).toEqual(['Lease.pdf', 'Documents.csv']);
+    expect(await names(member.client)).toEqual([
+      'Lease.pdf',
+      'Medical report.pdf',
+      'Documents.csv',
+    ]);
   });
 
   it('gives an empty library an archive with just the list', async () => {

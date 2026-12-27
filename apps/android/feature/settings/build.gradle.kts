@@ -5,7 +5,3 @@ plugins {
 android {
     namespace = "app.scanova.feature.settings"
 }
-
-dependencies {
-    implementation(libs.androidx.biometric)
-}

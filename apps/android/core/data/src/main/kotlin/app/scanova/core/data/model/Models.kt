@@ -73,6 +73,17 @@ data class Document(
     val reminder: Reminder? = null,
     /** A due or expiry date the phone read on the document and offers as a reminder. Never set with [reminder]. */
     val suggestedReminder: Reminder? = null,
+    /** In the private folder: only shown there, after the phone's owner has unlocked it. */
+    val isPrivate: Boolean = false,
+)
+
+/** A document with what is in it, for comparing it with others. */
+class DocumentContent(
+    val document: Document,
+    /** The text recognised on its pages. */
+    val text: String,
+    /** The same for two documents whose files are the same to the last byte; null while unknown. */
+    val fileHash: String?,
 )
 
 data class DocumentPage(
