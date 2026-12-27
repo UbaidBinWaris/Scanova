@@ -891,7 +891,8 @@ apps/android/
     ├── auth/               # welcome, sign in, sign up, password change, recovery code, delete account
     ├── scan/               # camera, ID card, book, whiteboard, edge detection, filters, review, page editor
     ├── documents/          # Home, Files, search, filter, viewer, find in a document, notes, reminders, links and shared folders
-    ├── tools/              # Tools tab, share sheet, print, extract text, read aloud, code reader, import, merge, split
+    ├── tools/              # Tools tab, share sheet, print, extract text, read aloud, code reader, import, merge, split,
+    │                       # forms, receipts to a spreadsheet, business card to contact
     └── settings/           # Me tab, settings, save everything, sessions, server, app lock
 ```
 
@@ -905,7 +906,7 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   only possible while signed out. A first-launch welcome screen is shown once.
 - **Layout.** A bottom bar with four tabs — Home (search, quick actions, up to
   three documents whose day is near, favourites, folders, recent documents), Files (all documents,
-  favourites, reminders, each folder, the trash: sort, filter, list/grid, multi-select), Tools (three groups: scan and import, PDF, read and share) and Me
+  favourites, reminders, each folder, the trash: sort, filter, list/grid, multi-select), Tools (scan, import and read, paperwork, PDF) and Me
   (account, backup, appearance, scanning defaults) — around a round Scan button.
   Full-screen flows (camera, viewer, editor) slide the bar away. Light, dark or the
   phone's setting (Me → Appearance); switching cross-fades every colour. Tabs restore
@@ -1069,6 +1070,30 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   until handed over, and deleted right after. Tools: import photos, import files,
   merge, split (pages, ranges, or every page), sign, protect, print, extract text, read
   aloud, read codes.
+- **Forms** (`core/data/forms`, `feature/tools/form`). Tap a field and type, tick, choose; Next goes
+  through them in reading order while the page zooms to the field.
+  - `PdfForm` uses Android's own PDF engine, which can do this on Android 12 and later with the system
+    updates of 2024 (`ModernPdf.isAvailable`). On other phones, and for a PDF without fields, the tool
+    offers to write on the pages. Forms that only Adobe's own reader can show (XFA) are named as such.
+  - The result is a new document whose PDF is still a form: sharp, and it can be filled in further.
+    Sharing and exporting keep it (`PdfOrigin` recognises a PDF that was not made of the pages'
+    pictures) until pages are edited or an option such as a watermark is chosen.
+  - Calculations and checks written in JavaScript inside a form do not run.
+- **Locked PDFs.** Import, Unlock PDF and the form tool ask for the password, once per file, and keep it
+  nowhere. The document that comes out has no password of its own; like all others it is encrypted on
+  the phone. A file can be skipped; the others are imported all the same. PDFs that only restrict
+  printing or copying open without asking. Opening a locked one needs the same Android as forms do.
+  `PdfFormDeviceTest` checks both on a device or emulator
+  (`./gradlew :core:data:connectedDebugAndroidTest`).
+- **Receipts to a spreadsheet** (`ReceiptReader`, `Money`, `ReceiptSpreadsheet`, `feature/tools/receipts`).
+  Pick documents; every page is read again (`PageReader.lines`), because a total is found by where it stands
+  on the line, and one document may hold several receipts. Shop, date, total and currency are shown
+  beside the picture of the receipt and can be corrected; what could not be read is said, never guessed.
+  The result is an `.xlsx` with real dates and numbers and one sum per currency, written by the
+  app itself. Corrections live as long as the tool is open and are not stored.
+- **Business card to contact** (`BusinessCardReader`, `feature/tools/card`). The fields that were read are
+  shown beside the card and then handed to the phone's contacts app, which saves them. That
+  needs no permission: Scanova can neither read nor write contacts.
 - **Links and shared folders** (§5.6; `core/data/sharing`, `feature/documents/sharing`). Shown when the
   server has them (`features.sharing`), and asking for an account when there is none yet. They are under
   "Shared" (the people icon in Files, a row under Me); "Share with people" in the share sheet makes a link
@@ -1102,7 +1127,8 @@ another only through callbacks the app module wires (and the shared `AppTool` li
     runs through OpenCV's dnn module: it finds every SmartDoc 2015 page within 2 %
     of the diagonal, where the edge detector finds one in five. Photos (capture,
     import, crop, editor) ask both; matching outlines keep the edge detector's
-    sharper corners, otherwise the model's wins. The live camera keeps the edge
+    sharper corners, otherwise the model's wins. An outline needs at least three
+    corners the model is sure of; otherwise the picture is kept whole. The live camera keeps the edge
     detector for every frame and asks the model, on the grey frame, at most every
     400 ms when that finds nothing. Without the model (load failure) the edge
     detector works alone. `PageDetectionDeviceTest` checks it on a device or
@@ -1138,12 +1164,12 @@ another only through callbacks the app module wires (and the shared `AppTool` li
     and handles at most 40 pages or 3 minutes per run; leftovers wait for charging.
     Each page is written compare-and-set on its image, so a concurrent edit wins.
   - *Document type and title.* Rules (`DocumentClassifier`, `TitleBuilder`) type a
-    document (receipt, invoice, bill, ID card, certificate, letter, form, bank
+    document (receipt, invoice, bill, ID card, business card, certificate, letter, form, bank
     statement, prescription, ticket) from its text. The type is added as a tag once,
     and never over a user's own type tag. The title is replaced only while it is
     still automatic ("Scan …", "Imported …"). `documents.analysisVersion` records
     which version of the rules ran. The offline evaluation's honest number (a set
-    never used for tuning) is 67 % type accuracy; untyped is the safe failure.
+    never used for tuning) is 71 % type accuracy (12 of 17); untyped is the safe failure.
   - *Dates worth a reminder.* `ReminderFinder` looks in the same text for the day a bill is
     due or a card runs out: a date whose own words or heading say so, and only days that lie
     ahead. The viewer offers it, to accept or to dismiss for good; nothing is remembered without
@@ -1619,7 +1645,8 @@ stay on the site host, served by the edge as before.
   makes one API call per document, and what failed is counted and said.
 - **Uploading:** the "Upload files" button, or files dropped anywhere on the page; into the
   open folder. The browser does the preparation: it counts the PDF's pages with pdf.js
-  (locked or damaged files are refused with the reason), turns a picture into a one-page
+  (damaged files are refused with the reason), asks for the password of a locked PDF and takes
+  it off (`unlock-pdf.ts`; the password never leaves the browser), turns a picture into a one-page
   PDF (drawn again, which turns it upright and leaves out its location) and computes the
   SHA-256. A server action then announces the document (`POST /documents`), and
   `PUT /app/api/uploads/:id` streams the file through to the API without holding it. Files

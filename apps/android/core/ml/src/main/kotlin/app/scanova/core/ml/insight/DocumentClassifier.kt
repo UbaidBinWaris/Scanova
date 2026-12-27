@@ -24,7 +24,8 @@ data class Classification(
  * - an anchor in the heading (the first lines) adds [Cue.headBonus] more:
  *   "INVOICE" as a title outweighs "invoice" mentioned in a letter;
  * - a few layout signals add points: prose for letters, blank "Label:" lines
- *   for forms, dated amount rows for statements, an MRZ line for ID cards.
+ *   for forms, dated amount rows for statements, an MRZ line for ID cards,
+ *   a phone number, an e-mail address and little else for business cards.
  *
  * The type with the most points wins if it reaches [MIN_SCORE]; otherwise the
  * document is [DocumentType.OTHER]. English (Latin script) only: on the phone
@@ -75,7 +76,7 @@ object DocumentClassifier {
 
     /** On equal points the more specific type wins. */
     private val PRIORITY = listOf(
-        DocumentType.ID_CARD, DocumentType.PRESCRIPTION, DocumentType.TICKET, DocumentType.BANK_STATEMENT,
+        DocumentType.ID_CARD, DocumentType.BUSINESS_CARD, DocumentType.PRESCRIPTION, DocumentType.TICKET, DocumentType.BANK_STATEMENT,
         DocumentType.CERTIFICATE, DocumentType.INVOICE, DocumentType.BILL, DocumentType.RECEIPT, DocumentType.FORM,
         DocumentType.LETTER,
     )
@@ -552,6 +553,12 @@ object DocumentClassifier {
             cue("event", 1.0),
             cue("row", 0.5),
         ),
+        // Told by its shape: see Layout.
+        DocumentType.BUSINESS_CARD to listOf(
+            cue("mobile", 0.5),
+            cue("fax", 0.5),
+            cue("direct", 0.5),
+        ),
     )
 
     private fun anchor(phrase: String, points: Double, head: Double = 0.0, unless: List<String> = emptyList()) =
@@ -586,6 +593,7 @@ internal class Layout private constructor(
     private val totalLine: Boolean,
     private val mrzLines: Int,
     private val idNumbers: Int,
+    private val businessCard: Boolean,
     private val chars: Int,
 ) {
     class Extra(val points: Double, val anchors: Boolean)
@@ -628,6 +636,13 @@ internal class Layout private constructor(
             if (blankLabels >= 5) points -= 3.0
             Extra(points, anchors = mrzLines > 0 || cardNumber)
         }
+        // Someone's name, job, phone and addresses, and no sentence, amount or blank to fill in. That
+        // says more than the words: a doctor's card has the words of a prescription.
+        DocumentType.BUSINESS_CARD -> if (businessCard && blankLabels == 0 && amountLines == 0 && functionWords <= 4) {
+            Extra(9.0, anchors = true)
+        } else {
+            Extra(0.0, anchors = false)
+        }
         else -> Extra(0.0, anchors = false)
     }
 
@@ -660,6 +675,7 @@ internal class Layout private constructor(
                 totalLine = lines.any { line -> AMOUNT.containsMatchIn(line) && MatchText.of(line).let { words -> TOTALS.any(words::contains) } },
                 mrzLines = lines.count { MRZ.containsMatchIn(it.replace(" ", "")) },
                 idNumbers = lines.count { ID_NUMBER.containsMatchIn(it) },
+                businessCard = BusinessCardReader.looksLikeCard(lines),
                 chars = lines.sumOf { it.length },
             )
         }

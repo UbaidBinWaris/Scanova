@@ -27,6 +27,34 @@ internal val FRESH_SET: List<Sample> = listOf(
         """,
     ),
     Sample(
+        "receipt read out of order, items first",
+        DocumentType.RECEIPT,
+        "Receipt – Imtiaz Super Market – 3 Dec 2026",
+        """
+        Sugar 2kg
+        IMTIAZ SUPER MARKET
+        Sub Total
+        Discount
+        Basmati rice 5kg
+        Cooking oil 3L
+        Cash
+        NET PAYABLE
+        Change
+        Gulshan, Karachi
+        NTN 1234567 - 8
+        Date: 03-12-2026 19:05
+        Shukriya! Come again
+        1,850
+        1,640
+        310
+        3,800
+        - 120
+        Rs. 3,680
+        4, 000
+        320
+        """,
+    ),
+    Sample(
         "software subscription invoice",
         DocumentType.INVOICE,
         "Invoice – Notion Labs, Inc. – 31 Oct 2026",
@@ -233,6 +261,34 @@ internal val FRESH_SET: List<Sample> = listOf(
         The Monsoon
         The rain came early that year, and with it the smell of wet earth that my grandmother
         said was the city breathing again after the long summer.
+        """,
+    ),
+    Sample(
+        "business card of a travel agent",
+        DocumentType.BUSINESS_CARD,
+        "Business card – Nadia Rahman",
+        """
+        Blue Lagoon Travel
+        Nadia Rahman
+        Senior Travel Advisor
+        Phone: +60 3-5550 1290
+        nadia@bluelagoontravel.my
+        Level 8, Menara Sentral
+        50470 Kuala Lumpur
+        """,
+    ),
+    Sample(
+        "letterhead with an address and a phone",
+        DocumentType.OTHER,
+        "Greenfield Public School",
+        """
+        Greenfield Public School
+        Main Campus, Satellite Town, Rawalpindi
+        Phone 051-4420123
+        info@greenfield.edu.pk
+        Annual Sports Day
+        All parents are warmly invited to the grounds on Friday morning.
+        Gates open at eight and the races begin at nine.
         """,
     ),
 ).map { it.copy(text = it.text.trimIndent()) }

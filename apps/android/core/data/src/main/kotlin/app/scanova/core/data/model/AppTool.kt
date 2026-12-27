@@ -40,6 +40,18 @@ enum class AppTool {
     /** Put a signature (or text, or a blackout) on a page. */
     SIGN_PDF,
 
+    /** Fill in the fields of a PDF form. */
+    FILL_FORM,
+
+    /** Put shops, dates and totals of receipts into a spreadsheet. */
+    RECEIPTS,
+
+    /** Scan a business card and add what it says to the phone's contacts. */
+    SCAN_CARD,
+
+    /** Import a PDF that asks for a password, without the password. */
+    UNLOCK_PDF,
+
     /** Share a document as a PDF that asks for a password. */
     PROTECT_PDF,
 

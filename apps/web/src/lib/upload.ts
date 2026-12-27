@@ -13,6 +13,8 @@ export class UploadError extends Error {
       /** The server is busy: worth trying again by itself after this long. */
       readonly retryAfterSeconds?: number;
       readonly sessionEnded?: boolean;
+      /** The PDF is locked: it can be uploaded once its password is typed. */
+      readonly needsPassword?: boolean;
     } = {},
   ) {
     super(message);

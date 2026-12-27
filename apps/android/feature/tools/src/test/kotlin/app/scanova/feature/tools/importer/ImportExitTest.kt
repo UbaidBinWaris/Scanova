@@ -47,5 +47,8 @@ class ImportExitTest {
     fun `failures and work in progress never leave on their own`() {
         assertNull(exitAfter(ImportStage.Failed(ToolError.Unreadable(null))))
         assertNull(exitAfter(ImportStage.Picking))
+        // These wait for an answer.
+        assertNull(exitAfter(ImportStage.Locked("lease.pdf", attempt = 1)))
+        assertNull(exitAfter(ImportStage.OfferForm("content://picker/3", "form.pdf")))
     }
 }

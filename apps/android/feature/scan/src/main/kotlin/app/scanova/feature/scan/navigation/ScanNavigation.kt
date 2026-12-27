@@ -21,9 +21,10 @@ import kotlinx.serialization.Serializable
  * Photos from the gallery enter the same flow through [navigateToPhotoImport].
  *
  * @property mode what is scanned: pages, both sides of an ID card, an open book or a whiteboard.
+ * @property forContact a business card is scanned to add it to the contacts; handed back when it is saved.
  */
 @Serializable
-data class ScanGraph(val mode: CameraMode = CameraMode.DOCUMENT)
+data class ScanGraph(val mode: CameraMode = CameraMode.DOCUMENT, val forContact: Boolean = false)
 
 /** [adding]: opened from the review, to add to the scan or to take a page again. */
 @Serializable
@@ -50,7 +51,7 @@ internal data object ReviewDestination
 @Serializable
 data class EditorDestination(val documentId: String, val pageIndex: Int = 0, val markup: Boolean = false)
 
-fun NavController.navigateToScan(mode: CameraMode = CameraMode.DOCUMENT) = navigate(ScanGraph(mode))
+fun NavController.navigateToScan(mode: CameraMode = CameraMode.DOCUMENT, forContact: Boolean = false) = navigate(ScanGraph(mode, forContact))
 
 /**
  * Opens the camera for the widget, a shortcut or the tile. A scan on screen gives
@@ -75,20 +76,18 @@ fun NavController.navigateToEditor(documentId: String, pageIndex: Int = 0, marku
     navigate(EditorDestination(documentId, pageIndex, markup))
 
 /**
- * @param onDocumentSaved called with the new document's id when the scan was saved.
+ * @param onDocumentSaved called with the new document's id when the scan was saved, and whether it was scanned for the contacts.
  * @param onExit called when the user leaves the flow without saving.
  */
 fun NavGraphBuilder.scanGraph(
     navController: NavController,
-    onDocumentSaved: (documentId: String) -> Unit,
+    onDocumentSaved: (documentId: String, forContact: Boolean) -> Unit,
     onExit: () -> Unit,
 ) {
     navigation<ScanGraph>(startDestination = CameraDestination()) {
         composable<CameraDestination> { entry ->
             // The mode the scan was started in is an argument of the whole flow.
-            val mode = remember(entry) {
-                runCatching { navController.getBackStackEntry<ScanGraph>().toRoute<ScanGraph>().mode }.getOrDefault(CameraMode.DOCUMENT)
-            }
+            val mode = remember(entry) { navController.scan().mode }
             CameraRoute(
                 mode = mode,
                 adding = entry.toRoute<CameraDestination>().adding,
@@ -113,12 +112,15 @@ fun NavGraphBuilder.scanGraph(
                 onAddPage = { navController.navigate(CameraDestination(adding = true)) },
                 onAddPhotos = { navController.navigate(PhotoImportDestination()) },
                 onAdjustPage = { pageId -> navController.navigate(CropDestination(pageId)) },
-                onSaved = onDocumentSaved,
+                onSaved = { documentId -> onDocumentSaved(documentId, navController.scan().forContact) },
                 onDiscarded = onExit,
             )
         }
     }
 }
+
+/** What the scan on screen was started for. */
+private fun NavController.scan(): ScanGraph = runCatching { getBackStackEntry<ScanGraph>().toRoute<ScanGraph>() }.getOrDefault(ScanGraph())
 
 /**
  * Review is the hub of the flow: go back to it when it is already on the

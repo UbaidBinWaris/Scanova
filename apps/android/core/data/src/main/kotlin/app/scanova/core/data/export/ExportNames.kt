@@ -27,6 +27,8 @@ object ExportNames {
 
     fun text(title: String): String = "${baseName(title)}.txt"
 
+    fun spreadsheet(title: String): String = "${baseName(title)}.xlsx"
+
     /**
      * Page [pageNumber] (1-based) of [pageCount] as an image. The number is
      * zero-padded to the width of [pageCount] (at least two digits), so the

@@ -1,7 +1,9 @@
 import { MAX_PAGE_COUNT } from '@scanova/contracts/documents';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { formatBytes } from './format';
 import { imagePdf } from './image-pdf';
 import { openPdf } from './pdf';
+import { withoutPassword } from './unlock-pdf';
 import {
   sha256Hex,
   titleFromFileName,
@@ -16,9 +18,14 @@ const PICTURE_QUALITY = 0.92;
 
 /**
  * Reads a chosen file (in the browser only) and makes it ready to send: a PDF as it
- * is, a picture as a PDF of one page. Throws an [UploadError] that says what is wrong.
+ * is, a locked one without its [password], a picture as a PDF of one page. Throws an
+ * [UploadError] that says what is wrong.
  */
-export async function prepareUpload(file: File, maxBytes: number): Promise<PreparedUpload> {
+export async function prepareUpload(
+  file: File,
+  maxBytes: number,
+  password?: string,
+): Promise<PreparedUpload> {
   const kind = uploadKind(file);
   if (kind === null) {
     throw new UploadError('Only PDF files and pictures can be uploaded.');
@@ -26,11 +33,13 @@ export async function prepareUpload(file: File, maxBytes: number): Promise<Prepa
   if (kind === 'pdf' && file.size > maxBytes) {
     throw tooLarge(maxBytes);
   }
-  const bytes = kind === 'pdf' ? await readFile(file) : await pictureAsPdf(file);
+  const { bytes, pageCount } =
+    kind === 'pdf'
+      ? await readPdf(await readFile(file), password)
+      : { bytes: await pictureAsPdf(file), pageCount: 1 };
   if (bytes.length > maxBytes) {
     throw tooLarge(maxBytes);
   }
-  const pageCount = kind === 'pdf' ? await countPages(bytes) : 1;
   return {
     title: titleFromFileName(file.name),
     pageCount,
@@ -53,27 +62,51 @@ async function readFile(file: File): Promise<Uint8Array<ArrayBuffer>> {
   }
 }
 
-async function countPages(bytes: Uint8Array<ArrayBuffer>): Promise<number> {
-  let pageCount: number;
+/** Counts the pages, and takes the password off a PDF that needs one to be opened. */
+async function readPdf(
+  bytes: Uint8Array<ArrayBuffer>,
+  password: string | undefined,
+): Promise<{ bytes: Uint8Array<ArrayBuffer>; pageCount: number }> {
+  const pdf = await openChosenPdf(bytes, password);
+  try {
+    const pageCount = pdf.numPages;
+    if (pageCount > MAX_PAGE_COUNT) {
+      throw new UploadError(
+        `This PDF has too many pages. Up to ${MAX_PAGE_COUNT.toLocaleString('en-US')} are possible.`,
+      );
+    }
+    if (password === undefined) {
+      return { bytes, pageCount };
+    }
+    const unlocked = await withoutPassword(pdf, openPdf).catch(() => {
+      throw new UploadError(
+        'The password is right, but this browser could not unlock the PDF. Save a copy without the password, then upload that.',
+      );
+    });
+    return { bytes: unlocked, pageCount };
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
+}
+
+async function openChosenPdf(
+  bytes: Uint8Array<ArrayBuffer>,
+  password: string | undefined,
+): Promise<PDFDocumentProxy> {
   try {
     // A copy, because pdf.js moves the bytes it is given to its worker.
-    const pdf = await openPdf(bytes.slice());
-    pageCount = pdf.numPages;
-    await pdf.loadingTask.destroy();
+    return await openPdf(bytes.slice(), password);
   } catch (error) {
     if (error instanceof Error && error.name === 'PasswordException') {
       throw new UploadError(
-        'This PDF is locked with a password. Save a copy without the password, then upload that.',
+        password === undefined
+          ? 'This PDF is locked with a password.'
+          : 'That is not the password of this PDF. Try again.',
+        { needsPassword: true },
       );
     }
     throw new UploadError('This file is damaged or not a PDF.');
   }
-  if (pageCount > MAX_PAGE_COUNT) {
-    throw new UploadError(
-      `This PDF has too many pages. Up to ${MAX_PAGE_COUNT.toLocaleString('en-US')} are possible.`,
-    );
-  }
-  return pageCount;
 }
 
 /**

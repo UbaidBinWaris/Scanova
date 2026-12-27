@@ -17,10 +17,12 @@ export function loadPdfJs(): Promise<PdfJs> {
   return pdfjsPromise;
 }
 
-export async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
+/** Rejects with a `PasswordException` when the PDF is locked and [password] is missing or wrong. */
+export async function openPdf(data: Uint8Array, password?: string): Promise<PDFDocumentProxy> {
   const pdfjs = await loadPdfJs();
   return pdfjs.getDocument({
     data,
+    ...(password === undefined ? {} : { password }),
     wasmUrl: `${ASSETS}/wasm/`,
     standardFontDataUrl: `${ASSETS}/standard_fonts/`,
     cMapUrl: `${ASSETS}/cmaps/`,

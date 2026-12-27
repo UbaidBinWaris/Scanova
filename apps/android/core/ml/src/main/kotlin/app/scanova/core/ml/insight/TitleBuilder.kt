@@ -28,6 +28,7 @@ internal object TitleBuilder {
             DocumentType.ID_CARD -> idCard(lines, text)
             DocumentType.CERTIFICATE -> certificate(lines)
             DocumentType.FORM -> form(lines)
+            DocumentType.BUSINESS_CARD -> BusinessCardReader.read(lines.map(::CardLine)).let { join(type.tag, it.name ?: it.company) }
             // A subject line names a document best; then its heading.
             DocumentType.OTHER -> (subject(lines) ?: Headings.heading(text))?.let { Headings.shorten(it, MAX_TITLE_PLAIN) }
         }
@@ -58,10 +59,16 @@ internal object TitleBuilder {
         "patient", "booking", "pnr", "seat", "flight", "gate", "class",
     ).map(MatchText::fold)
 
+    /** "Sugar 2kg", "Milk 500 ml": something bought, not who sold it. The recogniser may read the items first. */
+    private val MEASURE = Regex("\\d\\s?(?:kg|g|gm|gms|mg|l|ltr|litre|liter|ml|cl|oz|lb|lbs|pcs?|pack|cm|mm)\\b", RegexOption.IGNORE_CASE)
+
     private val FROM = Regex("^(?:bill(?:ed)?\\s+)?from\\s*[:\\-]\\s*(.+)$", RegexOption.IGNORE_CASE)
 
     /** Lines after which the text is about the customer, not the issuer. */
     private val CUSTOMER_START = listOf("bill to", "billed to", "invoice to", "ship to", "sold to", "dear").map(MatchText::fold)
+
+    /** The shop a receipt is from, as its title says it. */
+    fun shop(text: String): String? = issuer(Headings.lines(text), DocumentType.RECEIPT)
 
     /** The first line near the top that names a shop, company or utility. */
     private fun issuer(lines: List<String>, type: DocumentType): String? {
@@ -88,7 +95,7 @@ internal object TitleBuilder {
         if (cleaned.length < 3 || cleaned.length > MAX_NAME) return false
         if (!Headings.looksLikeTitle(cleaned) || !Headings.readsAsWords(cleaned)) return false
         val digits = cleaned.count(Char::isDigit)
-        if (digits * 4 > cleaned.length) return false
+        if (digits * 4 > cleaned.length || MEASURE.containsMatchIn(cleaned)) return false
         return NOT_A_NAME.none(words::contains)
     }
 

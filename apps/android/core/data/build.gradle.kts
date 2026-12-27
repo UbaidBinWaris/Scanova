@@ -6,6 +6,9 @@ plugins {
 
 android {
     namespace = "app.scanova.core.data"
+    defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
 }
 
 dependencies {
@@ -26,4 +29,7 @@ dependencies {
     testImplementation(libs.pdfbox)
     // The encrypted value store takes a cipher; tests hand it one that does nothing.
     testImplementation(libs.tink.android)
+    // Android's own PDF reader only runs on Android: `./gradlew :core:data:connectedDebugAndroidTest`.
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

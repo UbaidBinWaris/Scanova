@@ -91,6 +91,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.scanova.core.designsystem.component.PageZoom
+import app.scanova.core.designsystem.component.pageZoomGestures
 import app.scanova.core.designsystem.component.raisedCardColor
 import app.scanova.core.designsystem.theme.Accent
 import app.scanova.core.designsystem.theme.IconSizes
@@ -139,7 +141,7 @@ internal fun PagePager(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = Spacing.lg, bottom = if (count > 1) IndicatorClearance else Spacing.lg)
-                    .pageZoomGestures(zoom, onTap = onTogglePageOnly),
+                    .pageZoomGestures(zoom) { onTogglePageOnly() },
                 contentAlignment = Alignment.Center,
             ) {
                 val ratio = pages.aspectRatios.getOrElse(index) { 1f }.coerceIn(MIN_RATIO, MAX_RATIO)

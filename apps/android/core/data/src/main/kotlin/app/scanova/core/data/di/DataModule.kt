@@ -19,6 +19,8 @@ import app.scanova.core.data.documents.DocumentEditorImpl
 import app.scanova.core.data.documents.DocumentRepository
 import app.scanova.core.data.documents.DocumentRepositoryImpl
 import app.scanova.core.data.export.ArchiveExporter
+import app.scanova.core.data.forms.AndroidPdfForms
+import app.scanova.core.data.forms.PdfForms
 import app.scanova.core.data.pairing.PairingRepository
 import app.scanova.core.data.pairing.PairingRepositoryImpl
 import app.scanova.core.data.scan.ScanRepository
@@ -351,6 +353,10 @@ internal object DataModule {
         dispatchers: AppDispatchers,
         clock: TimeSource,
     ): DocumentEditor = DocumentEditorImpl(dao, files, syncRunner, syncScheduler, dispatchers, clock)
+
+    @Provides
+    @Singleton
+    fun providePdfForms(): PdfForms = AndroidPdfForms
 
     @Provides
     @Singleton

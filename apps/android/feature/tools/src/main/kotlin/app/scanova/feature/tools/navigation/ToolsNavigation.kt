@@ -11,12 +11,15 @@ import androidx.navigation.toRoute
 import app.scanova.core.data.export.ExportFormat
 import app.scanova.core.data.model.AppTool
 import app.scanova.feature.tools.R
+import app.scanova.feature.tools.card.ContactRoute
 import app.scanova.feature.tools.code.CodeReaderRoute
 import app.scanova.feature.tools.common.SheetDialogProperties
+import app.scanova.feature.tools.form.FormRoute
 import app.scanova.feature.tools.home.ToolsRoute
 import app.scanova.feature.tools.importer.ImportRoute
 import app.scanova.feature.tools.merge.MergeRoute
 import app.scanova.feature.tools.pick.PickDocumentRoute
+import app.scanova.feature.tools.receipts.ReceiptsRoute
 import app.scanova.feature.tools.share.ShareSheetRoute
 import app.scanova.feature.tools.share.SheetPurpose
 import app.scanova.feature.tools.split.SplitRoute
@@ -27,7 +30,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data object ToolsDestination
 
-/** One tool's flow (pick photos or files, choose documents to merge, …). [files]: content URIs already chosen, for "Import files". */
+/** One tool's flow (pick photos or files, choose documents to merge, …). [files]: content URIs already chosen, for "Import files" and "Fill in form". */
 @Serializable
 data class ToolFlowDestination(val tool: AppTool, val files: List<String> = emptyList())
 
@@ -42,6 +45,10 @@ data class SaveDestination(val documentIds: List<String>)
 /** A document's text, to read, copy, share or save as a text file. */
 @Serializable
 data class ExtractTextDestination(val documentId: String)
+
+/** The contact on a scanned business card, on its way to the phone's contacts. */
+@Serializable
+data class ContactDestination(val documentId: String)
 
 /** Tools tab → "Share as images": pick a document first. */
 @Serializable
@@ -77,11 +84,13 @@ fun NavController.navigateToSave(documentIds: List<String>) = navigate(SaveDesti
 
 fun NavController.navigateToExtractText(documentId: String) = navigate(ExtractTextDestination(documentId))
 
+fun NavController.navigateToContact(documentId: String) = navigate(ContactDestination(documentId))
+
 /**
  * The tools feature.
  *
  * @param onScan opens the camera: for pages, or for what a scanning tool ([AppTool.ID_CARD],
- *   [AppTool.SCAN_BOOK], [AppTool.SCAN_WHITEBOARD]) scans.
+ *   [AppTool.SCAN_BOOK], [AppTool.SCAN_WHITEBOARD], [AppTool.SCAN_CARD]) scans.
  * @param onOpenDocument shows a document (e.g. the one a tool just made).
  * @param onSignDocument opens a document's page editor at the signature and pens.
  * @param onShareWithPeople goes on from the share sheet to links and shared folders.
@@ -101,7 +110,7 @@ fun NavGraphBuilder.toolsScreens(
             onScan = { onScan(null) },
             onTool = { tool ->
                 when (tool) {
-                    AppTool.ID_CARD, AppTool.SCAN_BOOK, AppTool.SCAN_WHITEBOARD -> onScan(tool)
+                    AppTool.ID_CARD, AppTool.SCAN_BOOK, AppTool.SCAN_WHITEBOARD, AppTool.SCAN_CARD -> onScan(tool)
                     // Photos are scanned, not filed: the scanner finds and trims each page.
                     AppTool.IMPORT_IMAGES -> onImportPhotos(emptyList())
                     else -> navController.navigateToTool(tool)
@@ -119,13 +128,15 @@ fun NavGraphBuilder.toolsScreens(
             onOpenDocument(id)
         }
         when (val tool = entry.toRoute<ToolFlowDestination>().tool) {
-            AppTool.IMPORT_FILES -> ImportRoute(
+            AppTool.IMPORT_FILES, AppTool.UNLOCK_PDF -> ImportRoute(
+                unlocking = tool == AppTool.UNLOCK_PDF,
                 onClose = close,
                 onOpenDocument = thenOpen,
                 onScanPictures = { uris ->
                     close()
                     onImportPhotos(uris)
                 },
+                onFillForm = { uri -> navController.replaceTool(ToolFlowDestination(AppTool.FILL_FORM, listOf(uri))) },
             )
             // Normally sent straight to the photo import by the app; handled here too so no route is a dead end.
             AppTool.IMPORT_IMAGES -> LaunchedEffect(Unit) {
@@ -152,6 +163,16 @@ fun NavGraphBuilder.toolsScreens(
                     onSignDocument(id)
                 },
             )
+            AppTool.FILL_FORM -> FormRoute(
+                onClose = close,
+                onScan = { onScan(null) },
+                onOpenDocument = thenOpen,
+                onWriteOn = { id ->
+                    thenOpen(id)
+                    onSignDocument(id)
+                },
+            )
+            AppTool.RECEIPTS -> ReceiptsRoute(onClose = close, onScan = { onScan(null) })
             AppTool.PROTECT_PDF -> PickDocumentRoute(
                 title = R.string.feature_tools_protect,
                 hint = R.string.feature_tools_protect_pick_hint,
@@ -176,7 +197,7 @@ fun NavGraphBuilder.toolsScreens(
             )
             AppTool.READ_CODE -> CodeReaderRoute(onBack = close)
             // Normally sent straight to the camera by the app; handled here too so no route is a dead end.
-            AppTool.ID_CARD, AppTool.SCAN_BOOK, AppTool.SCAN_WHITEBOARD -> LaunchedEffect(Unit) {
+            AppTool.ID_CARD, AppTool.SCAN_BOOK, AppTool.SCAN_WHITEBOARD, AppTool.SCAN_CARD -> LaunchedEffect(Unit) {
                 close()
                 onScan(tool)
             }
@@ -229,6 +250,10 @@ fun NavGraphBuilder.toolsScreens(
 
     composable<ExtractTextDestination> { entry ->
         ExtractTextRoute(onBack = { navController.popIfCurrent(entry) })
+    }
+
+    composable<ContactDestination> { entry ->
+        ContactRoute(onDone = { navController.popIfCurrent(entry) })
     }
 }
 

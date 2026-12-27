@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -45,6 +46,7 @@ import app.scanova.core.designsystem.component.PrimaryButton
 import app.scanova.core.designsystem.component.QuietButton
 import app.scanova.core.designsystem.component.ScanovaCard
 import app.scanova.core.designsystem.theme.Motion
+import app.scanova.core.designsystem.theme.ContentMaxWidth
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.feature.tools.R
 
@@ -223,6 +225,10 @@ internal fun BottomActions(
         Column(
             modifier = Modifier
                 .navigationBarsPadding()
+                // On a tablet the actions stay with the content above them.
+                .wrapContentWidth()
+                .widthIn(max = ContentMaxWidth)
+                .fillMaxWidth()
                 .padding(horizontal = Spacing.lg, vertical = Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {

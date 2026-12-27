@@ -389,4 +389,32 @@ internal val HELD_OUT_SET: List<Sample> = listOf(
         Venue: Royal Palm Golf & Country Club, Lahore
         """,
     ),
+    Sample(
+        "UK solicitor's card",
+        DocumentType.BUSINESS_CARD,
+        "Business card – Helen Cartwright",
+        """
+        Cartwright & Moss LLP
+        Helen Cartwright
+        Partner
+        14 Chapel Street, Leeds LS1 5AB
+        T 0113 496 0123
+        F 0113 496 0124
+        helen.cartwright@cartwrightmoss.co.uk
+        """,
+    ),
+    Sample(
+        "real estate agent's card",
+        DocumentType.BUSINESS_CARD,
+        "Business card – Kevin Tran",
+        """
+        BAYSIDE REALTY GROUP
+        Kevin Tran
+        Licensed Realtor
+        Cell (415) 555-0132
+        Office (415) 555-0100
+        kevin@baysiderealty.com
+        baysiderealty.com
+        """,
+    ),
 ).map { it.copy(text = it.text.trimIndent()) }

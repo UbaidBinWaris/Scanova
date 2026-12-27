@@ -62,7 +62,8 @@ fun LoadingState(
 
 /**
  * Shown when there is nothing to list. An empty screen always offers the next
- * step, so [actionLabel] and [onAction] are required together.
+ * step, so [actionLabel] and [onAction] are required together; so are
+ * [otherLabel] and [onOther], for a second way on.
  */
 @Composable
 fun EmptyState(
@@ -73,6 +74,8 @@ fun EmptyState(
     actionLabel: String? = null,
     actionIcon: ImageVector? = null,
     onAction: (() -> Unit)? = null,
+    otherLabel: String? = null,
+    onOther: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -103,6 +106,10 @@ fun EmptyState(
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(Spacing.xl))
             PrimaryButton(text = actionLabel, onClick = onAction, icon = actionIcon)
+        }
+        if (otherLabel != null && onOther != null) {
+            Spacer(Modifier.height(Spacing.sm))
+            QuietButton(text = otherLabel, onClick = onOther)
         }
     }
 }

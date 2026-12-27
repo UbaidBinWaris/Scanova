@@ -10,14 +10,19 @@ import app.scanova.feature.scan.geometry.Point2
  * model is confident, the corner is the value-weighted centre of the largest
  * region above [THRESHOLD], as in DocAligner's own decoding (which reproduces its
  * published SmartDoc score, Jaccard 0.989). Where it is not, the weighted peak is
- * used instead, so one faint corner still gives a page. A heatmap that never
- * rises above [FLOOR] means there is no page.
+ * used instead, so one faint corner still gives a page. Two faint corners, or a
+ * heatmap that never rises above [FLOOR], mean there is no page: on pictures
+ * without a page edge (a screenshot, a scan from another app) the model guesses
+ * faintly at two to four corners, and joining those cut the page to a strip.
  *
  * Pure Kotlin: no Android, no OpenCV, so it is tested on the JVM.
  */
 internal object HeatmapDecoder {
     const val THRESHOLD = 0.3f
     const val FLOOR = 0.05f
+
+    /** Real pages have four corners above [THRESHOLD], pictures without a page edge at most two. */
+    private const val MAX_FAINT = 1
 
     /**
      * [maps] holds [count] heatmaps of [size] × [size] cells, row by row, one
@@ -26,6 +31,11 @@ internal object HeatmapDecoder {
      */
     fun decode(maps: FloatArray, count: Int, size: Int): List<Point2>? {
         require(maps.size >= count * size * size) { "heatmap_too_short" }
+        val faint = (0 until count).count { channel ->
+            val from = channel * size * size
+            (from until from + size * size).none { maps[it] >= THRESHOLD }
+        }
+        if (faint > MAX_FAINT) return null
         return (0 until count).map { channel ->
             corner(maps, channel * size * size, size) ?: return null
         }

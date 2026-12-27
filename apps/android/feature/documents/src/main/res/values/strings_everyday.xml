@@ -34,8 +34,6 @@
     <string name="feature_documents_reminder_kind_other">Something else</string>
     <string name="feature_documents_reminder_day">Day</string>
     <string name="feature_documents_reminder_day_choose">Choose a day</string>
-    <!-- The button under the calendar. -->
-    <string name="feature_documents_day_confirm">Choose this day</string>
     <string name="feature_documents_reminder_day_passed">This day has passed. Choose today or a later day.</string>
     <string name="feature_documents_reminder_before">Remind me</string>
     <string name="feature_documents_reminder_before_none">On the day</string>

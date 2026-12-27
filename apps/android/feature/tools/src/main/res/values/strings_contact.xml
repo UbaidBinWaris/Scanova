@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tools tab -->
+    <string name="feature_tools_card">Business card</string>
+
+    <!-- The contact read from a business card -->
+    <string name="feature_tools_contact_title">New contact</string>
+    <string name="feature_tools_contact_reading">Reading the card…</string>
+    <string name="feature_tools_contact_picture">The business card</string>
+    <string name="feature_tools_contact_add">Add to contacts</string>
+    <string name="feature_tools_contact_nothing_read">The phone couldn\'t read this card. Type what it says.</string>
+    <string name="feature_tools_contact_no_app">There is no contacts app on this device to add the contact to.</string>
+    <string name="feature_tools_contact_name">Name</string>
+    <string name="feature_tools_contact_job">Job title</string>
+    <string name="feature_tools_contact_company">Company</string>
+    <string name="feature_tools_contact_mobile">Mobile</string>
+    <string name="feature_tools_contact_work_phone">Work phone</string>
+    <string name="feature_tools_contact_fax">Fax</string>
+    <string name="feature_tools_contact_email">E-mail</string>
+    <string name="feature_tools_contact_website">Website</string>
+    <string name="feature_tools_contact_address">Address</string>
+</resources>

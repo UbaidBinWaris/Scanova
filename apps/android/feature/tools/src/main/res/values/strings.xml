@@ -5,6 +5,7 @@
     <string name="feature_tools_intro">Scan, sign, protect and share your documents.</string>
     <string name="feature_tools_group_scan">Scan</string>
     <string name="feature_tools_group_read">Import and read</string>
+    <string name="feature_tools_group_paperwork">Paperwork</string>
     <string name="feature_tools_group_pdf">PDF</string>
     <string name="feature_tools_group_share">Share and print</string>
     <string name="feature_tools_scan_document">Scan document</string>
@@ -13,6 +14,8 @@
     <string name="feature_tools_scan_whiteboard">Whiteboard</string>
     <string name="feature_tools_import_images">Import images</string>
     <string name="feature_tools_import_files">Import files</string>
+    <string name="feature_tools_form">Fill in form</string>
+    <string name="feature_tools_unlock">Unlock PDF</string>
     <string name="feature_tools_sign">Sign PDF</string>
     <string name="feature_tools_protect">Protect PDF</string>
     <string name="feature_tools_merge">Merge</string>
@@ -56,11 +59,75 @@
     <string name="feature_tools_error_unreadable">This file can\'t be read. It may be damaged or in a format Scanova doesn\'t support.</string>
     <!-- %1$s is a file name. -->
     <string name="feature_tools_error_unreadable_named">“%1$s” can\'t be read. It may be damaged or in a format Scanova doesn\'t support.</string>
-    <string name="feature_tools_error_password">This PDF is protected with a password. Remove the password in another app, then import it again.</string>
+    <string name="feature_tools_error_password">This PDF is locked with a password, and this phone\'s Android can\'t unlock it. Remove the password in another app, then import it again.</string>
     <!-- %1$s is a file name. -->
-    <string name="feature_tools_error_password_named">“%1$s” is protected with a password. Remove the password in another app, then import it again.</string>
+    <string name="feature_tools_error_password_named">“%1$s” is locked with a password, and this phone\'s Android can\'t unlock it. Remove the password in another app, then import it again.</string>
+    <!-- The password was asked for and not given. -->
+    <string name="feature_tools_error_locked">This PDF is locked with a password, so it was not imported.</string>
+    <!-- %1$s is a file name. -->
+    <string name="feature_tools_error_locked_named">“%1$s” is locked with a password, so it was not imported.</string>
+    <string name="feature_tools_error_field_refused">This field doesn\'t take that. Check what the form asks for here.</string>
     <string name="feature_tools_error_needs_android_11">This document was added on another device. Working with its pages needs Android 11 or later on this phone.</string>
     <string name="feature_tools_error_too_large">This is too large for the memory of this phone. Try fewer or smaller files.</string>
+
+    <!-- Password of a locked PDF -->
+    <string name="feature_tools_locked_title">This PDF is locked</string>
+    <string name="feature_tools_locked_body">Type its password to open it. The password is used once and not kept.</string>
+    <!-- %1$s is a file name. -->
+    <string name="feature_tools_locked_body_named">Type the password of “%1$s” to open it. The password is used once and not kept.</string>
+    <string name="feature_tools_locked_password">Password of the PDF</string>
+    <string name="feature_tools_locked_wrong">That password doesn\'t open this PDF. Try again.</string>
+    <string name="feature_tools_locked_unlock">Unlock PDF</string>
+    <string name="feature_tools_locked_skip">Skip this file</string>
+
+    <!-- Fill in form -->
+    <string name="feature_tools_form_start_title">Fill in a PDF form</string>
+    <string name="feature_tools_form_start_body">Tap the fields and type. The filled-in form is saved as a new document; the PDF you choose stays as it is.</string>
+    <string name="feature_tools_form_choose_file">Choose a PDF</string>
+    <string name="feature_tools_form_choose_document">Use a document from Scanova</string>
+    <string name="feature_tools_form_choose_other">Choose another PDF</string>
+    <string name="feature_tools_form_pick_hint">Choose a form you filled in before, or a PDF that was uploaded on the website.</string>
+    <string name="feature_tools_form_opening">Looking for fields…</string>
+    <string name="feature_tools_form_saving">Saving the form…</string>
+    <!-- Title of a filled-in form whose file has no name; %1$s is today\'s date. -->
+    <string name="feature_tools_form_default_title">Form %1$s</string>
+    <!-- Title of the filled-in copy of a document; %1$s is that document\'s title. -->
+    <string name="feature_tools_form_copy_title">%1$s – filled in</string>
+    <!-- The PDF has no fields -->
+    <string name="feature_tools_form_none_title">No fields in this PDF</string>
+    <string name="feature_tools_form_none_body">It has nothing to tap and fill in, like a paper form that was scanned. You can write on its pages instead: add text, ticks and your signature where you need them.</string>
+    <string name="feature_tools_form_write_on">Write on the pages</string>
+    <string name="feature_tools_form_adobe_title">Only Adobe Reader opens this form</string>
+    <string name="feature_tools_form_adobe_body">It is made in a special format (XFA) that other apps can\'t show. Ask the sender for a normal PDF.</string>
+    <string name="feature_tools_form_old_title">Fields need a newer Android</string>
+    <string name="feature_tools_form_old_body">Filling in the fields of a PDF needs Android 12 with up-to-date system updates. You can write on its pages instead: add text, ticks and your signature where you need them.</string>
+    <!-- The pages. %1$d is the page number, %2$d the number of pages. -->
+    <string name="feature_tools_form_page_short">%1$d / %2$d</string>
+    <string name="feature_tools_form_page_description">Page %1$d of %2$d</string>
+    <!-- Name of a field that has none in the PDF; %1$d is its position in the form. -->
+    <string name="feature_tools_form_field_number">Field %1$d</string>
+    <!-- Read by screen readers as what is in a field. -->
+    <string name="feature_tools_form_field_signature">For a signature</string>
+    <string name="feature_tools_form_field_ticked">Ticked</string>
+    <string name="feature_tools_form_field_not_ticked">Not ticked</string>
+    <string name="feature_tools_form_field_empty">Empty</string>
+    <!-- The bar below the page -->
+    <string name="feature_tools_form_hint">Tap a green field, or go through them one by one.</string>
+    <string name="feature_tools_form_start">Start with the first field</string>
+    <string name="feature_tools_form_save_hint">Tap a field to go on. Saving makes a new document.</string>
+    <string name="feature_tools_form_save">Save form</string>
+    <string name="feature_tools_form_save_and_sign">Save and sign</string>
+    <string name="feature_tools_form_signature_hint">Save the form first, then put your signature here.</string>
+    <!-- %1$d characters typed out of %2$d. -->
+    <string name="feature_tools_form_max_length">%1$d of %2$d characters</string>
+    <!-- %1$d is a field\'s position, %2$d the number of fields. -->
+    <string name="feature_tools_form_position">%1$d of %2$d</string>
+    <string name="feature_tools_form_previous">Previous field</string>
+    <string name="feature_tools_form_next">Next field</string>
+    <string name="feature_tools_form_leave_title">Leave without saving?</string>
+    <string name="feature_tools_form_leave_body">What you filled in will be lost.</string>
+    <string name="feature_tools_form_leave_confirm">Leave</string>
+    <string name="feature_tools_form_leave_dismiss">Keep filling in</string>
 
     <!-- Document picker -->
     <string name="feature_tools_picker_search">Search documents</string>
@@ -182,7 +249,16 @@
     <string name="feature_tools_import_title">Imported %1$s</string>
     <string name="feature_tools_import_files_hint_title">Choose files</string>
     <string name="feature_tools_import_files_hint">Pick PDFs or pictures. Each PDF becomes a document. Pictures go to the scanner, which finds, trims and straightens the page in each.</string>
+    <string name="feature_tools_unlock_hint_title">Choose locked PDFs</string>
+    <string name="feature_tools_unlock_hint">You need the password. The PDF is added to your documents without it, so it opens without asking. The file you choose stays locked.</string>
     <string name="feature_tools_import_choose_files">Choose files</string>
+    <!-- The picked PDF has fields -->
+    <string name="feature_tools_import_form_title">This PDF is a form</string>
+    <string name="feature_tools_import_form_body">You can fill in its fields now, or import it as it is.</string>
+    <!-- %1$s is a file name. -->
+    <string name="feature_tools_import_form_body_named">You can fill in the fields of “%1$s” now, or import it as it is.</string>
+    <string name="feature_tools_import_form_fill_in">Fill in form</string>
+    <string name="feature_tools_import_form_just_import">Import as it is</string>
     <string name="feature_tools_import_working">Importing…</string>
     <string name="feature_tools_import_preparing">Preparing…</string>
     <plurals name="feature_tools_import_scan_pictures">

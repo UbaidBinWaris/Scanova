@@ -64,6 +64,7 @@ internal class DocumentList(documents: DocumentRepository, scope: CoroutineScope
 /** First pages of documents as small bitmaps, for pickers. Cached per screen. */
 internal class CoverLoader @Inject constructor(
     private val documents: DocumentRepository,
+    private val builder: DocumentBuilder,
     private val dispatchers: AppDispatchers,
 ) {
     private val cache = object : LruCache<String, Bitmap>(CACHE_BYTES) {
@@ -80,6 +81,17 @@ internal class CoverLoader @Inject constructor(
             }.getOrNull()
         } ?: return null
         cache.put(documentId, bitmap)
+        return bitmap
+    }
+
+    /** Page [index] (0-based) of a document, as small as a cover. */
+    suspend fun page(documentId: String, index: Int): Bitmap? {
+        if (index == 0) return cover(documentId)
+        val key = "$documentId/$index"
+        cache.get(key)?.let { return it }
+        val page = builder.loadPage(documentId, index) ?: return null
+        val bitmap = withContext(dispatchers.default) { runCatching { ExportBitmaps.fitWithin(page, COVER_LONG_EDGE) }.getOrNull() } ?: return null
+        cache.put(key, bitmap)
         return bitmap
     }
 

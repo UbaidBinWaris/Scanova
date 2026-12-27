@@ -6,6 +6,8 @@
     <string name="core_designsystem_action_cancel">Cancel</string>
     <string name="core_designsystem_action_save">Save</string>
     <string name="core_designsystem_action_close">Close</string>
+    <!-- Confirms the day chosen in a calendar. -->
+    <string name="core_designsystem_day_confirm">Choose this day</string>
     <string name="core_designsystem_loading">Loading…</string>
     <string name="core_designsystem_password_show">Show password</string>
     <string name="core_designsystem_password_hide">Hide password</string>

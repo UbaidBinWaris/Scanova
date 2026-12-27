@@ -53,6 +53,18 @@ class HeatmapDecoderTest {
     }
 
     @Test
+    fun `two faint corners mean no page`() {
+        // What the model answers to a business card that fills the whole picture.
+        assertNull(
+            HeatmapDecoder.decode(
+                maps(Triple(5.0, 2.0, 0.08f), Triple(61.0, 41.0, 0.31f), Triple(59.0, 45.0, 0.06f), Triple(6.0, 45.0, 0.38f)),
+                count = 4,
+                size = size,
+            ),
+        )
+    }
+
+    @Test
     fun `a corner the model never sees means no page`() {
         assertNull(
             HeatmapDecoder.decode(

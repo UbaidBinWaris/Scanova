@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import android.system.ErrnoException
 import android.util.LruCache
 import app.scanova.core.common.coroutines.AppDispatchers
 import app.scanova.core.common.result.AppResult
@@ -16,6 +17,7 @@ import app.scanova.core.data.export.ExportBitmaps
 import app.scanova.core.data.export.PdfPages
 import app.scanova.core.data.export.PdfRenderSizing
 import app.scanova.core.data.export.PixelSize
+import app.scanova.core.data.forms.PdfForm
 import app.scanova.core.data.model.PageEdit
 import app.scanova.core.data.pdf.PdfWriter
 import app.scanova.core.data.scan.PdfProducer
@@ -70,14 +72,33 @@ internal class DocumentBuilder @Inject constructor(
         }
     }
 
-    /** Every page of a PDF the user picked, drawn at 200 dpi (long edge at most 3000 px). */
-    suspend fun stagePdf(uri: Uri, onPage: (done: Int, total: Int) -> Unit): List<PageDraft> {
+    /**
+     * Every page of a PDF the user picked, drawn at 200 dpi (long edge at most 3000 px).
+     * Fails with [ToolError.PasswordProtected] when it is locked and [password] is missing or wrong.
+     */
+    suspend fun stagePdf(uri: Uri, password: String? = null, onPage: (done: Int, total: Int) -> Unit): List<PageDraft> {
         val name = displayName(uri)
-        val pdf = withContext(dispatchers.io) { openPickedPdf(uri, name) }
+        val pdf = withContext(dispatchers.io) { openPickedPdf(uri, name, password) }
         return pdf.use { pages ->
             if (pages.pageCount == 0) throw ToolException(ToolError.Unreadable(name))
-            renderPages(pages, listOf((0 until pages.pageCount).toList()), name, onPage).single()
+            renderPages(pages.artist(), listOf((0 until pages.pageCount).toList()), name, onPage).single()
         }
+    }
+
+    /** A PDF the user picked, in memory. */
+    suspend fun readPdf(uri: Uri): ByteArray = withContext(dispatchers.io) { readPickedFile(uri, displayName(uri)) }
+
+    /** The PDF of a saved document, in memory only. */
+    suspend fun readStoredPdf(documentId: String): ByteArray = documents.readPdf(documentId) { it.readBytes() }.orThrow()
+
+    /**
+     * Saves a filled-in form as a new document; returns its id. Its pages show what was
+     * filled in, and its PDF is the form itself: sharp, and it can be filled in further.
+     */
+    suspend fun createFromForm(form: PdfForm, title: String, onPage: (done: Int, total: Int) -> Unit): String {
+        val artist = PageArtist(form::pointSize, form::render)
+        val pages = renderPages(artist, listOf((0 until form.pageCount).toList()), null, onPage).single()
+        return create(title, pages) { output, _ -> form.write(output) }
     }
 
     /**
@@ -110,13 +131,16 @@ internal class DocumentBuilder @Inject constructor(
             }
         }
         val pdf = openStoredPdf(documentId)
-        return pdf.use { pages -> renderPages(pages, parts ?: listOf((0 until pages.pageCount).toList()), null, onPage) }
+        return pdf.use { pages -> renderPages(pages.artist(), parts ?: listOf((0 until pages.pageCount).toList()), null, onPage) }
     }
 
-    /** Creates a document from staged [pages]; returns its id. Discards the pages when it fails. */
-    suspend fun create(title: String, pages: List<PageDraft>): String {
+    /**
+     * Creates a document from staged [pages]; returns its id. Discards the pages when it fails.
+     * [writePdf] writes its PDF; without it the PDF is made of the pages.
+     */
+    suspend fun create(title: String, pages: List<PageDraft>, writePdf: PdfProducer? = null): String {
         val now = clock.now()
-        return when (val created = editor.createDocument(title, now, pages, pdfProducer(pages, title, now))) {
+        return when (val created = editor.createDocument(title, now, pages, writePdf ?: pdfProducer(pages, title, now))) {
             is AppResult.Success -> created.value
             is AppResult.Failure -> {
                 withContext(NonCancellable) { editor.discard(pages) }
@@ -127,6 +151,45 @@ internal class DocumentBuilder @Inject constructor(
 
     suspend fun discard(pages: Collection<PageDraft>) {
         if (pages.isNotEmpty()) withContext(NonCancellable) { editor.discard(pages) }
+    }
+
+    /**
+     * Hands every page of a saved document, a JPEG, to [read], one after the other. A document whose
+     * pages are not on this phone has its PDF drawn instead (Android 11+). Nothing is stored.
+     * Only the first [most] pages are handed over.
+     */
+    suspend fun <T> readPages(documentId: String, most: Int = Int.MAX_VALUE, read: suspend (jpeg: ByteArray) -> T): List<T> {
+        val stored = editor.pages(documentId).orThrow()
+        if (stored.isNotEmpty()) return stored.take(most).map { read(editor.loadImage(it.image).orThrow()) }
+        return openStoredPdf(documentId).use { pdf ->
+            val artist = pdf.artist()
+            (0 until minOf(pdf.pageCount, most)).map { index ->
+                currentCoroutineContext().ensureActive()
+                read(withContext(dispatchers.default) { renderPage(artist, index, null) }.first)
+            }
+        }
+    }
+
+    /** One page of a saved document, large enough to read when zoomed in; null when it cannot be shown. */
+    suspend fun loadPage(documentId: String, index: Int): Bitmap? = try {
+        val stored = editor.pages(documentId).orThrow()
+        if (stored.isNotEmpty()) {
+            val jpeg = editor.loadImage(stored[index].image).orThrow()
+            withContext(dispatchers.default) { ExportBitmaps.decodeAtLeast(jpeg, PAGE_LONG_EDGE) }
+        } else {
+            openStoredPdf(documentId).use { pdf ->
+                withContext(dispatchers.default) {
+                    val points = pdf.pointSize(index)
+                    pdf.render(index, PdfRenderSizing.pixelSize(points.width, points.height, PdfRenderSizing.IMPORT_DPI, PAGE_LONG_EDGE))
+                }
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    } catch (e: OutOfMemoryError) {
+        null
     }
 
     /** Small images of a saved document's pages, for choosing pages (e.g. to split). */
@@ -171,8 +234,13 @@ internal class DocumentBuilder @Inject constructor(
         return PageDraft(id = id, image = handle, width = size.width, height = size.height, ocrText = "", edit = edit)
     }
 
+    /** What draws the pages of an open PDF: their size in points, and page by number at a size in pixels. */
+    private class PageArtist(val pointSize: (page: Int) -> PixelSize, val draw: (page: Int, size: PixelSize) -> Bitmap)
+
+    private fun PdfPages.artist() = PageArtist(::pointSize, ::render)
+
     private suspend fun renderPages(
-        pdf: PdfPages,
+        pdf: PageArtist,
         parts: List<List<Int>>,
         fileName: String?,
         onPage: (Int, Int) -> Unit,
@@ -195,10 +263,10 @@ internal class DocumentBuilder @Inject constructor(
         }
     }
 
-    private fun renderPage(pdf: PdfPages, index: Int, fileName: String?): Pair<ByteArray, PixelSize> {
+    private fun renderPage(pdf: PageArtist, index: Int, fileName: String?): Pair<ByteArray, PixelSize> {
         val bitmap = try {
             val points = pdf.pointSize(index)
-            pdf.render(
+            pdf.draw(
                 index,
                 PdfRenderSizing.pixelSize(
                     points.width,
@@ -232,7 +300,7 @@ internal class DocumentBuilder @Inject constructor(
     }
 
     /** Opens a PDF the user picked. Throws [ToolException] when it cannot be read. */
-    private fun openPickedPdf(uri: Uri, name: String?): PdfPages {
+    private fun openPickedPdf(uri: Uri, name: String?, password: String?): PdfPages {
         val descriptor = try {
             context.contentResolver.openFileDescriptor(uri, "r")
         } catch (e: FileNotFoundException) {
@@ -240,46 +308,32 @@ internal class DocumentBuilder @Inject constructor(
         } catch (e: SecurityException) {
             null
         } ?: throw ToolException(ToolError.Unreadable(name))
-        return try {
-            PdfPages.open(descriptor)
-        } catch (e: SecurityException) {
-            throw ToolException(ToolError.PasswordProtected(name), e)
-        } catch (e: IOException) {
-            throw ToolException(ToolError.Unreadable(name), e)
-        } catch (e: IllegalArgumentException) {
-            // Some providers hand out a pipe, which PdfRenderer cannot seek in: read the file into memory instead.
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw ToolException(ToolError.Unreadable(name), e)
-            val bytes = try {
-                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            } catch (io: IOException) {
-                null
-            } catch (oom: OutOfMemoryError) {
-                throw ToolException(ToolError.TooLarge, oom)
-            } ?: throw ToolException(ToolError.Unreadable(name), e)
-            openInMemory(bytes, name)
+        return opening(name) {
+            try {
+                PdfPages.open(descriptor, password)
+            } catch (e: IllegalArgumentException) {
+                // Some providers hand out a pipe, which Android's PDF reader cannot seek in: read the file into memory instead.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw e
+                PdfPages.fromMemory(readPickedFile(uri, name), password)
+            }
         }
     }
+
+    private fun readPickedFile(uri: Uri, name: String?): ByteArray = try {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+    } catch (e: IOException) {
+        null
+    } catch (e: SecurityException) {
+        null
+    } catch (e: OutOfMemoryError) {
+        throw ToolException(ToolError.TooLarge, e)
+    } ?: throw ToolException(ToolError.Unreadable(name))
 
     /** Opens the stored PDF of a document, in memory only. */
     private suspend fun openStoredPdf(documentId: String): PdfPages {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw ToolException(ToolError.NeedsNewerAndroid)
-        val bytes = documents.readPdf(documentId) { it.readBytes() }.orThrow()
-        return withContext(dispatchers.default) { openInMemory(bytes, null) }
-    }
-
-    private fun openInMemory(bytes: ByteArray, name: String?): PdfPages {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw ToolException(ToolError.NeedsNewerAndroid)
-        return try {
-            PdfPages.fromMemory(bytes)
-        } catch (e: SecurityException) {
-            throw ToolException(ToolError.PasswordProtected(name), e)
-        } catch (e: IOException) {
-            throw ToolException(ToolError.Unreadable(name), e)
-        } catch (e: IllegalArgumentException) {
-            throw ToolException(ToolError.Unreadable(name), e)
-        } catch (e: android.system.ErrnoException) {
-            throw ToolException(ToolError.Unreadable(name), e)
-        }
+        val bytes = readStoredPdf(documentId)
+        return withContext(dispatchers.default) { opening(null) { PdfPages.fromMemory(bytes) } }
     }
 
     private fun <T> AppResult<T>.orThrow(): T = when (this) {
@@ -299,7 +353,21 @@ internal class DocumentBuilder @Inject constructor(
         private const val PAGE_QUALITY = 85
         private const val THUMBNAIL_LONG_EDGE = 360
         private const val THUMBNAIL_DPI = 60
+        private const val PAGE_LONG_EDGE = 1800
     }
+}
+
+/** Runs [open] on a PDF called [name] and turns what Android throws at it into a [ToolError]. */
+internal fun <T> opening(name: String?, open: () -> T): T = try {
+    open()
+} catch (e: SecurityException) {
+    throw ToolException(ToolError.PasswordProtected(name), e)
+} catch (e: IOException) {
+    throw ToolException(ToolError.Unreadable(name), e)
+} catch (e: IllegalArgumentException) {
+    throw ToolException(ToolError.Unreadable(name), e)
+} catch (e: ErrnoException) {
+    throw ToolException(ToolError.Unreadable(name), e)
 }
 
 /** Builds a document's PDF from staged pages, in order, each page one JPEG. */

@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.scanova.core.designsystem.component.DayPickerDialog
 import app.scanova.core.designsystem.component.PrimaryButton
 import app.scanova.core.designsystem.component.QuietButton
 import app.scanova.core.designsystem.component.SecondaryButton
@@ -47,7 +48,6 @@ import app.scanova.feature.documents.R
 import app.scanova.feature.documents.common.ChipLabel
 import app.scanova.feature.documents.common.ChipLabelMaxWidth
 import app.scanova.feature.documents.common.ChoiceChips
-import app.scanova.feature.documents.common.DayPickerDialog
 import app.scanova.feature.documents.common.formatDay
 import app.scanova.feature.documents.common.typeLabel
 import java.time.LocalDate

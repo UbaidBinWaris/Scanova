@@ -42,7 +42,7 @@ export function useUploads(): Uploads & { readonly items: readonly UploadItem[] 
 function browserQueue(queryClient: QueryClient, maxBytes: number): UploadQueue {
   let refreshedAt = 0;
   return new UploadQueue({
-    prepare: (file) => prepareUpload(file, maxBytes),
+    prepare: (file, password) => prepareUpload(file, maxBytes, password),
     create: async (upload, folder) => {
       const result = await createDocument({
         id: crypto.randomUUID(),

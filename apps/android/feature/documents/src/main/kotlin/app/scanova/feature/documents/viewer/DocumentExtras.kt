@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContactPage
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -40,7 +41,9 @@ import app.scanova.core.designsystem.component.raisedCardColor
 import app.scanova.core.designsystem.theme.IconSizes
 import app.scanova.core.designsystem.theme.MinTouchTarget
 import app.scanova.core.designsystem.theme.Spacing
+import app.scanova.core.ml.insight.DocumentType
 import app.scanova.feature.documents.R
+import app.scanova.feature.documents.common.documentType
 import app.scanova.feature.documents.common.hairline
 import app.scanova.feature.documents.common.rememberToday
 import app.scanova.feature.documents.common.reminderLine
@@ -54,10 +57,12 @@ internal class ExtrasActions(
     val onDismissSuggestion: () -> Unit,
     val onTurnOnNotifications: () -> Unit,
     val onEditNote: () -> Unit,
+    val onAddContact: () -> Unit,
 )
 
 /**
- * The document's reminder, or the date the phone found on it, and its note. Nothing at all
+ * The document's reminder, or the date the phone found on it, its note, and for a business
+ * card the way to the contacts. Nothing at all
  * for a document without any: the page below needs the room.
  */
 @Composable
@@ -66,7 +71,8 @@ internal fun DocumentExtras(document: Document, notificationsOff: Boolean, enabl
     val reminder = document.reminder
     // A date that has passed since it was read is no use as a reminder.
     val suggestion = document.suggestedReminder?.takeIf { it.date >= today }
-    if (reminder == null && suggestion == null && document.note.isEmpty()) return
+    val isCard = documentType(document) == DocumentType.BUSINESS_CARD
+    if (reminder == null && suggestion == null && document.note.isEmpty() && !isCard) return
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -74,6 +80,10 @@ internal fun DocumentExtras(document: Document, notificationsOff: Boolean, enabl
         border = hairline(),
     ) {
         Column {
+            if (isCard) {
+                CardRow(enabled, actions.onAddContact)
+                if (reminder != null || suggestion != null || document.note.isNotEmpty()) RowDivider()
+            }
             if (reminder != null) {
                 ReminderRow(reminder, reminder.stateOn(today), reminderLine(LocalResources.current, reminder, today), enabled, actions)
                 if (notificationsOff) NotificationsOffRow(actions.onTurnOnNotifications)
@@ -81,9 +91,7 @@ internal fun DocumentExtras(document: Document, notificationsOff: Boolean, enabl
                 SuggestionRow(reminderLine(LocalResources.current, suggestion, today), enabled, actions)
             }
             if (document.note.isNotEmpty()) {
-                if (reminder != null || suggestion != null) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                }
+                if (reminder != null || suggestion != null) RowDivider()
                 ExtrasRow(
                     icon = Icons.AutoMirrored.Rounded.StickyNote2,
                     text = document.note,
@@ -95,6 +103,16 @@ internal fun DocumentExtras(document: Document, notificationsOff: Boolean, enabl
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun RowDivider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+@Composable
+private fun CardRow(enabled: Boolean, onAddContact: () -> Unit) {
+    ExtrasRow(icon = Icons.Rounded.ContactPage, text = stringResource(R.string.feature_documents_card), enabled = enabled) {
+        QuietButton(text = stringResource(R.string.feature_documents_card_add), onClick = onAddContact, enabled = enabled)
     }
 }
 

@@ -119,6 +119,12 @@ of a full-size resize, and falls back to the peak where a corner stays below 0.3
 so a faint corner still yields a page. That scored the same 0.989 at a third of
 the time.
 
+Only one corner may be faint (2026-12-27). On pictures without a page edge
+(screenshots, rendered pages, a card that fills the picture) the model still
+guesses faintly at corners, and joining the guesses cut the picture to a strip.
+Of 30 pictures the pages all had four corners above 0.3, the others at most two;
+the official decoding, which needs all four, finds every SmartDoc frame.
+
 ### Flattening (Book100, 100 real book photos)
 
 | Pipeline | MS-SSIM | SSIM | Seconds | Peak RAM |

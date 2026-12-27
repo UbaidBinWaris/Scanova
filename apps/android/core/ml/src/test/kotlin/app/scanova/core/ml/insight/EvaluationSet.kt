@@ -936,4 +936,84 @@ internal val EVALUATION_SET: List<Sample> = listOf(
         4L>
         """,
     ),
+    // ── Business cards ──────────────────────────────────────────────────
+    Sample(
+        "company card with every detail",
+        DocumentType.BUSINESS_CARD,
+        "Business card – Sara Malik",
+        """
+        NORTHWIND TRADERS (PVT) LTD
+        SARA MALIK
+        Senior Marketing Manager
+        Tel: +92 21 3456 7890
+        Mob: +92 300 1234567
+        sara.malik@northwind.com.pk
+        www.northwind.com.pk
+        Office 12, 3rd Floor, Dolmen Tower
+        Clifton, Karachi
+        """,
+    ),
+    Sample(
+        "doctor's card",
+        DocumentType.BUSINESS_CARD,
+        "Business card – Dr. Ayesha Khan",
+        """
+        Dr. Ayesha Khan, MBBS, FCPS
+        Consultant Cardiologist
+        Shifa Heart Clinic
+        Appointments 051-1234567
+        ayesha.khan@shifaheart.pk
+        Sector H-8, Islamabad
+        """,
+    ),
+    Sample(
+        "freelancer's card without a company",
+        DocumentType.BUSINESS_CARD,
+        "Business card – Omar Farooq",
+        """
+        Omar Farooq
+        Photographer
+        omar@lightbox.studio
+        www.lightbox.studio
+        0300 7654321
+        """,
+    ),
+    Sample(
+        "shop card without a person",
+        DocumentType.BUSINESS_CARD,
+        "Business card – Al Noor Electronics",
+        """
+        AL NOOR ELECTRONICS
+        Sales & Service
+        Shop 4, Hall Road, Lahore
+        042-37351234
+        info@alnoorelectronics.pk
+        www.alnoorelectronics.pk
+        """,
+    ),
+    Sample(
+        "start-up card",
+        DocumentType.BUSINESS_CARD,
+        "Business card – Lena Hoffmann",
+        """
+        lena hoffmann
+        co-founder & product
+        lena@parcelbee.app
+        +49 170 5550123
+        parcelbee.app
+        """,
+    ),
+    Sample(
+        "business card of a workshop",
+        DocumentType.BUSINESS_CARD,
+        "Business card – Peter Novak",
+        """
+        NOVAK WOODWORKS
+        Peter Novak, Owner
+        Custom furniture and repairs
+        Mobile 0412 555 019
+        peter@novakwoodworks.com.au
+        Unit 5, 28 Harbour Road
+        """,
+    ),
 ).map { it.copy(text = it.text.trimIndent()) }

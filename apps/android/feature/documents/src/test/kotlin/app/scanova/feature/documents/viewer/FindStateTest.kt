@@ -1,7 +1,5 @@
 package app.scanova.feature.documents.viewer
 
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -37,16 +35,5 @@ class FindStateTest {
     fun `no text is only said once every page was read`() {
         assertTrue(FindState("bill").updated(progress(anyText = false)).anyText)
         assertFalse(FindState("bill").updated(progress(anyText = false, done = true)).anyText)
-    }
-
-    @Test
-    fun `a zoomed page moves to a found word, as far as its edges allow`() {
-        val page = Size(1000f, 1400f)
-        val viewport = Size(1000f, 1800f)
-        val zoomed = PageTransform(scale = 3f)
-        val inTheMiddle = zoomed.centeredOn(0.4f, 0.6f, page, viewport).offset
-        assertEquals(300f, inTheMiddle.x, 0.01f)
-        assertEquals(-420f, inTheMiddle.y, 0.01f)
-        assertEquals(Offset(1000f, 1200f), zoomed.centeredOn(0f, 0f, page, viewport).offset)
     }
 }

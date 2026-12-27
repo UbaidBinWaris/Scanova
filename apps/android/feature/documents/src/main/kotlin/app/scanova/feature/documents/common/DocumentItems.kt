@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.ContactPage
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.Folder
@@ -288,6 +289,7 @@ internal fun typeLabel(type: DocumentType): String = stringResource(
         DocumentType.BANK_STATEMENT -> R.string.feature_documents_type_bank_statement
         DocumentType.PRESCRIPTION -> R.string.feature_documents_type_prescription
         DocumentType.TICKET -> R.string.feature_documents_type_ticket
+        DocumentType.BUSINESS_CARD -> R.string.feature_documents_type_business_card
         // Never a tag (fromTags does not return it); named only for completeness.
         DocumentType.OTHER -> R.string.feature_documents_type_other
     },
@@ -304,6 +306,7 @@ private fun typeIcon(type: DocumentType): ImageVector = when (type) {
     DocumentType.BANK_STATEMENT -> Icons.Rounded.AccountBalance
     DocumentType.PRESCRIPTION -> Icons.Rounded.Medication
     DocumentType.TICKET -> Icons.Rounded.ConfirmationNumber
+    DocumentType.BUSINESS_CARD -> Icons.Rounded.ContactPage
     DocumentType.OTHER -> Icons.Rounded.Description
 }
 

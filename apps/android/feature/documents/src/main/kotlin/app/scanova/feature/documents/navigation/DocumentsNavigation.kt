@@ -56,6 +56,7 @@ private fun NavController.showFilesTab() = navigate(FilesDestination) {
  * @param onShareDocuments opens the share sheet (PDF, images, long image) for one or more documents.
  * @param onExtractText shows a document's text to copy or share.
  * @param onSaveDocuments opens "Save to device" (PDF, JPEG, long JPEG or text) for one or more documents.
+ * @param onAddContact takes what a scanned business card says to the phone's contacts.
  * @param onSignIn opens sign-in (Home's "Back up" chip, sharing).
  * @param onCreateAccount opens sign-up (sharing).
  * @param onFullScreenChange a document beside its list was given the whole window, or gave it back.
@@ -74,6 +75,7 @@ fun NavGraphBuilder.documentsScreens(
     onSignIn: () -> Unit,
     onCreateAccount: () -> Unit,
     onSaveDocuments: (documentIds: List<String>) -> Unit = {},
+    onAddContact: (documentId: String) -> Unit = {},
     onFullScreenChange: (Boolean) -> Unit = {},
 ) {
     val documentBeside: @Composable (ViewerDestination, BesideDocument) -> Unit = { destination, beside ->
@@ -95,6 +97,10 @@ fun NavGraphBuilder.documentsScreens(
             onSaveDocument = { documentId ->
                 beside.onWorkingOnIt()
                 onSaveDocuments(listOf(documentId))
+            },
+            onAddContact = { documentId ->
+                beside.onWorkingOnIt()
+                onAddContact(documentId)
             },
             onPageShown = beside.onPageShown,
             beside = beside,
@@ -156,6 +162,7 @@ fun NavGraphBuilder.documentsScreens(
                 onShareDocument = { documentId -> onShareDocuments(listOf(documentId)) },
                 onExtractText = onExtractText,
                 onSaveDocument = { documentId -> onSaveDocuments(listOf(documentId)) },
+                onAddContact = onAddContact,
                 onPageShown = { page -> entry.savedStateHandle[PAGE_SHOWN] = page },
             )
         }

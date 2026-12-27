@@ -22,13 +22,17 @@ import androidx.compose.material.icons.automirrored.rounded.TextSnippet
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CoPresent
 import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.ContactPage
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -108,6 +112,15 @@ internal fun ToolsRoute(
                     ToolTile(R.string.feature_tools_read_code, Icons.Rounded.QrCodeScanner, Accent.AMBER) {
                         onTool(AppTool.READ_CODE)
                     },
+                ),
+            ),
+            ToolGroup(
+                R.string.feature_tools_group_paperwork,
+                listOf(
+                    ToolTile(R.string.feature_tools_form, Icons.Rounded.EditNote, Accent.EMERALD) { onTool(AppTool.FILL_FORM) },
+                    ToolTile(R.string.feature_tools_receipts, Icons.Rounded.TableChart, Accent.AMBER) { onTool(AppTool.RECEIPTS) },
+                    ToolTile(R.string.feature_tools_card, Icons.Rounded.ContactPage, Accent.AMBER) { onTool(AppTool.SCAN_CARD) },
+                    ToolTile(R.string.feature_tools_unlock, Icons.Rounded.LockOpen, Accent.SLATE) { onTool(AppTool.UNLOCK_PDF) },
                 ),
             ),
             ToolGroup(

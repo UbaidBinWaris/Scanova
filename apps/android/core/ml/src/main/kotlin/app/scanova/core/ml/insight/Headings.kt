@@ -111,7 +111,11 @@ internal object Headings {
             letters.isEmpty() -> word
             !first && lower in SMALL_WORDS -> word.lowercase()
             acronym -> word // HBL, PIA, KFC, PTCL, SNGPL
-            else -> word.lowercase().replaceFirstChar { it.titlecase() }
+            // "(PVT)" starts with its P.
+            else -> word.lowercase().let { small ->
+                val start = small.indexOfFirst(Char::isLetter)
+                small.substring(0, start) + small.substring(start).replaceFirstChar { it.titlecase() }
+            }
         }
     }
 

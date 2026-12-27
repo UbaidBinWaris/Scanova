@@ -77,17 +77,31 @@ class PageReader @Inject constructor(private val engine: TextEngine) {
     }
 
     /** Every word on [page] (left untouched) and where it is, in reading order. */
-    suspend fun words(page: Bitmap): List<PlacedWord> {
+    suspend fun words(page: Bitmap): List<PlacedWord> = lines(page).flatten()
+
+    /** Every line on a stored page image, word by word. Empty when there is none or it cannot be read. */
+    suspend fun lines(image: ByteArray): List<List<PlacedWord>> {
+        val bitmap = decodeForReading(image) ?: return emptyList()
+        return try {
+            lines(bitmap)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private suspend fun lines(page: Bitmap): List<List<PlacedWord>> {
         val width = page.width.toFloat()
         val height = page.height.toFloat()
-        return engine.recognize(page, 0)?.lines.orEmpty().flatMap { it.words }.map { word ->
-            PlacedWord(
-                text = word.text,
-                left = word.left / width,
-                top = word.top / height,
-                width = (word.right - word.left) / width,
-                height = (word.bottom - word.top) / height,
-            )
+        return engine.recognize(page, 0)?.lines.orEmpty().map { line ->
+            line.words.map { word ->
+                PlacedWord(
+                    text = word.text,
+                    left = word.left / width,
+                    top = word.top / height,
+                    width = (word.right - word.left) / width,
+                    height = (word.bottom - word.top) / height,
+                )
+            }
         }
     }
 

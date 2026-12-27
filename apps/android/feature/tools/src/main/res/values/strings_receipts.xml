@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tools tab -->
+    <string name="feature_tools_receipts">Receipts to Excel</string>
+
+    <!-- Choosing receipts -->
+    <string name="feature_tools_receipts_title">Receipts to spreadsheet</string>
+    <string name="feature_tools_receipts_pick_hint">Pick the receipts for the spreadsheet.</string>
+    <plurals name="feature_tools_receipts_in_library">
+        <item quantity="one">%1$d receipt in your library</item>
+        <item quantity="other">%1$d receipts in your library</item>
+    </plurals>
+    <string name="feature_tools_receipts_pick_all">Pick all</string>
+    <string name="feature_tools_receipts_read">Read receipts</string>
+    <string name="feature_tools_receipts_reading">Reading receipts…</string>
+
+    <!-- Checking what was read -->
+    <string name="feature_tools_receipts_review_title">Check the receipts</string>
+    <plurals name="feature_tools_receipts_count">
+        <item quantity="one">%1$d receipt</item>
+        <item quantity="other">%1$d receipts</item>
+    </plurals>
+    <plurals name="feature_tools_receipts_incomplete">
+        <item quantity="one">Something is missing on %1$d receipt. Tap it to fill it in.</item>
+        <item quantity="other">Something is missing on %1$d receipts. Tap them to fill it in.</item>
+    </plurals>
+    <string name="feature_tools_receipts_check_hint">The phone read these by itself. Tap a receipt to compare it with its picture.</string>
+    <!-- %1$s is a document title, %2$s says why it can\'t be read. -->
+    <string name="feature_tools_receipts_unread">%1$s: %2$s</string>
+    <string name="feature_tools_receipts_none_title">No receipts were read</string>
+    <string name="feature_tools_receipts_none_body">The documents you picked can\'t be opened right now.</string>
+    <string name="feature_tools_receipts_pick_others">Pick other documents</string>
+    <string name="feature_tools_receipts_no_shop">Shop missing</string>
+    <string name="feature_tools_receipts_no_date">Date missing</string>
+    <string name="feature_tools_receipts_no_total">Total missing</string>
+    <string name="feature_tools_receipts_no_currency">Currency missing</string>
+
+    <!-- One receipt. %1$d is its position, %2$d the number of receipts. -->
+    <string name="feature_tools_receipts_position">Receipt %1$d of %2$d</string>
+    <!-- Describes the picture; %1$s is a document title. -->
+    <string name="feature_tools_receipts_picture">Page of “%1$s”</string>
+    <string name="feature_tools_receipts_leave_out">Leave this receipt out</string>
+    <string name="feature_tools_receipts_previous">Previous</string>
+    <string name="feature_tools_receipts_next">Next</string>
+    <string name="feature_tools_receipts_date_choose">Choose a day</string>
+    <string name="feature_tools_receipts_not_an_amount">Not an amount</string>
+    <!-- Read by screen readers; %1$s is the label "Date", %2$s the day. -->
+    <string name="feature_tools_receipts_date_description">%1$s, %2$s</string>
+
+    <!-- Headings of the spreadsheet, and labels of the fields -->
+    <string name="feature_tools_receipts_sheet">Receipts</string>
+    <string name="feature_tools_receipts_date">Date</string>
+    <string name="feature_tools_receipts_shop">Shop</string>
+    <string name="feature_tools_receipts_total">Total</string>
+    <string name="feature_tools_receipts_currency">Currency</string>
+    <string name="feature_tools_receipts_document">Document</string>
+    <string name="feature_tools_receipts_sum">Sum</string>
+    <!-- Where a receipt is that is not on the first page: document title, page number. -->
+    <string name="feature_tools_receipts_document_page">%1$s, page %2$d</string>
+    <!-- Name of the file; %1$s is today\'s date. -->
+    <string name="feature_tools_receipts_file_name">Receipts %1$s</string>
+
+    <!-- Sharing and saving -->
+    <string name="feature_tools_receipts_save">Save</string>
+    <string name="feature_tools_receipts_share">Share spreadsheet</string>
+    <string name="feature_tools_receipts_saved">Spreadsheet saved</string>
+    <string name="feature_tools_receipts_save_failed">The spreadsheet couldn\'t be saved. Check that there is free space and try again.</string>
+
+    <!-- In place of a page\'s picture -->
+    <string name="feature_tools_page_missing">This page can\'t be shown right now.</string>
+</resources>

@@ -283,6 +283,55 @@ describe('UploadQueue', () => {
     expect(steps.prepare).toHaveBeenCalledTimes(2);
   });
 
+  it('asks for the password of a locked PDF, and goes on with the files after it meanwhile', async () => {
+    const { queue, steps, settled } = setUp({
+      prepare: (file, password) =>
+        file.name === 'a.pdf' && password !== 'blue tree'
+          ? Promise.reject(new UploadError('Not the password.', { needsPassword: true }))
+          : Promise.resolve(PREPARED),
+    });
+    queue.add(files('a.pdf', 'b.pdf'), 'Taxes');
+    const [locked, other] = await settled();
+    expect(locked).toMatchObject({ status: 'locked', message: null, canRetry: false });
+    expect(other).toMatchObject({ status: 'done' });
+    // The locked one does not hold up the refresh of the list.
+    expect(steps.stored.mock.calls).toEqual([[0]]);
+    // It is not finished: clearing the list keeps it.
+    queue.clearFinished();
+    expect(queue.getItems()).toHaveLength(1);
+
+    const key = locked?.key ?? 0;
+    queue.unlock(key, 'red tree');
+    expect(await settled()).toMatchObject([{ status: 'locked', message: 'Not the password.' }]);
+    queue.unlock(key, 'blue tree');
+    expect(await settled()).toMatchObject([{ status: 'done', documentId: 'document-2' }]);
+    expect(steps.create.mock.calls.map(([, folder]) => folder)).toEqual(['Taxes', 'Taxes']);
+    expect(steps.discard).not.toHaveBeenCalled();
+  });
+
+  it('forgets the password after it was used, also when the upload then fails', async () => {
+    let sent = 0;
+    const { queue, steps, settled } = setUp({
+      prepare: (_file, password) =>
+        password === undefined
+          ? Promise.reject(new UploadError('Locked.', { needsPassword: true }))
+          : Promise.resolve(PREPARED),
+      send: () => {
+        sent += 1;
+        return sent === 1 ? Promise.reject(new Error('offline')) : Promise.resolve();
+      },
+    });
+    queue.add(files('a.pdf'), null);
+    const key = (await settled())[0]?.key ?? 0;
+    queue.unlock(key, 'blue tree');
+    const [failed] = await settled();
+    expect(failed).toMatchObject({ status: 'failed', canRetry: true });
+    expect(JSON.stringify(failed)).not.toContain('blue tree');
+    queue.retry(key);
+    expect(await settled()).toMatchObject([{ status: 'locked', message: null }]);
+    expect(steps.prepare.mock.lastCall?.[1]).toBeUndefined();
+  });
+
   it('sends the person to sign in when the session has ended', async () => {
     const { queue, steps, settled } = setUp({
       send: () => Promise.reject(new UploadError('Signed out.', { sessionEnded: true })),

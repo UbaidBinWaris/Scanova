@@ -115,7 +115,7 @@ class PdfWriter(
 
         beginObject(INFO_OBJECT)
         val titleEntry = title?.takeIf { it.isNotBlank() }?.let { " /Title ${textString(it)}" }.orEmpty()
-        write("<< /Producer ${asciiString("Scanova")} /CreationDate ${asciiString(pdfDate(createdAt))}$titleEntry >>\nendobj\n")
+        write("<< /Producer ${asciiString(PdfOrigin.PRODUCER)} /CreationDate ${asciiString(pdfDate(createdAt))}$titleEntry >>\nendobj\n")
 
         val objectCount = nextObject
         val xrefOffset = position

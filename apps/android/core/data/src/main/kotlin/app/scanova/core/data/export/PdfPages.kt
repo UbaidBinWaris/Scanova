@@ -2,47 +2,35 @@ package app.scanova.core.data.export
 
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.pdf.PdfRenderer
 import android.os.Build
 import android.os.ParcelFileDescriptor
-import android.system.Os
-import android.system.OsConstants
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
 import androidx.core.graphics.createBitmap
 import java.io.Closeable
 
 /**
- * Draws the pages of a PDF into bitmaps with Android's `PdfRenderer`.
+ * Draws the pages of a PDF into bitmaps with Android's PDF reader.
  *
  * A decrypted document never touches storage: [fromMemory] puts the bytes in
  * an anonymous in-memory file (`memfd`, public API from Android 11) instead of
  * a file on disk. A PDF the user picked from their own files is opened from
  * its descriptor with [open].
  *
- * `PdfRenderer` can only have one page open at a time, hence the lock. Not
- * thread-safe beyond that; close it when done.
+ * The reader has one page open at a time, hence the lock. Not thread-safe
+ * beyond that; close it when done.
  */
-class PdfPages private constructor(private val renderer: PdfRenderer) : Closeable {
+class PdfPages private constructor(private val reader: PdfReader) : Closeable {
 
-    val pageCount: Int get() = renderer.pageCount
+    val pageCount: Int get() = synchronized(reader) { reader.pageCount }
 
     /** Size of page [index] in PDF points (1/72 inch). */
-    fun pointSize(index: Int): PixelSize = synchronized(renderer) {
-        renderer.openPage(index).use { page -> PixelSize(page.width, page.height) }
-    }
+    fun pointSize(index: Int): PixelSize = synchronized(reader) { reader.size(index) }
 
     /** Draws page [index] at exactly [size] pixels, on white (PDF pages have no background of their own). */
-    fun render(index: Int, size: PixelSize): Bitmap = synchronized(renderer) {
-        renderer.openPage(index).use { page ->
-            val bitmap = createBitmap(size.width, size.height)
-            bitmap.eraseColor(Color.WHITE)
-            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            bitmap
-        }
-    }
+    fun render(index: Int, size: PixelSize): Bitmap = synchronized(reader) { reader.render(index, size) }
 
-    override fun close() = synchronized(renderer) { renderer.close() }
+    override fun close() = synchronized(reader) { reader.close() }
 
     companion object {
         /** Whether a PDF held only in memory can be drawn on this phone (Android 11 and later). */
@@ -50,39 +38,43 @@ class PdfPages private constructor(private val renderer: PdfRenderer) : Closeabl
         val canOpenFromMemory: Boolean
             get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
+        /** Whether this phone can open a PDF that is locked, once it is given the password. */
+        val canUnlock: Boolean get() = ModernPdf.isAvailable
+
         /**
-         * Opens a PDF from a seekable [descriptor], which the renderer then owns
+         * Opens a PDF from a seekable [descriptor], which the reader then owns
          * (it is closed with this object, or right away if opening fails).
          *
-         * @throws SecurityException the PDF is password protected.
+         * @param password for a PDF that is locked; only used where [canUnlock].
+         * @throws SecurityException the PDF is locked, and [password] is missing or wrong.
          * @throws java.io.IOException the file is not a PDF or is damaged.
          * @throws IllegalArgumentException the descriptor is not seekable.
          */
-        fun open(descriptor: ParcelFileDescriptor): PdfPages {
-            val renderer = try {
-                PdfRenderer(descriptor)
+        fun open(descriptor: ParcelFileDescriptor, password: String? = null): PdfPages {
+            val reader = try {
+                // Lint cannot read the Android version out of `isAvailable`, only the version of the extension.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ModernPdf.isAvailable) {
+                    ModernPdfReader.open(descriptor, password)
+                } else {
+                    BasicPdfReader(descriptor)
+                }
             } catch (e: Exception) {
                 runCatching { descriptor.close() }
                 throw e
             }
-            return PdfPages(renderer)
+            return PdfPages(reader)
         }
 
         /** Opens PDF bytes without writing them anywhere. Same exceptions as [open]. */
         @RequiresApi(Build.VERSION_CODES.R)
-        fun fromMemory(pdf: ByteArray): PdfPages {
-            val memory = Os.memfd_create("scanova-pdf", 0)
-            val descriptor = try {
-                var written = 0
-                while (written < pdf.size) {
-                    written += Os.write(memory, pdf, written, pdf.size - written)
-                }
-                Os.lseek(memory, 0, OsConstants.SEEK_SET)
-                ParcelFileDescriptor.dup(memory)
-            } finally {
-                Os.close(memory)
-            }
-            return open(descriptor)
-        }
+        fun fromMemory(pdf: ByteArray, password: String? = null): PdfPages = open(MemoryFile.of(pdf), password)
     }
+}
+
+/** Page [index] at exactly [size] pixels, on white. */
+internal fun PdfReader.render(index: Int, size: PixelSize): Bitmap {
+    val bitmap = createBitmap(size.width, size.height)
+    bitmap.eraseColor(Color.WHITE)
+    draw(index, bitmap)
+    return bitmap
 }

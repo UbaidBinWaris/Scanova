@@ -1,4 +1,4 @@
-package app.scanova.feature.documents.viewer
+package app.scanova.core.designsystem.component
 
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.VectorConverter
@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
  * [offset] from the centre of the screen area. All positions are measured from
  * that centre, in pixels.
  */
-internal data class PageTransform(val scale: Float = 1f, val offset: Offset = Offset.Zero) {
+data class PageTransform(val scale: Float = 1f, val offset: Offset = Offset.Zero) {
 
     val isZoomed: Boolean get() = scale > ZOOMED_FROM
 
@@ -81,7 +81,7 @@ internal data class PageTransform(val scale: Float = 1f, val offset: Offset = Of
 
 /** The zoom of one page on screen, and the gestures that change it. */
 @Stable
-internal class PageZoom {
+class PageZoom {
     var transform by mutableStateOf(PageTransform())
         private set
 
@@ -114,6 +114,21 @@ internal class PageZoom {
     /** While zoomed in: moves to a spot of the page, given as fractions of its size. */
     fun show(x: Float, y: Float, scope: CoroutineScope) {
         if (isZoomed) animateTo(transform.centeredOn(x, y, page, viewport), scope)
+    }
+
+    /** Moves to a spot of the page, given as fractions of its size, zoomed in to at least [scale]. */
+    fun zoomTo(x: Float, y: Float, scale: Float, scope: CoroutineScope) {
+        val wanted = transform.scale.coerceAtLeast(scale).coerceAtMost(PageTransform.MAX_ZOOM)
+        animateTo(PageTransform(wanted).centeredOn(x, y, page, viewport), scope)
+    }
+
+    /** Back to the whole page. */
+    fun showAll(scope: CoroutineScope) = animateTo(PageTransform(), scope)
+
+    /** Where on the page (fractions of its size; outside 0..1 beside it) a position measured from the area's centre is. */
+    fun onPage(position: Offset): Offset {
+        val moved = (position - transform.offset) / transform.scale
+        return Offset(moved.x / page.width + 0.5f, moved.y / page.height + 0.5f)
     }
 
     fun reset() {
@@ -153,16 +168,19 @@ internal class PageZoom {
 
 /**
  * Pinch to zoom, drag to move around, double tap to zoom in and out, and
- * [onTap] for a single tap. At normal zoom a one-finger drag is left alone, so
+ * [onTap] for a single tap, told where, measured from the area's centre.
+ * Without [doubleTap] a tap counts at once instead of after a short wait for
+ * a second one. At normal zoom a one-finger drag is left alone, so
  * the pager turns the page; so it does when a drag starts at the page's edge.
  */
-internal fun Modifier.pageZoomGestures(zoom: PageZoom, onTap: () -> Unit): Modifier = this
-    .pointerInput(zoom) {
+fun Modifier.pageZoomGestures(zoom: PageZoom, doubleTap: Boolean = true, onTap: (position: Offset) -> Unit): Modifier = this
+    .pointerInput(zoom, doubleTap) {
         coroutineScope {
             val scope = this
+            val toggle = { position: Offset -> zoom.toggle(position - size.toSize().center, scope) }
             detectTapGestures(
-                onDoubleTap = { position -> zoom.toggle(position - size.toSize().center, scope) },
-                onTap = { onTap() },
+                onDoubleTap = toggle.takeIf { doubleTap },
+                onTap = { position -> onTap(position - size.toSize().center) },
             )
         }
     }

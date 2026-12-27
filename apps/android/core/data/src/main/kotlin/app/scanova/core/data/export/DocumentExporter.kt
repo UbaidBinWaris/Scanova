@@ -16,7 +16,10 @@ import app.scanova.core.common.util.TimeSource
 import app.scanova.core.data.documents.DocumentEditor
 import app.scanova.core.data.documents.DocumentRepository
 import app.scanova.core.data.documents.EditablePage
+import app.scanova.core.data.forms.FormOpening
+import app.scanova.core.data.forms.PdfForms
 import app.scanova.core.data.pdf.PdfExtras
+import app.scanova.core.data.pdf.PdfOrigin
 import app.scanova.core.data.pdf.PdfWord
 import app.scanova.core.data.pdf.PdfWriter
 import app.scanova.core.data.storage.ExportFiles
@@ -51,6 +54,7 @@ class DocumentExporter @Inject internal constructor(
     private val dao: DocumentDao,
     private val exports: ExportFiles,
     private val reader: PageReader,
+    private val forms: PdfForms,
     private val clock: TimeSource,
     private val dispatchers: AppDispatchers,
 ) {
@@ -117,15 +121,16 @@ class DocumentExporter @Inject internal constructor(
         pdf: PdfOptions = PdfOptions(),
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): AppResult<ExportBundle> = writeBundle(format.mimeType) { directory, names ->
+        val madeAnew = if (format == ExportFormat.PDF) sources.filter { isMadeAnew(it, quality, pdf) } else emptyList()
         val total = when (format) {
-            ExportFormat.PDF -> sources.sumOf { if (isMadeAnew(it, quality, pdf)) it.pageCount else 1 }
+            ExportFormat.PDF -> sources.sumOf { if (it in madeAnew) it.pageCount else 1 }
             ExportFormat.TEXT -> sources.size
             ExportFormat.IMAGES, ExportFormat.LONG_IMAGE -> sources.sumOf { it.pageCount }
         }
         val progress = Progress(total, onProgress)
         when (format) {
             ExportFormat.PDF -> sources.map { source ->
-                if (isMadeAnew(source, quality, pdf)) {
+                if (source in madeAnew) {
                     writeNewPdf(source, quality, pdf, directory, names, progress)
                 } else {
                     writeStoredPdf(source, directory, names, progress)
@@ -180,9 +185,26 @@ class DocumentExporter @Inject internal constructor(
      * Whether the PDF has to be put together from the pages. A document that only
      * has its PDF here is left alone unless something visible was asked for: its
      * pages would have to be drawn, and the server's copy may have its text already.
+     * So is a filled-in form: its text is text, and whoever gets it may want its fields.
      */
-    private fun isMadeAnew(source: ExportSource, quality: ImageQuality, options: PdfOptions): Boolean =
-        options.changesPages || quality != ImageQuality.HIGH || (options.selectableText && source.hasPageImages)
+    private suspend fun isMadeAnew(source: ExportSource, quality: ImageQuality, options: PdfOptions): Boolean =
+        options.changesPages || quality != ImageQuality.HIGH || (options.selectableText && source.hasPageImages && !isForm(source))
+
+    /** Only a PDF that was not made of page pictures can be one, and only that is read into memory to find out. */
+    private suspend fun isForm(source: ExportSource): Boolean {
+        if (documents.readPdf(source.documentId, PdfOrigin::isMadeOfPages).orThrow()) return false
+        val pdf = documents.readPdf(source.documentId) { it.readBytes() }.orThrow()
+        return try {
+            val opened = forms.open(pdf) as? FormOpening.Opened
+            opened?.form?.close()
+            opened != null
+        } catch (e: IOException) {
+            false
+        } catch (e: SecurityException) {
+            // Locked: it cannot be told, and the pages are here.
+            false
+        }
+    }
 
     private suspend fun writeNewPdf(
         source: ExportSource,

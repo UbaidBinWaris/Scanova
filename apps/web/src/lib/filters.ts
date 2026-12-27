@@ -10,6 +10,7 @@ export const DOCUMENT_TYPES = [
   'Invoice',
   'Bill',
   'ID card',
+  'Business card',
   'Certificate',
   'Letter',
   'Form',

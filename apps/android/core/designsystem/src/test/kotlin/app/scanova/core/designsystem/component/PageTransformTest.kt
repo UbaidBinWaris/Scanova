@@ -1,4 +1,4 @@
-package app.scanova.feature.documents.viewer
+package app.scanova.core.designsystem.component
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -62,5 +62,14 @@ class PageTransformTest {
         val rightEdge = middle.movedTo(Offset(-9_000f, 0f), page, viewport)
         assertFalse(rightEdge.canMoveSideways(-20f, page, viewport))
         assertTrue(rightEdge.canMoveSideways(20f, page, viewport))
+    }
+
+    @Test
+    fun `a zoomed page moves to a found word, as far as its edges allow`() {
+        val zoomed = PageTransform(scale = 3f)
+        val inTheMiddle = zoomed.centeredOn(0.4f, 0.6f, page, viewport).offset
+        assertEquals(300f, inTheMiddle.x, 0.01f)
+        assertEquals(-420f, inTheMiddle.y, 0.01f)
+        assertEquals(Offset(1000f, 1200f), zoomed.centeredOn(0f, 0f, page, viewport).offset)
     }
 }

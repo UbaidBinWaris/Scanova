@@ -1,4 +1,4 @@
-package app.scanova.feature.documents.common
+package app.scanova.core.designsystem.component
 
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,9 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import app.scanova.core.designsystem.R as DesignR
-import app.scanova.core.designsystem.component.QuietButton
-import app.scanova.feature.documents.R
+import app.scanova.core.designsystem.R
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -26,7 +24,7 @@ import java.time.ZoneOffset
  */
 @OptIn(ExperimentalMaterial3Api::class) // Material's date picker as a whole is.
 @Composable
-internal fun DayPickerDialog(
+fun DayPickerDialog(
     selected: LocalDate?,
     onPick: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
@@ -50,13 +48,13 @@ internal fun DayPickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             QuietButton(
-                text = stringResource(R.string.feature_documents_day_confirm),
+                text = stringResource(R.string.core_designsystem_day_confirm),
                 onClick = { day?.let(onPick) },
                 enabled = day != null && selectable.isSelectableDate(day.toMillis()),
             )
         },
         dismissButton = {
-            QuietButton(text = stringResource(DesignR.string.core_designsystem_action_cancel), onClick = onDismiss)
+            QuietButton(text = stringResource(R.string.core_designsystem_action_cancel), onClick = onDismiss)
         },
     ) {
         // Taller than a phone held sideways.

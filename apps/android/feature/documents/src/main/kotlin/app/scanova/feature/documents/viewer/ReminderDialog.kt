@@ -24,12 +24,12 @@ import app.scanova.core.data.model.ReminderKind
 import app.scanova.core.data.reminders.REMINDER_DAYS_BEFORE
 import app.scanova.core.data.reminders.usualDaysBefore
 import app.scanova.core.designsystem.R as DesignR
+import app.scanova.core.designsystem.component.DayPickerDialog
 import app.scanova.core.designsystem.component.QuietButton
 import app.scanova.core.designsystem.component.SecondaryButton
 import app.scanova.core.designsystem.theme.Spacing
 import app.scanova.feature.documents.R
 import app.scanova.feature.documents.common.ChoiceChips
-import app.scanova.feature.documents.common.DayPickerDialog
 import app.scanova.feature.documents.common.FieldTitle
 import app.scanova.feature.documents.common.formatDay
 import app.scanova.feature.documents.common.rememberToday

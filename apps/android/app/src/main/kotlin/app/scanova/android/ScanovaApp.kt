@@ -46,6 +46,7 @@ import app.scanova.feature.scan.session.CameraMode
 import app.scanova.feature.settings.navigation.navigateToSettings
 import app.scanova.feature.settings.navigation.settingsScreens
 import app.scanova.feature.tools.navigation.navigateToChooseFiles
+import app.scanova.feature.tools.navigation.navigateToContact
 import app.scanova.feature.tools.navigation.navigateToExtractText
 import app.scanova.feature.tools.navigation.navigateToImport
 import app.scanova.feature.tools.navigation.navigateToSave
@@ -158,7 +159,7 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
 
     val startTool: (AppTool) -> Unit = { tool ->
         when (tool) {
-            AppTool.ID_CARD, AppTool.SCAN_BOOK, AppTool.SCAN_WHITEBOARD -> navController.navigateToScan(tool.cameraMode())
+            AppTool.ID_CARD, AppTool.SCAN_BOOK, AppTool.SCAN_WHITEBOARD, AppTool.SCAN_CARD -> navController.navigateToScanFor(tool)
             // Gallery photos are scanned like camera photos: trimmed, straightened, enhanced, reviewed.
             AppTool.IMPORT_IMAGES -> navController.navigateToPhotoImport()
             else -> navController.navigateToTool(tool)
@@ -189,21 +190,24 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
             onSignIn = { navController.navigate(SignInDestination) },
             onCreateAccount = { navController.navigate(SignUpDestination) },
             onSaveDocuments = { documentIds -> navController.navigateToSave(documentIds) },
+            onAddContact = { documentId -> navController.navigateToContact(documentId) },
             onFullScreenChange = { readingFullScreen = it },
         )
         scanGraph(
             navController = navController,
-            onDocumentSaved = { documentId ->
+            onDocumentSaved = { documentId, forContact ->
                 // Back where the scan started, with the new document opened on top.
                 leaveScan()
                 navController.navigateToDocument(documentId)
+                // On top of that what a business card says, on its way to the contacts.
+                if (forContact) navController.navigateToContact(documentId)
             },
             onExit = leaveScan,
         )
         editorScreens(navController = navController, onDone = { navController.popBackStack() })
         toolsScreens(
             navController = navController,
-            onScan = { tool -> navController.navigateToScan(tool.cameraMode()) },
+            onScan = { tool -> navController.navigateToScanFor(tool) },
             onOpenDocument = { documentId -> navController.navigateToDocument(documentId) },
             onSignDocument = { documentId -> navController.navigateToEditor(documentId, markup = true) },
             onShareWithPeople = { documentIds -> navController.navigateToSharePeople(documentIds) },
@@ -263,12 +267,13 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
     }
 }
 
-/** What the camera scans for a tool; pages without one. */
-private fun AppTool?.cameraMode(): CameraMode = when (this) {
-    AppTool.ID_CARD -> CameraMode.ID_CARD
-    AppTool.SCAN_BOOK -> CameraMode.BOOK
-    AppTool.SCAN_WHITEBOARD -> CameraMode.WHITEBOARD
-    else -> CameraMode.DOCUMENT
+/** Opens the camera for what [tool] scans; for pages without one. */
+private fun NavController.navigateToScanFor(tool: AppTool?) = when (tool) {
+    AppTool.ID_CARD -> navigateToScan(CameraMode.ID_CARD)
+    AppTool.SCAN_BOOK -> navigateToScan(CameraMode.BOOK)
+    AppTool.SCAN_WHITEBOARD -> navigateToScan(CameraMode.WHITEBOARD)
+    AppTool.SCAN_CARD -> navigateToScan(forContact = true)
+    else -> navigateToScan()
 }
 
 /** Swaps the current screen for [route] (sign-in ⇄ sign-up), so Back returns to where both started. */

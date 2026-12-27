@@ -1,6 +1,7 @@
 import { UploadError, type PreparedUpload } from './upload';
 
-export type UploadStatus = 'waiting' | 'preparing' | 'sending' | 'done' | 'failed';
+/** `locked`: a PDF that waits for its password; the files after it go on meanwhile. */
+export type UploadStatus = 'waiting' | 'preparing' | 'sending' | 'locked' | 'done' | 'failed';
 
 /** One chosen file, as the list of uploads shows it. */
 export interface UploadItem {
@@ -9,7 +10,7 @@ export interface UploadItem {
   readonly status: UploadStatus;
   /** 0 to 1, while the file is being sent. */
   readonly share: number;
-  /** Why it failed. */
+  /** Why it failed, or why it is still locked after a password was typed. */
   readonly message: string | null;
   /** It failed on the way, not because of what is in the file: another try can help. */
   readonly canRetry: boolean;
@@ -19,7 +20,8 @@ export interface UploadItem {
 
 /** What an upload consists of; the browser's parts are passed in, so the order of things can be tested. */
 export interface UploadSteps {
-  prepare(file: File): Promise<PreparedUpload>;
+  /** Rejects with `needsPassword` when the file is locked and [password] is missing or wrong. */
+  prepare(file: File, password?: string): Promise<PreparedUpload>;
   /** Announces the document and gives its id. */
   create(upload: PreparedUpload, folder: string | null): Promise<string>;
   send(
@@ -39,6 +41,8 @@ interface Job {
   readonly file: File;
   readonly folder: string | null;
   readonly abort: AbortController;
+  /** Typed for a locked PDF; used once and then forgotten. */
+  readonly password?: string;
 }
 
 /** How often a busy server is asked again before the upload counts as failed. */
@@ -100,6 +104,17 @@ export class UploadQueue {
     void this.run();
   }
 
+  /** Tries a locked PDF with the password that was typed for it. */
+  public unlock(key: number, password: string): void {
+    const job = this.jobs.get(key);
+    if (job === undefined || this.find(key)?.status !== 'locked') {
+      return;
+    }
+    this.jobs.set(key, { ...job, password });
+    this.update(key, waiting(key, job.file.name));
+    void this.run();
+  }
+
   /** Empties the list of everything that is finished, well or not. */
   public clearFinished(): void {
     for (const item of this.items) {
@@ -131,12 +146,14 @@ export class UploadQueue {
     if (job === undefined) {
       return;
     }
+    const { password, ...withoutIt } = job;
+    this.jobs.set(key, withoutIt);
     const { signal } = job.abort;
     let prepared: PreparedUpload | null = null;
     let documentId: string | null = null;
     try {
       this.update(key, { status: 'preparing' });
-      prepared = await this.steps.prepare(job.file);
+      prepared = await this.steps.prepare(job.file, password);
       if (signal.aborted) {
         return;
       }
@@ -145,13 +162,20 @@ export class UploadQueue {
       // The file itself is not needed any more; it may be large.
       this.jobs.delete(key);
       this.update(key, { status: 'done', share: 1, documentId });
-      this.steps.stored(this.items.filter((item) => !isFinished(item)).length);
+      this.steps.stored(this.items.filter(isOnItsWay).length);
     } catch (error) {
       if (documentId !== null) {
         // Best effort: what is left behind is hidden, and the server removes it later.
         await this.steps.discard(documentId).catch(() => undefined);
       }
       if (signal.aborted) {
+        return;
+      }
+      if (error instanceof UploadError && error.options.needsPassword === true) {
+        this.update(key, {
+          status: 'locked',
+          message: password === undefined ? null : error.message,
+        });
         return;
       }
       this.update(key, {
@@ -229,6 +253,11 @@ function aborted(signal: AbortSignal): Promise<void> {
 
 export function isFinished(item: UploadItem): boolean {
   return item.status === 'done' || item.status === 'failed';
+}
+
+/** Goes on by itself, unlike a locked PDF, which waits for the person. */
+export function isOnItsWay(item: UploadItem): boolean {
+  return !isFinished(item) && item.status !== 'locked';
 }
 
 function waiting(key: number, name: string): UploadItem {

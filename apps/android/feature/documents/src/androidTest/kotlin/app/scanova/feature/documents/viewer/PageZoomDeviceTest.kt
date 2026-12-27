@@ -21,6 +21,9 @@ import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.scanova.core.designsystem.component.PageTransform
+import app.scanova.core.designsystem.component.PageZoom
+import app.scanova.core.designsystem.component.pageZoomGestures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

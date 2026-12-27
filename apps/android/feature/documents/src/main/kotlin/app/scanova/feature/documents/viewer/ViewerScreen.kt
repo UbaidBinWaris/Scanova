@@ -116,6 +116,7 @@ import kotlinx.coroutines.launch
  * actions on it at the bottom (edit, share, text, more).
  *
  * @param onSaveDocument opens "Save to device" for the document (PDF, JPEG, long JPEG or text).
+ * @param onAddContact takes what a business card says to the phone's contacts.
  * @param onPageShown the page that is being read, counted from 0.
  * @param beside set when the document is shown next to a list instead of on a screen of its own.
  */
@@ -127,6 +128,7 @@ internal fun ViewerRoute(
     onShareDocument: (documentId: String) -> Unit,
     onExtractText: (documentId: String) -> Unit,
     onSaveDocument: (documentId: String) -> Unit,
+    onAddContact: (documentId: String) -> Unit,
     onPageShown: (page: Int) -> Unit,
     beside: BesideDocument? = null,
     viewModel: ViewerViewModel = hiltViewModel<ViewerViewModel, ViewerViewModel.Factory> { it.create(destination) },
@@ -274,6 +276,7 @@ internal fun ViewerRoute(
                                 onDismissSuggestion = viewModel::onDismissSuggestion,
                                 onTurnOnNotifications = notificationAccess.turnOn,
                                 onEditNote = { viewModel.onShowDialog(ViewerDialog.NOTE) },
+                                onAddContact = { onAddContact(document.id) },
                             ),
                             onRetryUpload = viewModel::onRetryUpload,
                         )

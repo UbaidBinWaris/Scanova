@@ -17,6 +17,7 @@ enum class DocumentType(val id: String, val tag: String?) {
     BANK_STATEMENT("bank_statement", "Bank statement"),
     PRESCRIPTION("prescription", "Prescription"),
     TICKET("ticket", "Ticket"),
+    BUSINESS_CARD("business_card", "Business card"),
 
     /** Nothing recognisable: no tag, the title comes from the heading. */
     OTHER("other", null),
