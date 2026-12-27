@@ -1,29 +1,16 @@
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
-import type * as PdfJsModule from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { pdfJsForTests } from './test-pdfjs';
 import { blankPdf, withoutPassword, type OpenPdf } from './unlock-pdf';
 
 /** What the sample form was locked with. */
 const PASSWORD = 'blue tree';
 
-/** The build of pdf.js that runs outside a browser. */
 let open: OpenPdf;
 
 beforeAll(async () => {
-  const { resolve } = createRequire(import.meta.url);
-  const build = (name: string): string =>
-    pathToFileURL(resolve(`pdfjs-dist/legacy/build/${name}`)).href;
-  const pdfjs = (await import(build('pdf.mjs'))) as typeof PdfJsModule;
-  pdfjs.GlobalWorkerOptions.workerSrc = build('pdf.worker.mjs');
-  open = (data, password) =>
-    pdfjs.getDocument({
-      data,
-      verbosity: pdfjs.VerbosityLevel.ERRORS,
-      ...(password === undefined ? {} : { password }),
-    }).promise;
+  open = await pdfJsForTests();
 });
 
 async function lockedForm(): Promise<Uint8Array> {

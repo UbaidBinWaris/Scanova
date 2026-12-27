@@ -59,6 +59,16 @@ describe('PUT /app/api/uploads/:id', () => {
     expect(await new Response(file.body).text()).toBe('%PDF-1.7');
   });
 
+  it('says of a rearranged document what it was made from, and refuses half of that', async () => {
+    const madeFrom = { 'x-base-sha256': 'B'.repeat(64), 'x-page-changes': '3:3,1-2@90' };
+    expect((await put(madeFrom)).status).toBe(200);
+    const [, , file] = upload.mock.calls[0] as [CallContext, string, FileUpload];
+    expect(file.madeFrom).toEqual({ sha256Hex: 'b'.repeat(64), changes: '3:3,1-2@90' });
+    expect((await put({ 'x-page-changes': '3:3' })).status).toBe(400);
+    expect((await put({ ...madeFrom, 'x-page-changes': '3:4' })).status).toBe(400);
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses another site, a missing session and anything that is not a PDF with its checksum', async () => {
     expect((await put({ origin: 'https://evil.example' })).status).toBe(403);
     expect((await put({ 'sec-fetch-site': 'cross-site' })).status).toBe(403);

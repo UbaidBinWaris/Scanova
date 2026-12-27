@@ -21,15 +21,18 @@ import {
 import {
   deleteUser,
   resetUserPassword,
+  resetUserTwoStep,
   revokeUserSessions,
   startRotation,
   updateUser,
 } from '@/server/actions/admin';
 import { TemporaryPassword } from './temporary-password';
 
+type SecurityAction = 'reset' | 'two-step' | 'revoke' | 'rotate' | 'delete';
+
 type View =
   | { readonly kind: 'edit' }
-  | { readonly kind: 'confirm'; readonly action: 'reset' | 'revoke' | 'rotate' | 'delete' }
+  | { readonly kind: 'confirm'; readonly action: SecurityAction }
   | { readonly kind: 'password'; readonly password: string };
 
 type FormInput = z.input<typeof EditUserFormSchema>;
@@ -109,7 +112,7 @@ export function ManageUserDialog({
     onClose();
   });
 
-  const runConfirmed = (action: 'reset' | 'revoke' | 'rotate' | 'delete'): void => {
+  const runConfirmed = (action: SecurityAction): void => {
     setError(null);
     startTransition(async () => {
       switch (action) {
@@ -121,6 +124,17 @@ export function ManageUserDialog({
           }
           await refreshList();
           setView({ kind: 'password', password: result.data.temporaryPassword });
+          return;
+        }
+        case 'two-step': {
+          const result = await resetUserTwoStep({ id: user.id });
+          if (!result.ok) {
+            setError(result.message);
+            return;
+          }
+          await refreshList();
+          notify(`${user.name} signs in with the password alone again`);
+          onClose();
           return;
         }
         case 'revoke': {
@@ -322,6 +336,15 @@ export function ManageUserDialog({
           >
             Reset password
           </Button>
+          {user.twoStepSince !== null && !isSelf ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setView({ kind: 'confirm', action: 'two-step' })}
+            >
+              Turn off two-step sign-in
+            </Button>
+          ) : null}
           <Button
             variant="secondary"
             size="sm"
@@ -359,15 +382,24 @@ export function ManageUserDialog({
 }
 
 const CONFIRM: Record<
-  'reset' | 'revoke' | 'rotate' | 'delete',
+  SecurityAction,
   { title: string; description: (user: User) => string; confirm: string; destructive: boolean }
 > = {
   reset: {
     title: 'Reset the password?',
     description: (user) =>
-      `${user.name} gets a temporary password and is signed out everywhere. Their user key is rotated.`,
+      `${user.name} gets a temporary password and is signed out everywhere. Their user key is rotated.${
+        user.twoStepSince === null ? '' : ' Signing in still asks for a code from their phone.'
+      }`,
     confirm: 'Reset password',
     destructive: false,
+  },
+  'two-step': {
+    title: 'Turn off their two-step sign-in?',
+    description: (user) =>
+      `For when ${user.name} has lost the phone and the backup codes. Make sure that it is really them who asks. Until they set it up again, the password alone is enough.`,
+    confirm: 'Turn off two-step sign-in',
+    destructive: true,
   },
   revoke: {
     title: 'Sign out everywhere?',

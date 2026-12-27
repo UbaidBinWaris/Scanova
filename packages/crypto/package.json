@@ -41,6 +41,10 @@
       "types": "./dist/recovery-code.d.ts",
       "default": "./dist/recovery-code.js"
     },
+    "./two-step": {
+      "types": "./dist/two-step.d.ts",
+      "default": "./dist/two-step.js"
+    },
     "./share-secret": {
       "types": "./dist/share-secret.d.ts",
       "default": "./dist/share-secret.js"

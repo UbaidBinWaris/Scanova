@@ -82,7 +82,7 @@ It installs `scanova-backup.timer` (every night at 03:30 server time), which run
 the live release's `infra/scripts/backup.sh` as `scanova`, and makes the first
 backup right away. With `--second-copy` it also installs `scanova-second-copy.service`,
 which starts whenever the backup has worked. Until they are set up, or when the last
-night failed, every deploy says so in its log. What a backup holds, which place to
+night failed, every deploy says so in its log, and so does the admin console ("Server"). What a backup holds, which place to
 choose for the second copy, and how to restore: [infra/README.md](../README.md) §4.
 
 ## The deploy key and the gate
@@ -135,7 +135,8 @@ people get write access).
 the SHA-256 and the zip header. It then refuses three cases: a build older
 than the published one, a different file under a published version code, and
 a build signed by another key. Finally it writes `latest.json`, which both the
-download page and the in-app updater read.
+download page and the in-app updater read. After that the same APK becomes a
+GitHub release, `v<version>`, with what is new and its checksums.
 
 The keystore and its passwords are in `~/.config/scanova/` on the
 workstation that created them. **Back them up offline.** Without them no
@@ -159,6 +160,9 @@ sudo -u scanova -H bash -c 'cd /opt/scanova/current && infra/scripts/smoke-test.
   is not planned. `owner:list` and `owner:revoke` manage owners. Every step,
   with the commands: [docs/server-ai-guide.md](../../docs/server-ai-guide.md).
 
+- An administrator who lost the phone with the authenticator app and the backup codes: another
+  administrator turns two-step sign-in off (Users → Manage), or on the server
+  `… exec -T api node dist/cli.js user:reset-two-step --email you@example.com`.
 - Roll back: Actions → Deploy server → Run workflow → `rollback_to` = a
   release id from `/opt/scanova/releases`.
 - OpenBao recovery shares: after the first deploy they are in

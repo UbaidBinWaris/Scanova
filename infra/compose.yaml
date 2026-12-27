@@ -420,8 +420,17 @@ services:
       # The api AppRole only.
       BAO_API_ROLE_ID: ${BAO_API_ROLE_ID}
       BAO_API_SECRET_ID: ${BAO_API_SECRET_ID}
+      # When the last backups ran, for the admin console. The free space of the disk that
+      # holds this folder is the server's.
+      SERVER_STATUS_DIR: /run/scanova-status
     volumes:
       - *ca_mount
+      - type: bind
+        source: ./.state/status
+        target: /run/scanova-status
+        read_only: true
+        bind:
+          create_host_path: false
     tmpfs:
       - /tmp
     networks: [edge_net, data_net, s3_net]

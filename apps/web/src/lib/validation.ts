@@ -3,6 +3,7 @@ import {
   NewPasswordSchema,
   PasswordInputSchema,
   RecoveryCodeInputSchema,
+  TwoStepCodeInputSchema,
 } from '@scanova/contracts/auth';
 import { UuidSchema } from '@scanova/contracts/common';
 import {
@@ -28,6 +29,11 @@ import {
   SharedFolderNameSchema,
   ShareSecretSchema,
 } from '@scanova/contracts/sharing';
+import {
+  ChangeTwoStepRequestSchema,
+  ConfirmTwoStepRequestSchema,
+  StartTwoStepRequestSchema,
+} from '@scanova/contracts/two-step';
 import { z } from 'zod';
 
 /** What the shared rules say when they are not met, in words for the person filling in the form. */
@@ -57,6 +63,8 @@ z.config({
 export const SignInSchema = z.object({
   email: EmailSchema,
   password: PasswordInputSchema,
+  /** The second step; the form asks for it when the server does. */
+  code: TwoStepCodeInputSchema.optional(),
   next: z.string().max(512).optional(),
 });
 export type SignInValues = z.input<typeof SignInSchema>;
@@ -120,6 +128,13 @@ export type DeleteAccountValues = z.input<typeof DeleteAccountSchema>;
 
 export const CreateRecoveryCodeSchema = z.object({ currentPassword: PasswordInputSchema });
 export type CreateRecoveryCodeValues = z.input<typeof CreateRecoveryCodeSchema>;
+
+export const StartTwoStepSchema = StartTwoStepRequestSchema;
+export type StartTwoStepValues = z.input<typeof StartTwoStepSchema>;
+export const ConfirmTwoStepSchema = ConfirmTwoStepRequestSchema;
+export type ConfirmTwoStepValues = z.input<typeof ConfirmTwoStepSchema>;
+export const ChangeTwoStepSchema = ChangeTwoStepRequestSchema;
+export type ChangeTwoStepValues = z.input<typeof ChangeTwoStepSchema>;
 
 export const UpdateNameSchema = z.object({ name: DisplayNameSchema });
 export type UpdateNameValues = z.input<typeof UpdateNameSchema>;

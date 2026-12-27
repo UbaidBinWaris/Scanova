@@ -169,6 +169,26 @@ export const RefreshIcon = (props: IconProps): ReactNode => (
     <path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4" />
   </Icon>
 );
+export const TurnLeftIcon = (props: IconProps): ReactNode => (
+  <Icon {...props}>
+    <path d="M4 5v5h5M4.6 10a8 8 0 1 1-.4 4" />
+  </Icon>
+);
+export const TurnRightIcon = (props: IconProps): ReactNode => (
+  <Icon {...props}>
+    <path d="M20 5v5h-5M19.4 10a8 8 0 1 0 .4 4" />
+  </Icon>
+);
+export const FormIcon = (props: IconProps): ReactNode => (
+  <Icon {...props}>
+    <path d="M4 5h16v5H4zM4 15h4v4H4zM12 15h8M12 19h5" />
+  </Icon>
+);
+export const UndoIcon = (props: IconProps): ReactNode => (
+  <Icon {...props}>
+    <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />
+  </Icon>
+);
 export const ShieldIcon = (props: IconProps): ReactNode => (
   <Icon {...props}>
     <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z" />

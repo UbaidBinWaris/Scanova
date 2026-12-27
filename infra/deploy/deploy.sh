@@ -12,7 +12,7 @@
 #                                 are links into shared/)
 #   /opt/scanova/current          link to the release that is live
 #   /opt/scanova/shared/.env      the one environment file (§4)
-#   /opt/scanova/shared/state/    PKI, vault seal/recovery, downloads
+#   /opt/scanova/shared/state/    PKI, vault seal/recovery, downloads, status
 #   /opt/scanova/shared/backups/  backups, nightly and before each deploy
 #   /opt/scanova/shared/deploy.conf, s3.env   written by server-setup.sh (root)
 set -euo pipefail
@@ -290,7 +290,7 @@ activate() {
 
 	link_shared "$rel"
 	configure_env "$rel" "$id"
-	install -d -m 755 "$SHARED/state/downloads" "$SHARED/state/downloads/android"
+	install -d -m 755 "$SHARED/state/downloads" "$SHARED/state/downloads/android" "$SHARED/state/status"
 
 	# Certificates, data services, vault, credentials. Idempotent.
 	(cd "$rel" && infra/scripts/bootstrap.sh --prod --no-qr)

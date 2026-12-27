@@ -10,6 +10,7 @@ import { Alert, EmptyState, PageHeader, Skeleton } from '@/components/ui/feedbac
 import { Input } from '@/components/ui/field';
 import { PlusIcon, SearchIcon, UsersIcon } from '@/components/ui/icons';
 import { LocalTime } from '@/components/ui/local-time';
+import { TableScroll } from '@/components/ui/table-scroll';
 import { fetchEnvelope } from '@/lib/client-api';
 import { formatBytes, pluralize } from '@/lib/format';
 import { CreateUserDialog } from './create-user-dialog';
@@ -102,7 +103,7 @@ export function UsersBrowser({ currentUserId }: { currentUserId: string }): Reac
         />
       ) : (
         <>
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <TableScroll label="Accounts" className="rounded-lg border border-border bg-card">
             <table className="w-full min-w-[44rem] text-left text-sm">
               <caption className="sr-only">Accounts, oldest first</caption>
               <thead className="border-b border-border text-xs text-muted-foreground">
@@ -156,6 +157,9 @@ export function UsersBrowser({ currentUserId }: { currentUserId: string }): Reac
                         <Badge tone={USER_STATUS[user.status].tone}>
                           {USER_STATUS[user.status].label}
                         </Badge>
+                        {user.twoStepSince !== null ? (
+                          <Badge tone="positive">Two-step</Badge>
+                        ) : null}
                         {user.mustChangePassword ? (
                           <Badge tone="caution">Temporary password</Badge>
                         ) : null}
@@ -190,7 +194,7 @@ export function UsersBrowser({ currentUserId }: { currentUserId: string }): Reac
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
           {shown.length === 0 ? (
             <p className="text-sm text-muted-foreground">No loaded account matches “{filter}”.</p>
           ) : null}

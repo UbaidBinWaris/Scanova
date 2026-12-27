@@ -59,6 +59,7 @@ export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
     ai: { provider: 'none' },
     aiImage: { provider: 'none' },
     aiControl: { keepFreeBytes: 2048 * 1024 * 1024 },
+    serverStatusDir: null,
     signup: {
       enabled: true,
       quotaBytes: 64 * 1024 * 1024,
@@ -200,13 +201,24 @@ export class ApiClient {
   public uploadPdf(
     documentId: string,
     file: Buffer,
-    overrides: { sha256?: string; contentType?: string } = {},
+    overrides: {
+      sha256?: string;
+      contentType?: string;
+      /** The PDF this one was made from, and how: `X-Page-Changes`. */
+      madeFrom?: { file: Buffer; changes: string };
+    } = {},
   ): Promise<ApiResponse<Document>> {
     return this.request<Document>('PUT', `/api/v1/documents/${documentId}/file`, {
       body: file,
       headers: {
         'content-type': overrides.contentType ?? 'application/pdf',
         'x-content-sha256': overrides.sha256 ?? sha256(file),
+        ...(overrides.madeFrom === undefined
+          ? {}
+          : {
+              'x-base-sha256': sha256(overrides.madeFrom.file),
+              'x-page-changes': overrides.madeFrom.changes,
+            }),
       },
     });
   }

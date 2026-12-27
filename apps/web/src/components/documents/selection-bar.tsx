@@ -1,8 +1,9 @@
 'use client';
 
 import type { Document } from '@scanova/contracts/documents';
-import { useState, type ComponentProps, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ShareDialog } from '@/components/sharing/share-dialog';
+import { BarButton } from '@/components/ui/bar-button';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import {
@@ -46,6 +47,7 @@ export function SelectionBar({
     <div
       role="region"
       aria-label="Selected documents"
+      data-bottom-bar=""
       className="sticky bottom-4 z-30 flex flex-col gap-2 rounded-lg border border-outline bg-surface-high p-2 shadow-lg md:flex-row md:items-center md:justify-between"
     >
       <div className="flex items-center justify-between gap-2 pl-2 md:justify-start">
@@ -192,28 +194,5 @@ export function SelectionBar({
         />
       ) : null}
     </div>
-  );
-}
-
-/** An icon over its name on phones, next to it where there is room. */
-function BarButton({
-  icon,
-  label,
-  variant = 'ghost',
-  ...props
-}: Omit<ComponentProps<typeof Button>, 'children' | 'size' | 'className'> & {
-  icon: ReactNode;
-  label: string;
-}): ReactNode {
-  return (
-    <Button
-      variant={variant}
-      size="sm"
-      className="min-w-0 flex-1 shrink flex-col gap-1 px-1 py-1 text-xs md:flex-none md:flex-row md:gap-2 md:px-3 md:text-sm"
-      {...props}
-    >
-      {icon}
-      {label}
-    </Button>
   );
 }

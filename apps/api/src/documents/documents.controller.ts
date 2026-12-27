@@ -34,6 +34,7 @@ import {
   type UpdateDocumentRequest,
   type UploadHeaders,
 } from '@scanova/contracts/documents';
+import { PdfUploadHeadersSchema, type PdfUploadHeaders } from '@scanova/contracts/page-changes';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AuthContext } from '../common/auth-context.js';
 import { CurrentAuth, ValidatedHeaders } from '../common/decorators.js';
@@ -109,7 +110,7 @@ export class DocumentsController {
   public upload(
     @CurrentAuth() auth: AuthContext,
     @Param(params(IdParamSchema)) path: IdParam,
-    @ValidatedHeaders(UploadHeadersSchema) uploadHeaders: UploadHeaders,
+    @ValidatedHeaders(PdfUploadHeadersSchema) uploadHeaders: PdfUploadHeaders,
     @Req() request: FastifyRequest,
   ): Promise<Document> {
     return this.uploads.upload(

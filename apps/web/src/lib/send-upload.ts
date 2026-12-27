@@ -1,10 +1,10 @@
 import type { Document } from '@scanova/contracts/documents';
-import { readUploadAnswer, UploadError, type PreparedUpload } from './upload';
+import { readUploadAnswer, UploadError, type OutgoingFile } from './upload';
 
 /** Sends the file. XMLHttpRequest, because `fetch` cannot tell how much has been sent. */
 export function sendUpload(
   documentId: string,
-  upload: PreparedUpload,
+  upload: OutgoingFile,
   options: { readonly signal: AbortSignal; readonly onProgress: (share: number) => void },
 ): Promise<Document> {
   return new Promise((resolve, reject) => {
@@ -19,6 +19,10 @@ export function sendUpload(
     request.open('PUT', `/app/api/uploads/${documentId}`);
     request.setRequestHeader('content-type', 'application/pdf');
     request.setRequestHeader('x-content-sha256', upload.sha256Hex);
+    if (upload.madeFrom !== undefined) {
+      request.setRequestHeader('x-base-sha256', upload.madeFrom.sha256Hex);
+      request.setRequestHeader('x-page-changes', upload.madeFrom.changes);
+    }
     request.upload.addEventListener('progress', (event) => {
       options.onProgress(event.loaded / upload.bytes.length);
     });

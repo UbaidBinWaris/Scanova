@@ -10,12 +10,12 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
+import { announceDocument } from '@/lib/new-document';
 import { prepareUpload } from '@/lib/prepare-upload';
 import { sendUpload } from '@/lib/send-upload';
 import { PATHS } from '@/lib/surface';
-import { UploadError } from '@/lib/upload';
 import { UploadQueue, type UploadItem } from '@/lib/upload-queue';
-import { createDocument, deleteDocument } from '@/server/actions/documents';
+import { deleteDocument } from '@/server/actions/documents';
 
 /** While many files are uploaded, the lists are refreshed at most this often. */
 const REFRESH_EVERY_MS = 5000;
@@ -43,19 +43,7 @@ function browserQueue(queryClient: QueryClient, maxBytes: number): UploadQueue {
   let refreshedAt = 0;
   return new UploadQueue({
     prepare: (file, password) => prepareUpload(file, maxBytes, password),
-    create: async (upload, folder) => {
-      const result = await createDocument({
-        id: crypto.randomUUID(),
-        title: upload.title,
-        pageCount: upload.pageCount,
-        capturedAt: upload.capturedAt,
-        folder,
-      });
-      if (!result.ok) {
-        throw new UploadError(result.message);
-      }
-      return result.data.id;
-    },
+    create: announceDocument,
     send: sendUpload,
     discard: async (documentId) => {
       await deleteDocument(documentId);

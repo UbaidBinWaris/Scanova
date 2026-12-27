@@ -1,38 +1,32 @@
 'use client';
 
-import type { DocumentPage } from '@scanova/contracts/documents';
+import type { Document, DocumentPage } from '@scanova/contracts/documents';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { Alert, Skeleton } from '@/components/ui/feedback';
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  DownloadIcon,
-  ImageIcon,
-  ZoomInIcon,
-  ZoomOutIcon,
-} from '@/components/ui/icons';
+import { DownloadIcon, FormIcon, ImageIcon, PencilIcon } from '@/components/ui/icons';
 import { useToast } from '@/components/ui/toast';
 import { cn } from '@/lib/cn';
 import { pageFileName, safeFileName } from '@/lib/filename';
 import { searchFromHash } from '@/lib/library';
 import { openPdf, renderPageToJpeg, saveBlob } from '@/lib/pdf';
+import { hasFieldsToFill } from '@/lib/pdf-form';
 import { PATHS } from '@/lib/surface';
 import { FindBar } from './find-bar';
+import { FormFiller } from './form-filler';
 import { FoundWords } from './found-words';
 import { PageCanvas } from './page-canvas';
+import { PageEditor } from './page-editor';
 import { useElementWidth, useNearViewport } from './use-element-width';
 import { useFind } from './use-find';
+import { FIT_WIDTH, PageControls, ZoomControls } from './viewer-controls';
 
 type LoadState =
   | { readonly status: 'loading' }
   | { readonly status: 'ready'; readonly pdf: PDFDocumentProxy }
   | { readonly status: 'error'; readonly gone: boolean };
-
-const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
-const FIT = 2; // index of 1 (fit width)
 
 /**
  * Renders the document's PDF in the browser with pdf.js. The file comes from
@@ -44,6 +38,7 @@ export function DocumentViewer({
   title,
   pages,
   hasSearchablePdf,
+  ownDocument,
 }: {
   /** Where the document's files are: `<filesUrl>/file`, in the library, a shared folder or a link. */
   filesUrl: string;
@@ -52,7 +47,10 @@ export function DocumentViewer({
   pages: readonly DocumentPage[] | null;
   /** The server has a copy of the PDF with its recognised text: what "Find" searches. */
   hasSearchablePdf: boolean;
+  /** The caller's own document, outside the trash: it can be changed. */
+  ownDocument?: Document;
 }): ReactNode {
+  const [doing, setDoing] = useState<'reading' | 'editing' | 'filling'>('reading');
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const router = useRouter();
@@ -130,6 +128,34 @@ export function DocumentViewer({
       </div>
     );
   }
+  if (doing === 'editing' && ownDocument !== undefined) {
+    return (
+      <PageEditor
+        documentId={ownDocument.id}
+        pdf={state.pdf}
+        hasOriginals={pages?.some((page) => page.hasOriginal) === true}
+        onClose={(reload) => {
+          setDoing('reading');
+          if (reload) {
+            setState({ status: 'loading' });
+            setAttempt((value) => value + 1);
+            router.refresh();
+          }
+        }}
+      />
+    );
+  }
+  if (doing === 'filling') {
+    return (
+      <FormFiller
+        pdf={state.pdf}
+        title={title}
+        onClose={() => {
+          setDoing('reading');
+        }}
+      />
+    );
+  }
   return (
     <ReadyViewer
       pdf={state.pdf}
@@ -137,6 +163,16 @@ export function DocumentViewer({
       title={title}
       pages={pages}
       hasSearchablePdf={hasSearchablePdf}
+      {...(ownDocument === undefined
+        ? {}
+        : {
+            onEditPages: () => {
+              setDoing('editing');
+            },
+            onFillIn: () => {
+              setDoing('filling');
+            },
+          })}
     />
   );
 }
@@ -147,22 +183,42 @@ function ReadyViewer({
   title,
   pages,
   hasSearchablePdf,
+  onEditPages,
+  onFillIn,
 }: {
   pdf: PDFDocumentProxy;
   filesUrl: string;
   title: string;
   pages: readonly DocumentPage[] | null;
   hasSearchablePdf: boolean;
+  onEditPages?: () => void;
+  onFillIn?: () => void;
 }): ReactNode {
   const { notify } = useToast();
   const count = pdf.numPages;
   const [current, setCurrent] = useState(1);
-  const [zoomIndex, setZoomIndex] = useState(FIT);
+  const [zoom, setZoom] = useState(FIT_WIDTH);
   const [busy, setBusy] = useState<string | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const stageWidth = useElementWidth(stageRef);
   // The page list matches the PDF page for page when both describe the same document.
   const pageInfo = pages !== null && pages.length === count ? pages[current - 1] : undefined;
+
+  const [isForm, setIsForm] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void pdf.getFieldObjects().then(
+      (fields) => {
+        if (!cancelled) {
+          setIsForm(hasFieldsToFill(fields));
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf]);
 
   const go = (page: number): void => {
     setCurrent(Math.min(count, Math.max(1, page)));
@@ -181,10 +237,13 @@ function ReadyViewer({
   const found = find.state.status === 'done' ? find.state : null;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key === 'ArrowRight' || event.key === 'PageDown') {
+    // Zoomed in, the arrow keys first move over the page; at its edge they turn it.
+    const { scrollLeft, scrollWidth, clientWidth } = event.currentTarget;
+    const moreRight = scrollLeft + clientWidth < scrollWidth - 1;
+    if ((event.key === 'ArrowRight' && !moreRight) || event.key === 'PageDown') {
       event.preventDefault();
       go(current + 1);
-    } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+    } else if ((event.key === 'ArrowLeft' && scrollLeft < 1) || event.key === 'PageUp') {
       event.preventDefault();
       go(current - 1);
     }
@@ -223,7 +282,6 @@ function ReadyViewer({
     }
   };
 
-  const zoom = ZOOMS[zoomIndex] ?? 1;
   const pageWidth = Math.max(0, Math.floor(stageWidth * zoom));
   const allProgress = busy?.startsWith('all-') === true ? Number(busy.slice(4)) : null;
 
@@ -231,7 +289,7 @@ function ReadyViewer({
     <div className="flex flex-col gap-4 md:flex-row md:items-start">
       <nav
         aria-label="Pages"
-        className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-2 md:sticky md:top-24 md:mx-0 md:max-h-[calc(100dvh-8rem)] md:w-36 md:shrink-0 md:flex-col md:overflow-y-auto md:overflow-x-hidden md:px-0"
+        className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-2 md:sticky md:top-[calc(var(--header)+2.5rem)] md:mx-0 md:max-h-[calc(100dvh-8rem)] md:w-36 md:shrink-0 md:flex-col md:overflow-y-auto md:overflow-x-hidden md:px-0"
       >
         {Array.from({ length: count }, (_, index) => (
           <Thumbnail
@@ -252,58 +310,21 @@ function ReadyViewer({
       >
         <FindBar find={find} viewerRef={stageRef} />
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Previous page"
-              disabled={current <= 1}
-              onClick={() => go(current - 1)}
-            >
-              <ChevronLeftIcon />
-            </Button>
-            <span className="min-w-24 text-center text-sm tabular-nums" aria-live="polite">
-              Page {current} of {count}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Next page"
-              disabled={current >= count}
-              onClick={() => go(current + 1)}
-            >
-              <ChevronRightIcon />
-            </Button>
-          </div>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Zoom out"
-              disabled={zoomIndex <= 0}
-              onClick={() => setZoomIndex((value) => value - 1)}
-            >
-              <ZoomOutIcon />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setZoomIndex(FIT)}
-              aria-label="Fit to width"
-            >
-              {Math.round(zoom * 100)}%
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Zoom in"
-              disabled={zoomIndex >= ZOOMS.length - 1}
-              onClick={() => setZoomIndex((value) => value + 1)}
-            >
-              <ZoomInIcon />
-            </Button>
-          </div>
+          <PageControls current={current} count={count} onGo={go} />
+          <ZoomControls zoom={zoom} onZoom={setZoom} />
           <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            {isForm && onFillIn !== undefined ? (
+              <Button variant="secondary" size="sm" disabled={busy !== null} onClick={onFillIn}>
+                <FormIcon width={16} height={16} />
+                Fill in the form
+              </Button>
+            ) : null}
+            {onEditPages === undefined ? null : (
+              <Button variant="secondary" size="sm" disabled={busy !== null} onClick={onEditPages}>
+                <PencilIcon width={16} height={16} />
+                Edit pages
+              </Button>
+            )}
             <Button
               variant="secondary"
               size="sm"
@@ -364,8 +385,7 @@ function ReadyViewer({
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          JPEG downloads are drawn from the PDF at up to 300 dpi: the page as it was finished on the
-          phone.
+          JPEG downloads are drawn from the PDF at up to 300 dpi.
           {pages === null
             ? null
             : ' “Original photo” is the untouched camera image, when the phone backed it up.'}

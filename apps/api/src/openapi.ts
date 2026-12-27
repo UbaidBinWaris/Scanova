@@ -11,6 +11,7 @@ import {
   KeyStatusSchema,
   RotationRunListSchema,
   RotationRunSchema,
+  ServerStatusSchema,
   UserListSchema,
 } from '@scanova/contracts/admin';
 import {
@@ -73,7 +74,16 @@ import {
   SharedFolderSchema,
   VisitHeadersSchema,
 } from '@scanova/contracts/sharing';
+import { MAX_PAGE_CHANGES_LENGTH } from '@scanova/contracts/page-changes';
 import { HealthSchema, ReadinessSchema, ServerInfoSchema } from '@scanova/contracts/system';
+import {
+  BackupCodesSchema,
+  ChangeTwoStepRequestSchema,
+  ConfirmTwoStepRequestSchema,
+  StartTwoStepRequestSchema,
+  TwoStepSetupSchema,
+  TwoStepStatusSchema,
+} from '@scanova/contracts/two-step';
 import { z } from 'zod';
 import { SERVER_VERSION } from './version.js';
 
@@ -108,6 +118,22 @@ interface Operation {
 }
 
 const CLIENT = '/api/v1';
+
+/** The two optional headers of `PUT …/file`, which belong together (`PdfUploadHeadersSchema`). */
+const PageChangeHeadersSchema = z.object({
+  'X-Base-SHA256': z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/u)
+    .describe('SHA-256 of the stored PDF that the new one was made from.')
+    .optional(),
+  'X-Page-Changes': z
+    .string()
+    .max(MAX_PAGE_CHANGES_LENGTH)
+    .describe(
+      'How: the old number of pages, then the old pages in their new order, turned ones with their clockwise degrees, e.g. `6:1-3,6,4@90`. Pages not named are deleted with their originals.',
+    )
+    .optional(),
+});
 const ADMIN = '/internal/admin/v1';
 const ALWAYS: readonly ErrorCode[] = ['INTERNAL_ERROR', 'SERVICE_UNAVAILABLE'];
 const AUTHENTICATED: readonly ErrorCode[] = [
@@ -389,12 +415,15 @@ export const OPERATIONS: readonly Operation[] = [
     path: `${CLIENT}/documents/{id}/file`,
     tag: 'documents',
     auth: 'user',
-    summary: 'Upload the PDF (streamed; headers Content-Length and X-Content-SHA256)',
+    summary:
+      'Upload the PDF (streamed; headers Content-Length and X-Content-SHA256). With X-Base-SHA256 and X-Page-Changes it is the stored PDF with its pages rearranged, and the page list follows',
+    headers: PageChangeHeadersSchema,
     rawBody: 'application/pdf',
     data: DocumentSchema,
     errors: [
       'VALIDATION_FAILED',
       'NOT_FOUND',
+      'DOCUMENT_CHANGED',
       'FILE_TOO_LARGE',
       'QUOTA_EXCEEDED',
       'UNSUPPORTED_MEDIA_TYPE',
@@ -673,7 +702,7 @@ export const OPERATIONS: readonly Operation[] = [
     path: '/internal/web/v1/auth/login',
     tag: 'internal-web',
     auth: 'service',
-    summary: 'Web sign-in for members and admins (cli = web)',
+    summary: 'Web sign-in for members and admins (cli = web); with two-step sign-in in two calls',
     body: WebLoginRequestSchema,
     data: TokensSchema,
     errors: [
@@ -681,6 +710,8 @@ export const OPERATIONS: readonly Operation[] = [
       'UNAUTHENTICATED',
       'INVALID_CREDENTIALS',
       'ACCOUNT_DISABLED',
+      'TWO_STEP_REQUIRED',
+      'TWO_STEP_WRONG',
       'RATE_LIMITED',
     ],
   },
@@ -802,6 +833,15 @@ export const OPERATIONS: readonly Operation[] = [
   },
   {
     method: 'post',
+    path: `${ADMIN}/users/{id}/reset-two-step`,
+    tag: 'internal-admin',
+    auth: 'admin',
+    summary: "Turn another administrator's two-step sign-in off",
+    data: UserSchema,
+    errors: ['VALIDATION_FAILED', 'NOT_FOUND'],
+  },
+  {
+    method: 'post',
     path: `${ADMIN}/users/{id}/revoke-sessions`,
     tag: 'internal-admin',
     auth: 'admin',
@@ -817,6 +857,56 @@ export const OPERATIONS: readonly Operation[] = [
     summary: 'Crypto-shred and purge a user',
     data: SuccessSchema,
     errors: ['VALIDATION_FAILED', 'NOT_FOUND'],
+  },
+  {
+    method: 'get',
+    path: `${ADMIN}/two-step`,
+    tag: 'internal-admin',
+    auth: 'admin',
+    summary: 'Own two-step sign-in: since when, and how many backup codes are left',
+    data: TwoStepStatusSchema,
+    errors: [],
+  },
+  {
+    method: 'post',
+    path: `${ADMIN}/two-step/start`,
+    tag: 'internal-admin',
+    auth: 'admin',
+    summary: 'A key for the authenticator app (shown once); not on until it is confirmed',
+    body: StartTwoStepRequestSchema,
+    data: TwoStepSetupSchema,
+    errors: ['VALIDATION_FAILED', 'INVALID_CREDENTIALS', 'RATE_LIMITED'],
+  },
+  {
+    method: 'post',
+    path: `${ADMIN}/two-step/confirm`,
+    tag: 'internal-admin',
+    auth: 'admin',
+    summary: 'Turn it on with a first code; answers with the backup codes (shown once)',
+    body: ConfirmTwoStepRequestSchema,
+    data: BackupCodesSchema,
+    errors: ['VALIDATION_FAILED', 'TWO_STEP_WRONG', 'RATE_LIMITED'],
+  },
+  {
+    method: 'post',
+    path: `${ADMIN}/two-step/backup-codes`,
+    tag: 'internal-admin',
+    auth: 'admin',
+    summary: 'New backup codes (shown once); the ones before stop working',
+    body: ChangeTwoStepRequestSchema,
+    data: BackupCodesSchema,
+    status: 201,
+    errors: ['VALIDATION_FAILED', 'INVALID_CREDENTIALS', 'TWO_STEP_WRONG', 'RATE_LIMITED'],
+  },
+  {
+    method: 'post',
+    path: `${ADMIN}/two-step/turn-off`,
+    tag: 'internal-admin',
+    auth: 'admin',
+    summary: 'Turn it off, with the password and a code',
+    body: ChangeTwoStepRequestSchema,
+    data: SuccessSchema,
+    errors: ['VALIDATION_FAILED', 'INVALID_CREDENTIALS', 'TWO_STEP_WRONG', 'RATE_LIMITED'],
   },
   {
     method: 'get',
@@ -848,6 +938,15 @@ export const OPERATIONS: readonly Operation[] = [
     data: RotationRunListSchema,
     paginated: true,
     errors: ['VALIDATION_FAILED'],
+  },
+  {
+    method: 'get',
+    path: `${ADMIN}/server`,
+    tag: 'internal-admin',
+    auth: 'admin',
+    summary: 'When the last backup and the last second copy worked, and the free disk space',
+    data: ServerStatusSchema,
+    errors: [],
   },
   {
     method: 'get',

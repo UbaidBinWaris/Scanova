@@ -117,7 +117,7 @@ fi
 
 # downloads/ holds the published app builds: large, public, and made again by CI.
 cp "$ENV_FILE" "$keys.partial/env"
-tar -czf "$keys.partial/state.tar.gz" --exclude=./downloads --exclude=./backups -C "$(readlink -f "$STATE_DIR")" .
+tar -czf "$keys.partial/state.tar.gz" --exclude=./downloads --exclude=./backups --exclude=./status -C "$(readlink -f "$STATE_DIR")" .
 
 for set in "$main" "$keys"; do
 	(cd "$set.partial" && sha256sum -- * >SHA256SUMS)
@@ -138,4 +138,10 @@ for set in main keys; do
 	done < <(find "$BACKUP_DIR/$set" -mindepth 1 -maxdepth 1 -name '[0-9]*Z*' -printf '%f\n' | sort -r | tail -n +$((KEEP_AT_LEAST + 1)))
 done
 
+# Only a complete backup in the usual place counts as "the last backup".
+if [[ -s "$main/vault.snap" && "$BACKUP_DIR" == "$(default_backup_dir)" ]]; then
+	publish_status backup "$(jq -n --arg finishedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+		--argjson bytes "$(du -sbc "$main" "$keys" | tail -n 1 | cut -f1)" \
+		'{finishedAt: $finishedAt, bytes: $bytes}')" || warn "The admin console was not told about this backup."
+fi
 ok "backup $stamp in $BACKUP_DIR ($(du -shc "$main" "$keys" | tail -n 1 | cut -f1))"

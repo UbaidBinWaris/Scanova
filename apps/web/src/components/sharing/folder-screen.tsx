@@ -169,7 +169,7 @@ export function FolderScreen({
                           variant="danger"
                           size="sm"
                           pending={pending}
-                          aria-label={`Take ${document.title} out of the folder`}
+                          aria-label={`Take out ${document.title}`}
                           title="Its owner keeps it"
                           onClick={() => {
                             run(

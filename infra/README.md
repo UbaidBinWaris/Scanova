@@ -209,7 +209,8 @@ It saves the main database first and the vault last, reads every file back, and
 writes checksums. The vault snapshot uses a login of its own that can do nothing
 else (`openbao/policies/backup.hcl`; `bootstrap.sh` creates it). Backups older
 than 7 days are removed, but never the newest three. On the server a timer runs
-it every night (`deploy/backup-setup.sh`) and each deploy runs it first.
+it every night (`deploy/backup-setup.sh`) and each deploy runs it first. The admin
+console shows under "Server" when the last one worked, and warns when it is late.
 
 **Not in it: the stored files** (the PDFs and photos, as ciphertext). They are in
 the S3 service. The second copy below has them.
@@ -280,7 +281,7 @@ What it does so that the copy is there when it is needed:
 - When more than half of the stored files are suddenly gone from the server, it
   copies what is new, removes nothing and fails, so that somebody looks. If it was
   meant: `scripts/second-copy.sh run --accept-removals`.
-- A failed or missing copy shows in the log of every deploy, and in
+- A failed or missing copy shows in the admin console, in the log of every deploy, and in
   `systemctl status scanova-second-copy.service`.
 
 The server can write to the place, so whoever takes over the server can also delete

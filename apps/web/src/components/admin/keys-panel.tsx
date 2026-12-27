@@ -17,6 +17,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Alert, PageHeader, ProgressBar, Skeleton } from '@/components/ui/feedback';
 import { RefreshIcon } from '@/components/ui/icons';
 import { LocalTime } from '@/components/ui/local-time';
+import { TableScroll } from '@/components/ui/table-scroll';
 import { useToast } from '@/components/ui/toast';
 import { fetchEnvelope } from '@/lib/client-api';
 import { startRotation } from '@/server/actions/admin';
@@ -226,7 +227,7 @@ export function KeysPanel(): ReactNode {
         ) : rotations.data.data.length === 0 ? (
           <p className="text-sm text-muted-foreground">No rotation has run yet.</p>
         ) : (
-          <div className="-mx-6 overflow-x-auto">
+          <TableScroll label="Table of rotations" className="-mx-6">
             <table className="w-full min-w-[44rem] text-left text-sm">
               <caption className="sr-only">Key rotations, newest first</caption>
               <thead className="border-b border-border text-xs text-muted-foreground">
@@ -306,7 +307,7 @@ export function KeysPanel(): ReactNode {
                 })}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         )}
       </Section>
 

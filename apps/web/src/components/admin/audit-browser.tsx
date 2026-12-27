@@ -10,6 +10,7 @@ import { Alert, EmptyState, PageHeader, Skeleton } from '@/components/ui/feedbac
 import { Field, fieldAria, Input, Select } from '@/components/ui/field';
 import { ListIcon } from '@/components/ui/icons';
 import { LocalTime } from '@/components/ui/local-time';
+import { TableScroll } from '@/components/ui/table-scroll';
 import { fetchEnvelope } from '@/lib/client-api';
 
 /** The API's audit actions (apps/api/src/audit/audit.service.ts), with readable names. */
@@ -25,6 +26,13 @@ export const AUDIT_ACTIONS: Readonly<Record<string, { label: string; tone: Badge
   PASSWORD_RECOVERED: { label: 'Password set with a recovery code', tone: 'caution' },
   RECOVERY_FAILED: { label: 'Recovery code refused', tone: 'caution' },
   RECOVERY_CODE_CREATED: { label: 'Recovery code made', tone: 'neutral' },
+  TWO_STEP_ON: { label: 'Two-step sign-in turned on', tone: 'primary' },
+  TWO_STEP_OFF: { label: 'Two-step sign-in turned off', tone: 'caution' },
+  TWO_STEP_RESET: { label: 'Two-step sign-in reset by an administrator', tone: 'caution' },
+  TWO_STEP_ASKED: { label: 'Password right, code asked for', tone: 'neutral' },
+  TWO_STEP_FAILED: { label: 'Password right, code wrong', tone: 'destructive' },
+  TWO_STEP_BACKUP_CODE_USED: { label: 'Backup code used', tone: 'caution' },
+  TWO_STEP_BACKUP_CODES_CREATED: { label: 'New backup codes made', tone: 'neutral' },
   SESSION_REVOKED: { label: 'Session ended', tone: 'neutral' },
   DATA_EXPORTED: { label: 'Downloaded everything', tone: 'neutral' },
   LINK_CREATED: { label: 'Link made', tone: 'neutral' },
@@ -203,7 +211,7 @@ export function AuditBrowser({ retentionDays }: AuditBrowserProps): ReactNode {
         />
       ) : (
         <>
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <TableScroll label="Audit events" className="rounded-lg border border-border bg-card">
             <table className="w-full min-w-[48rem] text-left text-sm">
               <caption className="sr-only">Audit events, newest first</caption>
               <thead className="border-b border-border text-xs text-muted-foreground">
@@ -228,7 +236,7 @@ export function AuditBrowser({ retentionDays }: AuditBrowserProps): ReactNode {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
           {query.hasNextPage ? (
             <div className="flex justify-center">
               <Button

@@ -28,7 +28,7 @@ and this document disagree, fix one of them in the same change.
 |---|---|
 | **M1 (now)** | Server stack (PostgreSQL, Garage, OpenBao, Caddy), NestJS API + worker, shared packages, envelope encryption with key rotation, Android app: pair, sign in, scan, crop, filter, PDF, encrypted local storage, sync. Server OCR. |
 | **M2** | AI on the server (local model): auto title/tags, field extraction, summaries, semantic search, ask-your-documents. Backups. |
-| **M3** | Next.js website: members view their documents; admin console on a secure path with MFA. Built (§12) except MFA, which needs API support first. |
+| **M3** | Next.js website: members view their documents; admin console on a secure path with two-step sign-in. Built (§12). |
 
 **User types:** `ADMIN` and `MEMBER`. Members can create their own account in the app
 (open sign-up, when the server enables it, with a 2 GB quota each); admins manage
@@ -181,6 +181,7 @@ the config schema, and (if a container needs it) in `infra/compose.yaml`.
 | Passwords | Argon2id hashes | TLS |
 | Refresh tokens | SHA-256 hashes | TLS |
 | Recovery codes | SHA-256 hash bound to the user id; the code has 100 random bits (§5.5) | TLS |
+| Two-step sign-in of administrators: key of the authenticator app, backup codes | the key AES-256-GCM like a field; the codes as SHA-256 hashes bound to the user id, 60 random bits each (§5.5) | TLS |
 | Secrets of links, visits and invitations | SHA-256 hashes; each has at least 128 random bits. Link passwords: Argon2id (§5.6) | TLS |
 | User keys and data keys | wrapped, and stored in a separate key database with its own roles (§5.2) | TLS |
 | Master keys, token-signing key | inside OpenBao, non-exportable | never leave |
@@ -362,6 +363,20 @@ policy can change without touching the engine.
   - Changing the password keeps the code. A reset by an administrator ends it, because that
     is what an administrator does for an account that may be in the wrong hands.
   - Administrators have none: the operator CLI on the server resets their password.
+- **Two-step sign-in (administrators).** Optional, set up in the console under Account:
+  - The second step is a code from an authenticator app: TOTP (RFC 6238; SHA-1, six digits, 30 s,
+    the only settings every app knows), one step early or late allowed. A code works once: the
+    last step used is stored, and only a later one counts.
+  - Setting it up asks for the password and then for a first code; only that turns it on. It ends
+    the administrator's other sessions, which were opened without a second step.
+  - Ten backup codes (`XXXX-XXXX-XXXX`, Crockford's base32) are shown once. Each works once,
+    instead of a code. New ones end the old ones.
+  - The login answers `TWO_STEP_REQUIRED` only after the right password, so it does not tell a
+    stranger who has it. Five wrong codes in 15 minutes stop the tries for that account, from any
+    address, because six digits can be guessed and a new address costs nothing.
+  - A lost phone and no backup code: another administrator turns it off (`reset-two-step`), or on
+    the server `user:reset-two-step`. Resetting the password alone does not: otherwise the second
+    step would protect nothing. Whoever becomes a member loses it.
 - **Deleting one's own account** (`POST /me/delete`) asks for the password again, takes effect
   at once and ends every session. Administrators cannot do it to themselves, so a server never
   loses its last one. There is no waiting period, on purpose: "deleted" is to mean deleted. The
@@ -454,7 +469,7 @@ There are two databases. They share nothing but public UUIDs.
 
 | Table | Purpose | Notable columns |
 |---|---|---|
-| `users` | accounts | `email_index` (unique), `email_enc`, `name_enc`, `user_type`, `status`, `password_hash`, `must_change_password`, `recovery_code_hash` and `recovery_code_created_at` (null = no code), quota |
+| `users` | accounts | `email_index` (unique), `email_enc`, `name_enc`, `user_type`, `status`, `password_hash`, `must_change_password`, `recovery_code_hash` and `recovery_code_created_at` (null = no code), `two_step_key_enc`, `two_step_since` (null = off; a key without it is a setup nobody has finished), `two_step_last_step`, `two_step_backup_hashes`, quota |
 | `sessions` | one per signed-in device | `client`, `refresh_token_hash`, device name and model (encrypted), `platform` and `app_version` (plain), `revoked_at`, `last_used_at` |
 | `spent_refresh_tokens` | hashes of every rotated-out refresh token | `session_id`, `token_hash`; a replay revokes the session |
 | `documents` | one per scan | `title_enc`, `tags_enc`, `folder_enc`, `note_enc` and `reminder_enc` (null = none), `favorite`, `is_private`, `page_count`, `status`, `ocr_status`, `pages_updated_at`, `trashed_at`, `deleted_at` |
@@ -599,6 +614,7 @@ User     { id, email, name, userType: "ADMIN"|"MEMBER", status: "ACTIVE"|"DISABL
            mustChangePassword: boolean, storageUsedBytes: number,
            storageQuotaBytes: number|null, isOwner: boolean,
            recoveryCodeCreatedAt: string|null,   // null: no recovery code
+           twoStepSince: string|null,            // null: off; members never have it
            createdAt }
 Tokens   { accessToken, accessTokenExpiresAt, refreshToken, refreshTokenExpiresAt, user: User }
 Recovered { tokens: Tokens, recoveryCode: string }   // the next code, shown once
@@ -671,7 +687,7 @@ InvitationPreview { folderName, ownerName, role, alreadyIn: boolean, expiresAt }
 | `GET /documents/:id` | ✓ | | `Document` |
 | `PATCH /documents/:id` | ✓ | `{ title?, tags?, folder?, favorite?, private?, note?, reminder?, trashed? }` | `Document` |
 | `DELETE /documents/:id` | ✓ | | `{ success: true }` (for good, on every device; the trash is `PATCH { trashed: true }`) |
-| `PUT /documents/:id/file` | ✓ | raw `application/pdf` body; headers `Content-Length`, `X-Content-SHA256` (hex) | `Document` |
+| `PUT /documents/:id/file` | ✓ | raw `application/pdf` body; headers `Content-Length`, `X-Content-SHA256` (hex); for a PDF with rearranged pages also `X-Base-SHA256` and `X-Page-Changes` (below) | `Document` |
 | `GET /documents/:id/file` | ✓ | `?variant=original\|searchable` | PDF bytes (not enveloped) |
 | `GET /documents/:id/preview` | ✓ | | JPEG bytes of the first page, longer side 400 px (not enveloped, `Cache-Control: private, no-store`); `NOT_FOUND` while `hasPreview` is false |
 | `GET /documents/:id/text` | ✓ | | `{ text, source: "CLIENT"\|"SERVER" }` |
@@ -740,6 +756,12 @@ Behaviour:
   The commit locks the document row, so parallel uploads cannot corrupt the
   storage accounting. Storage usage counts every stored object (original and
   searchable PDF, page originals) and can never go below zero (database constraint).
+- **Rearranged pages.** When the new PDF is the stored one with pages turned, moved or deleted,
+  two headers say so: `X-Base-SHA256`, the PDF it was made from, and `X-Page-Changes`, e.g.
+  `6:1-3,6,4@90` (of six pages the first three, the sixth, then the fourth turned clockwise; the
+  fifth is gone). The page list changes with the file, in one transaction: recipes and original
+  photos stay with their pages, the recipe's turn is updated, the photos of deleted pages are
+  removed. If the stored PDF is another one by now, nothing changes: `DOCUMENT_CHANGED`.
 - Server OCR works on the first 100 pages, with a 120 s limit per page and a
   100-megapixel limit per image; one retry at most.
 - `GET /health/ready` is for the container network only; the edge answers 404. The first bytes must be `%PDF-`. Repeating it with the same
@@ -774,7 +796,7 @@ Never routed by the edge. Every request carries `X-Scanova-Service-Token`.
 
 | Method & path | Extra auth | Purpose |
 |---|---|---|
-| `POST /internal/web/v1/auth/login` | – | Web sign-in for members and admins → `Tokens` with `cli: "web"` |
+| `POST /internal/web/v1/auth/login` | – | Web sign-in for members and admins: `{ email, password, code?, device? }` → `Tokens` with `cli: "web"`. `code`: the second step (§5.5) |
 | `POST /internal/web/v1/auth/register` | – | The same as `POST /auth/register`, from the web app: `{ email, name, password, device? }` → `Tokens` with `cli: "web"` (201). Same switch, quota and limits |
 | `POST /internal/web/v1/auth/recover` | – | The same as `POST /auth/recover`, from the web app: `{ email, recoveryCode, newPassword, device? }` → `Recovered` |
 | `POST /internal/web/v1/links/:id/open` | – | Someone without an account opens a link: `{ secret, password? }` → `{ token, expiresAt }`, the visit (§5.6) |
@@ -785,8 +807,15 @@ Never routed by the edge. Every request carries `X-Scanova-Service-Token`.
 | `POST /internal/admin/v1/users` | admin | Create `{ email, name, userType }` → `{ user, temporaryPassword }` (shown once) |
 | `PATCH /internal/admin/v1/users/:id` | admin | `{ name?, status?, userType?, storageQuotaBytes?: number\|null, isOwner? }` (null = no limit; usage above a lowered quota is kept, new uploads are refused; `isOwner`: §11.8) |
 | `POST /internal/admin/v1/users/:id/reset-password` | admin | → `{ temporaryPassword }`; revokes sessions, ends the recovery code, links and open invitations, rotates the user key |
+| `POST /internal/admin/v1/users/:id/reset-two-step` | admin | Turns another administrator's two-step sign-in off → `User` |
 | `POST /internal/admin/v1/users/:id/revoke-sessions` | admin | |
 | `DELETE /internal/admin/v1/users/:id` | admin | Crypto-shred and purge |
+| `GET /internal/admin/v1/two-step` | admin | The own two-step sign-in: `{ since, backupCodesLeft }` |
+| `POST /internal/admin/v1/two-step/start` | admin | `{ currentPassword }` → `{ key, uri }` for the authenticator app |
+| `POST /internal/admin/v1/two-step/confirm` | admin | `{ code }` → `{ codes }`: it is on, and these are the backup codes, shown once |
+| `POST /internal/admin/v1/two-step/backup-codes` | admin | `{ currentPassword, code }` → `{ codes }`, new ones |
+| `POST /internal/admin/v1/two-step/turn-off` | admin | `{ currentPassword, code }` |
+| `GET /internal/admin/v1/server` | admin | When the last backup and second copy worked, and the free disk space (§8) |
 | `GET /internal/admin/v1/keys` | admin | Versions, ages, rows pending re-wrap |
 | `POST /internal/admin/v1/keys/rotations` | admin | `{ scope: "USER_TYPE_MASTER"\|"USER_KEY"\|"JWT_SIGNING", userType?, userId? }` |
 | `GET /internal/admin/v1/keys/rotations` | admin | History and progress |
@@ -808,10 +837,13 @@ link, in `X-Scanova-Visit`.
 | 403 | `ADMIN_WEB_ONLY` | Admin account tried the mobile login |
 | 403 | `PASSWORD_CHANGE_REQUIRED` | Temporary password must be changed first |
 | 403 | `FORBIDDEN` | Authenticated but not allowed |
+| 403 | `TWO_STEP_REQUIRED` | The password is right; a code is needed too (only said to an administrator with two-step sign-in) |
+| 403 | `TWO_STEP_WRONG` | Not a code of now, one that was used already, or not a backup code |
 | 403 | `LINK_PASSWORD_REQUIRED` | The link asks for a password (only said to someone with its complete address) |
 | 403 | `LINK_PASSWORD_WRONG` | Not its password. After 20 of these the link is `NOT_FOUND` |
 | 404 | `NOT_FOUND` | No such resource for this user |
 | 409 | `ID_CONFLICT` | Client-generated id already used, or e-mail already registered |
+| 409 | `DOCUMENT_CHANGED` | A PDF with rearranged pages was made from another version than the stored one |
 | 409 | `LIMIT_REACHED` | As many links, folders, people, documents or invitations as there can be (§5.6); the message says which |
 | 409 | `AI_NOT_READY` | Page clean-up is not switched on and ready, or not set up on this server (§11.8) |
 | 413 | `FILE_TOO_LARGE` | Over `MAX_UPLOAD_BYTES` (or a page list over 8 MiB) |
@@ -868,6 +900,13 @@ change under their name, so only new ones travel. Off until the operator chooses
 password is in `.env` and on paper. rclone runs as a pinned image, unprivileged, on `s3_net` and,
 for a bucket, one network of its own; it never sees the databases or the vault. After each run
 the newest set and a sample of the files are read back and compared.
+
+**What the admin console knows about them.** Both scripts leave a small record in
+`infra/.state/status/` when they have worked (`backup.json`, `second-copy.json`: time, size, number of
+files, kind of place; never a path, an address or a secret). The api has that folder read-only
+(`SERVER_STATUS_DIR`, set by Compose) and also reads the free space of its disk from there. A backup
+counts as late after 30 hours, the second copy after three days, and the disk as almost full under
+10 GB. A backup without the vault, or to another folder, leaves no record.
 
 **Query statistics.** PostgreSQL counts every query with `pg_stat_statements`: text with `$1`, `$2` …
 in place of the values, how often it ran, how long it took. Statements and values are never
@@ -1653,6 +1692,8 @@ stay on the site host, served by the edge as before.
   API's rate limits and audit log see the real client). Each host accepts its own
   user type: an admin signing in on the site host (or a member on the admin host)
   is told where to go, and the session that was just opened is revoked.
+- An administrator with two-step sign-in (§5.5) is asked for the code next. Until then there is no
+  session: the form keeps e-mail and password in the page and sends them again with the code.
 - **The browser never sees a token.** Access and refresh tokens live in one
   cookie, `__Host-scanova-session` (`HttpOnly`, `Secure`, `SameSite=Strict`,
   `Path=/`, no `Domain`), sealed with AES-256-GCM under a key derived by HKDF-SHA256
@@ -1750,6 +1791,15 @@ stay on the site host, served by the edge as before.
   page: the app embeds each finished page as one JPEG, so rendering the PDF gives
   exactly what the user sees; originals are the unedited input and are offered as
   such, not as the page.
+- **Edit pages** (documents of one's own, not in the trash): turn, move and delete pages, with undo.
+  Everything happens in the browser, without a PDF library: a scan (the PDFs that the phone and
+  the upload write, `scan-pdf.ts`) is written again from its own JPEGs, byte for byte; of any other
+  PDF pdf.js takes the pages out, and `turn-pages.ts` adds the turns. The result goes up as a new
+  version with the two headers of §7.3, so original photos and edits stay with their pages. If the
+  phone changed the document in between, the page says so and nothing is lost.
+- **Fill in forms:** a PDF with form fields offers it. pdf.js draws the fields over the page and writes
+  the values into the PDF (`pdf-form.ts`); the result is saved as this document or as a new one.
+  Scripts inside a PDF never run, so a form's own calculations do not either.
 - **Find** (Ctrl+F or the search button) marks the words on the page, like the phone. The
   positions come from the PDF's own text (pdf.js), of the searchable copy when the server
   made one, because a scan has none. A document opened from a search carries the words in the
@@ -1763,6 +1813,9 @@ stay on the site host, served by the edge as before.
   device; "Download everything" (`/app/export` streams `GET /me/export` through, never holding it);
   and "Delete account", with the password and a tick, which ends on the sign-in page.
 
+- **Install as an app:** a web app manifest (`/app/manifest.webmanifest`, scope `/app`); Account has the
+  button, or the steps where the browser has none. There is no service worker, on purpose: it could
+  only keep documents on the device unencrypted, and without the server there is nothing to show.
 - **Shared** (`/app/shared`): the shared folders and the links one has made; a folder with its documents
   and people; and in the viewer and for selected documents "Share", with a link or in a folder. A document of
   someone else opens in the same viewer without anything that changes it; "Save a copy" streams it from the API
@@ -1784,7 +1837,8 @@ admin's `cli = web` token; nothing returns a member's document content.
 - **Users:** list, create (the temporary password is shown once, with a copy
   button), edit name, type, status and storage quota (decimal GB or no limit),
   reset password (new temporary password shown once), sign out everywhere, rotate
-  the user key, delete (crypto-shred; confirmed by typing the e-mail address). The
+  the user key, turn off another administrator's two-step sign-in, delete (crypto-shred;
+  confirmed by typing the e-mail address). The
   console disables what the API refuses for one's own account.
 - **Keys:** master key versions, ages, which old versions are deleted, rotations due and rows pending re-wrap;
   user- and data-key counts; "Rotate now" for both user-type master keys and the
@@ -1792,7 +1846,19 @@ admin's `cli = web` token; nothing returns a member's document content.
   is pending or running.
 - **Audit log:** newest first, filtered by event and/or actor (server-side,
   `?action=` and `?actorId=`); payloads are shown as key/value pairs. It says how many days it goes back.
-- **Account:** the admin's own password and sessions.
+- **Server:** when the last nightly backup and the last second copy worked, how large they are, and
+  the free disk space; with the command to run where something is missing. A backup that is late or
+  a disk that is almost full is also said on top of every other page.
+- **Account:** the admin's own password, two-step sign-in and sessions. The QR code for the
+  authenticator app is drawn on the page itself; its key goes to no other service. Without
+  two-step sign-in every page recommends it, until "Not now" (for that tab).
+
+**Accessibility.** WCAG 2.2 AA, for both surfaces and the pages of links. Checked with axe-core on
+every page, dialog and state, light and dark, at phone width and 320 px, and by walking through
+each page with the keyboard. What keeps it that way: `Dialog` (native `<dialog>`: focus goes in and
+comes back), `TabList` (arrow keys), `TableScroll` (wide tables scroll by themselves and with the
+keyboard), `Field` (label, hint and error belong together), and `--header` in `globals.css`, which
+keeps what has the focus from ending up behind the header.
 
 ### 12.5 Deployment
 
@@ -1818,10 +1884,6 @@ admin's `cli = web` token; nothing returns a member's document content.
 - `infra/deploy/deploy.sh` builds `scanova/web:<release>` with the other images,
   waits for it to be healthy before switching, and prunes it with the release.
 
-### 12.6 Not done yet
-
-- MFA for admins (needs TOTP or WebAuthn support in the API first).
-- Editing pages in the browser (the API supports page recipes and originals; the web
-  app only reads them).
+### 12.6 What comes next
 
 What is planned beyond this is in [ROADMAP.md](ROADMAP.md).

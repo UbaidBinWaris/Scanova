@@ -54,7 +54,7 @@ export function FindBar({
       className={cn(
         'flex flex-wrap items-center gap-2',
         // While searching it stays in reach as the page scrolls to the next match.
-        state.status !== 'idle' && 'sticky top-28 z-10 -my-2 bg-background py-2 md:top-14',
+        state.status !== 'idle' && 'sticky top-[var(--header)] z-10 -my-2 bg-background py-2',
       )}
     >
       <div className="relative min-w-40 flex-1 sm:max-w-xs">

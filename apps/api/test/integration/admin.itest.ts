@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { NestFactory } from '@nestjs/core';
-import type { AuditEvent, KeyStatus, RotationRun } from '@scanova/contracts/admin';
+import type { AuditEvent, KeyStatus, RotationRun, ServerStatus } from '@scanova/contracts/admin';
 import type { Tokens, User } from '@scanova/contracts/auth';
 import type { Document } from '@scanova/contracts/documents';
 import { ciphertextKeyVersion } from '@scanova/kms/kms';
@@ -618,6 +621,34 @@ describe('key status and rotation', () => {
       await expectReadable(member, documents.get(member.id)!, fresh.client.as(member.tokens));
     }
     await fresh.close();
+  });
+});
+
+describe('what the server does by itself', () => {
+  it('reports the backups and the disk to administrators, and to nobody else', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'scanova-status-'));
+    try {
+      const finishedAt = new Date(Date.now() - 3_600_000).toISOString();
+      await writeFile(join(directory, 'backup.json'), JSON.stringify({ finishedAt, bytes: 4096 }));
+      const other = await startApp({ serverStatusDir: directory });
+
+      const answer = await other.client
+        .withHeaders(SERVICE_HEADER)
+        .as(admin.tokens)
+        .get<ServerStatus>(`${ADMIN}/server`);
+      expect(answer.status).toBe(200);
+      expect(answer.body?.data).toMatchObject({
+        backup: { state: 'OK', finishedAt, bytes: 4096 },
+        secondCopy: { state: 'OFF', finishedAt: null },
+      });
+      expect(answer.body?.data.disk?.totalBytes).toBeGreaterThan(0);
+
+      const member = await createMember(other);
+      const refused = await member.client.withHeaders(SERVICE_HEADER).get(`${ADMIN}/server`);
+      expect(refused.status).toBe(403);
+    } finally {
+      await rm(directory, { recursive: true });
+    }
   });
 });
 

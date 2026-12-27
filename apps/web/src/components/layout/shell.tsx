@@ -15,6 +15,7 @@ const NAV: Readonly<Record<Surface, readonly NavItem[]>> = {
     { href: '/admin/users', label: 'Users' },
     { href: '/admin/keys', label: 'Keys' },
     { href: '/admin/audit', label: 'Audit log' },
+    { href: '/admin/server', label: 'Server' },
     { href: '/admin/account', label: 'Account' },
   ],
 };
@@ -23,10 +24,13 @@ const NAV: Readonly<Record<Surface, readonly NavItem[]>> = {
 export function Shell({
   surface,
   user,
+  notices,
   children,
 }: {
   surface: Surface;
   user: { name: string; email: string };
+  /** Above the page itself. */
+  notices?: ReactNode;
   children: ReactNode;
 }): ReactNode {
   return (
@@ -37,7 +41,7 @@ export function Shell({
       >
         Skip to content
       </a>
-      <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b [@media(max-height:30rem)]:static border-border bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-2 md:flex-row md:items-center md:gap-6">
           <div className="flex items-center justify-between gap-4">
             <Link
@@ -67,6 +71,7 @@ export function Shell({
         </div>
       </header>
       <main id="main" className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-8 px-4 py-8">
+        {notices}
         {children}
       </main>
     </div>

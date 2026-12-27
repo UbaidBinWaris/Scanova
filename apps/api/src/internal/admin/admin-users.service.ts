@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { AuditService } from '../../audit/audit.service.js';
 import { PasswordService } from '../../auth/password.service.js';
 import { SessionService } from '../../auth/session.service.js';
+import { TWO_STEP_OFF } from '../../auth/two-step.service.js';
 import { AppError } from '../../common/app-error.js';
 import { decodeCursor, encodeCursor } from '../../common/cursor.js';
 import { Page } from '../../common/page.js';
@@ -168,7 +169,11 @@ export class AdminUsersService {
       );
       user = await this.database.user.update({
         where: { id: user.id },
-        data: { userType: request.userType },
+        // Two-step sign-in is for administrators: the phone app has no second step to ask for.
+        data: {
+          userType: request.userType,
+          ...(request.userType === 'MEMBER' ? TWO_STEP_OFF : {}),
+        },
       });
       // Tokens carry the old type: every session has to sign in again.
       await this.sessions.revokeAll(user.id);
@@ -233,6 +238,32 @@ export class AdminUsersService {
       ip: actor.ip,
     });
     return { temporaryPassword };
+  }
+
+  /**
+   * For an administrator who lost the phone and the backup codes. Not for oneself: that takes
+   * the password and a code, so an open console is not enough. The password stays as it is.
+   */
+  public async resetTwoStep(actor: Actor, userPublicId: string): Promise<UserDto> {
+    const user = await this.users.getByPublicId(userPublicId);
+    if (actor.userId !== null && actor.userId === user.id) {
+      throw new AppError('FORBIDDEN', {
+        message: 'Turn your own two-step sign-in off under Account, with your password and a code.',
+      });
+    }
+    if (user.twoStepSince === null) {
+      return this.users.toDto(user);
+    }
+    const updated = await this.database.user.update({
+      where: { id: user.id },
+      data: TWO_STEP_OFF,
+    });
+    await this.audit.record('TWO_STEP_RESET', actor.userId, {
+      targetUserId: user.publicId,
+      via: actor.via,
+      ip: actor.ip,
+    });
+    return this.users.toDto(updated);
   }
 
   public async revokeSessions(actor: Actor, userPublicId: string): Promise<number> {

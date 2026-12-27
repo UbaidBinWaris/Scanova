@@ -72,8 +72,33 @@
 }
 
 @layer base {
+  /* How much of the window the sticky header covers: two rows on phones, one from `md` up. */
+  :root {
+    --header: 7rem;
+  }
+
+  @media (min-width: 768px) {
+    :root {
+      --header: 3.5rem;
+    }
+  }
+
+  /* So low that it would leave no room (200 % zoom, a phone on its side): it scrolls away. */
+  @media (max-height: 30rem) {
+    :root {
+      --header: 0rem;
+    }
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
+    /* What gets the focus, or a link's target, never ends up behind the header … */
+    scroll-padding-top: calc(var(--header) + 1rem);
+  }
+
+  /* … nor behind a bar with actions at the bottom. */
+  html:has([data-bottom-bar]) {
+    scroll-padding-bottom: 9rem;
   }
 
   body {
@@ -93,6 +118,8 @@
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
+      /* An endless one would flicker. */
+      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
   }

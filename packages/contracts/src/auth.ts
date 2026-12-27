@@ -30,6 +30,8 @@ export const UserSchema = z.object({
   isOwner: z.boolean(),
   /** When the current recovery code was made; null while there is none. */
   recoveryCodeCreatedAt: IsoDateTimeSchema.nullable(),
+  /** Since when signing in also asks for a code (administrators only); null while it does not. */
+  twoStepSince: IsoDateTimeSchema.nullable(),
   createdAt: IsoDateTimeSchema,
 });
 export type User = z.infer<typeof UserSchema>;
@@ -70,10 +72,15 @@ export const RegisterRequestSchema = z.object({
 });
 export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
 
+/** The second step as it was typed: six digits from the authenticator app, or a backup code. */
+export const TwoStepCodeInputSchema = z.string().trim().min(1).max(64);
+
 /** `POST /internal/web/v1/auth/login` — the web app, behind the service token. */
 export const WebLoginRequestSchema = z.object({
   email: EmailSchema,
   password: PasswordInputSchema,
+  /** Sent after the answer was `TWO_STEP_REQUIRED`. */
+  code: TwoStepCodeInputSchema.optional(),
   device: z
     .object({
       name: z.string().trim().min(1).max(100),

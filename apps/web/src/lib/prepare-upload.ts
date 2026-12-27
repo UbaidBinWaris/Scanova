@@ -1,8 +1,8 @@
 import { MAX_PAGE_COUNT } from '@scanova/contracts/documents';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { formatBytes } from './format';
-import { imagePdf } from './image-pdf';
 import { openPdf } from './pdf';
+import { scanInfo, writeScanPdf } from './scan-pdf';
 import { withoutPassword } from './unlock-pdf';
 import {
   sha256Hex,
@@ -142,7 +142,17 @@ async function pictureAsPdf(file: File): Promise<Uint8Array<ArrayBuffer>> {
     if (jpeg === null) {
       throw new UploadError('This browser could not convert the picture.');
     }
-    return imagePdf(new Uint8Array(await jpeg.arrayBuffer()), canvas.width, canvas.height);
+    return writeScanPdf({
+      pages: [
+        {
+          jpeg: new Uint8Array(await jpeg.arrayBuffer()),
+          width: canvas.width,
+          height: canvas.height,
+          components: 3,
+        },
+      ],
+      info: scanInfo(new Date()),
+    });
   } finally {
     picture.close();
     canvas.width = 0;

@@ -6,6 +6,7 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.time.Instant
 import javax.imageio.ImageIO
+import org.apache.pdfbox.Loader
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.pdmodel.PDPage
 import org.apache.pdfbox.pdmodel.PDPageContentStream
@@ -56,6 +57,23 @@ class WrittenPdfImagesTest {
         assertEquals(3, count)
         assertEquals(3, pages.size)
         images.zip(pages).forEach { (expected, actual) -> assertArrayEquals(expected, actual) }
+    }
+
+    /** Written by the website's own test: apps/web/src/lib/rearrange-pdf.test.ts. */
+    @Test
+    fun `reads a PDF whose pages were rearranged on the website`() {
+        val pdf = checkNotNull(javaClass.getResource("/scan-rearranged-on-the-web.pdf")).readBytes()
+
+        val (count, pages) = extract(pdf)
+
+        assertEquals(2, count)
+        val sizes = pages.map { page ->
+            val image = ImageIO.read(page.inputStream())
+            image.width to image.height
+        }
+        assertEquals(listOf(21 to 57, 30 to 40), sizes)
+        // And another reader agrees that it is a sound PDF.
+        Loader.loadPDF(pdf).use { assertEquals(2, it.numberOfPages) }
     }
 
     @Test

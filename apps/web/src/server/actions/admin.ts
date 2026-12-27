@@ -66,6 +66,17 @@ export async function resetUserPassword(
   return result.ok ? ok(result.data) : fromApiFailure(result, 'admin', 'reset-password');
 }
 
+/** For another administrator who lost the phone and the backup codes. */
+export async function resetUserTwoStep(input: unknown): Promise<ActionResult<User>> {
+  const parsed = UserIdSchema.safeParse(input);
+  if (!parsed.success) {
+    return invalid(parsed.error);
+  }
+  const { context } = await requireSession('admin');
+  const result = await getApi().admin.resetTwoStep(context, parsed.data.id);
+  return result.ok ? ok(result.data) : fromApiFailure(result, 'admin', 'reset-two-step');
+}
+
 export async function revokeUserSessions(input: unknown): Promise<ActionResult<null>> {
   const parsed = UserIdSchema.safeParse(input);
   if (!parsed.success) {

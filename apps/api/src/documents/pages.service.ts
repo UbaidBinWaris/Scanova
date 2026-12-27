@@ -17,7 +17,7 @@ import { DocumentsService, type DocumentWithFiles, type OpenedFile } from './doc
 
 const INSERT_BATCH = 1000;
 /** A long document reordered page by page is many small updates; give them time. */
-const PAGE_TRANSACTION = { maxWait: 10_000, timeout: 60_000 } as const;
+export const PAGE_TRANSACTION = { maxWait: 10_000, timeout: 60_000 } as const;
 
 /** A page as the request describes it, in its final order. */
 interface WantedPage {
@@ -200,25 +200,14 @@ export class PagesService {
         changed = true;
       }
 
-      if (removed.length > 0) {
-        await tx.documentPage.deleteMany({ where: { id: { in: removed.map((page) => page.id) } } });
-        // The originals of removed pages no longer count towards the owner's storage.
-        const freed = removed.reduce((sum, page) => sum + (page.originalSizeBytes ?? 0n), 0n);
-        if (freed > 0n) {
-          await tx.$executeRaw`
-            UPDATE users SET storage_used_bytes = GREATEST(storage_used_bytes - ${freed}, 0)
-            WHERE id = ${auth.userId}`;
-        }
-      }
+      const released = await removePages(tx, auth, removed);
       if (changed || document.pageCount !== wanted.length) {
         await tx.document.update({
           where: { id: document.id },
           data: { pageCount: wanted.length, pagesUpdatedAt: now },
         });
       }
-      return removed.flatMap((page) =>
-        page.originalObjectKey === null ? [] : [page.originalObjectKey],
-      );
+      return released;
     }, PAGE_TRANSACTION);
 
     // Committed: the originals of removed pages are garbage now.
@@ -288,6 +277,29 @@ export class PagesService {
       };
     });
   }
+}
+
+/**
+ * Deletes pages from a locked document's list and gives the storage of their originals
+ * back to the owner. Returns the bucket keys of those originals, which are garbage once
+ * the transaction is committed.
+ */
+export async function removePages(
+  tx: DatabaseTransaction,
+  auth: AuthContext,
+  pages: readonly DocumentPage[],
+): Promise<string[]> {
+  if (pages.length === 0) {
+    return [];
+  }
+  await tx.documentPage.deleteMany({ where: { id: { in: pages.map((page) => page.id) } } });
+  const freed = pages.reduce((sum, page) => sum + (page.originalSizeBytes ?? 0n), 0n);
+  if (freed > 0n) {
+    await tx.$executeRaw`
+      UPDATE users SET storage_used_bytes = GREATEST(storage_used_bytes - ${freed}, 0)
+      WHERE id = ${auth.userId}`;
+  }
+  return pages.flatMap((page) => (page.originalObjectKey === null ? [] : [page.originalObjectKey]));
 }
 
 /**

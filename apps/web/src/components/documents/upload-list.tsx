@@ -126,7 +126,7 @@ function UploadRow({ item }: { item: UploadItem }): ReactNode {
           <Button
             variant="ghost"
             size="sm"
-            aria-label={`Try ${item.name} again`}
+            aria-label={`Try again: ${item.name}`}
             onClick={() => {
               queue.retry(item.key);
             }}

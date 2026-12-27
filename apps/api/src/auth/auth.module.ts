@@ -8,6 +8,7 @@ import { LoginRateLimiter } from './login-rate-limiter.js';
 import { RecoveryService } from './recovery.service.js';
 import { SessionService } from './session.service.js';
 import { TokenService } from './token.service.js';
+import { TwoStepService } from './two-step.service.js';
 
 @Global()
 @Module({
@@ -18,6 +19,7 @@ import { TokenService } from './token.service.js';
     RecoveryService,
     SessionService,
     TokenService,
+    TwoStepService,
     LoginRateLimiter,
     // Global: every route is authenticated unless it is marked @Public().
     { provide: APP_GUARD, useClass: AuthGuard },
@@ -27,6 +29,7 @@ import { TokenService } from './token.service.js';
     RecoveryService,
     SessionService,
     TokenService,
+    TwoStepService,
     LoginRateLimiter,
     UsersModule,
   ],

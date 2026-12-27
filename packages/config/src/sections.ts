@@ -138,6 +138,11 @@ export interface ApiConfig {
   readonly ai: AiConfig;
   readonly aiImage: AiImageConfig;
   readonly aiControl: AiControlConfig;
+  /**
+   * Where the backup scripts leave what the admin console says about them (publish_status in
+   * infra/scripts/lib.sh). Null: the API runs without them, for example on a developer's machine.
+   */
+  readonly serverStatusDir: string | null;
 }
 
 /** How the API loads and unloads the AI models for an owner (§11.8). */

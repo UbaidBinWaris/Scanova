@@ -6,8 +6,8 @@ import type { FieldBinding } from './hierarchy.js';
  * cannot be moved to another column or row and still decrypt. Row ids are public
  * UUIDs. This list is the single definition used by the API and the worker.
  *
- * Under a user's PROFILE key: e-mail, name, device names, the names of the shared folders
- * they own and the secrets of their links.
+ * Under a user's PROFILE key: e-mail, name, device names, the key of their authenticator app,
+ * the names of the shared folders they own and the secrets of their links.
  * Under a key derived from a DOCUMENT key: title, tags, folder, note, reminder, OCR text
  * and page recipes.
  * Under the system AUDIT key: audit payloads.
@@ -21,6 +21,11 @@ export const FIELDS = {
   userName: (userId: string): FieldBinding => ({
     table: 'users',
     column: 'name_enc',
+    rowId: userId,
+  }),
+  userTwoStepKey: (userId: string): FieldBinding => ({
+    table: 'users',
+    column: 'two_step_key_enc',
     rowId: userId,
   }),
   sessionDeviceName: (sessionId: string): FieldBinding => ({

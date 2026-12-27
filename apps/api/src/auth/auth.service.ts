@@ -11,10 +11,13 @@ import { LoginRateLimiter } from './login-rate-limiter.js';
 import { PasswordService } from './password.service.js';
 import { SessionService, type DeviceInfo, type IssuedRefreshToken } from './session.service.js';
 import { TokenService } from './token.service.js';
+import { TwoStepService } from './two-step.service.js';
 
 export interface LoginInput {
   readonly email: string;
   readonly password: string;
+  /** The second step, once the first answer asked for it. */
+  readonly code?: string | undefined;
   readonly client: ClientType;
   readonly device: DeviceInfo;
   readonly ip: string;
@@ -39,6 +42,7 @@ export class AuthService {
     private readonly passwords: PasswordService,
     private readonly sessions: SessionService,
     private readonly tokens: TokenService,
+    private readonly twoStep: TwoStepService,
     private readonly rateLimiter: LoginRateLimiter,
     private readonly audit: AuditService,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
@@ -101,6 +105,7 @@ export class AuthService {
       });
       throw new AppError('ACCOUNT_DISABLED');
     }
+    const secondStep = await this.twoStep.check(user, input.code, input.ip);
     if (this.passwords.needsRehash(user.passwordHash)) {
       // The Argon2 parameters changed since this hash was made: upgrade it now that we hold the password.
       await this.database.user.update({
@@ -117,6 +122,7 @@ export class AuthService {
     await this.audit.record('LOGIN_SUCCEEDED', user.id, {
       ip: input.ip,
       client: input.client,
+      secondStep,
       sessionId: session.publicId,
     });
     return this.issue(user, session, refresh);

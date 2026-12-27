@@ -49,6 +49,7 @@ const apiShape = {
   BAO_API_SECRET_ID: envString,
   // Memory the server keeps free for its other services when an owner loads the AI (§11.8).
   AI_KEEP_FREE_MB: envInt(0, 1_048_576).default(2048),
+  SERVER_STATUS_DIR: envString.optional(),
 };
 
 /** Validates everything the API process needs, and nothing it does not. */
@@ -104,6 +105,7 @@ export function parseApiConfig(source: EnvSource): ApiConfig {
     ai,
     aiImage: parseAiImageConfig('api', source),
     aiControl: { keepFreeBytes: env.AI_KEEP_FREE_MB * 1024 * 1024 },
+    serverStatusDir: env.SERVER_STATUS_DIR ?? null,
   };
 }
 

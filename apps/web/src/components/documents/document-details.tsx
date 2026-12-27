@@ -9,8 +9,8 @@ import { CopyButton } from '@/components/ui/copy-button';
 import { Alert, Skeleton } from '@/components/ui/feedback';
 import { FolderIcon } from '@/components/ui/icons';
 import { LocalTime } from '@/components/ui/local-time';
+import { TabList, type TabItem } from '@/components/ui/tab-list';
 import { fetchEnvelope } from '@/lib/client-api';
-import { cn } from '@/lib/cn';
 import { formatBytes, pluralize } from '@/lib/format';
 import { documentHref } from '@/lib/library';
 import { DocumentActions } from './document-actions';
@@ -18,7 +18,12 @@ import { DocumentExtras } from './document-extras';
 import { DocumentViewer } from './document-viewer';
 import { OcrBadge } from './ocr-badge';
 
-type Tab = 'pages' | 'text';
+type View = 'pages' | 'text';
+
+const VIEWS: readonly TabItem<View>[] = [
+  { value: 'pages', label: 'Pages', panelId: 'panel-pages' },
+  { value: 'text', label: 'Text', panelId: 'panel-text' },
+];
 
 export function DocumentDetails({
   document,
@@ -27,7 +32,7 @@ export function DocumentDetails({
   document: Document;
   pages: readonly DocumentPage[] | null;
 }): ReactNode {
-  const [tab, setTab] = useState<Tab>('pages');
+  const [view, setView] = useState<View>('pages');
 
   return (
     <div className="flex flex-col gap-6">
@@ -79,45 +84,19 @@ export function DocumentDetails({
 
       <DocumentExtras document={document} />
 
-      <div role="tablist" aria-label="Document view" className="flex gap-1 border-b border-border">
-        {(
-          [
-            ['pages', 'Pages'],
-            ['text', 'Text'],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            id={`tab-${value}`}
-            aria-selected={tab === value}
-            aria-controls={`panel-${value}`}
-            onClick={() => {
-              setTab(value);
-            }}
-            className={cn(
-              '-mb-px min-h-11 border-b-2 px-4 text-sm font-medium sm:min-h-9',
-              tab === value
-                ? 'border-primary text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <TabList id="tab" label="Document view" items={VIEWS} selected={view} onSelect={setView} />
 
-      <div id="panel-pages" role="tabpanel" aria-labelledby="tab-pages" hidden={tab !== 'pages'}>
+      <div id="panel-pages" role="tabpanel" aria-labelledby="tab-pages" hidden={view !== 'pages'}>
         <DocumentViewer
           filesUrl={documentHref(document.id)}
           title={document.title}
           pages={pages}
           hasSearchablePdf={document.hasSearchablePdf}
+          {...(document.trashedAt === null ? { ownDocument: document } : {})}
         />
       </div>
-      <div id="panel-text" role="tabpanel" aria-labelledby="tab-text" hidden={tab !== 'text'}>
-        {tab === 'text' ? <DocumentTextPanel documentId={document.id} /> : null}
+      <div id="panel-text" role="tabpanel" aria-labelledby="tab-text" hidden={view !== 'text'}>
+        {view === 'text' ? <DocumentTextPanel documentId={document.id} /> : null}
       </div>
     </div>
   );

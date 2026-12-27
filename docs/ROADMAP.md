@@ -40,7 +40,7 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Camera controls with labels | **done** |
 | Calmer page editor: fewer controls at once | **done** |
 | Tablet and landscape layout: list and document side by side | **done** |
-| Accessibility pass with a screen reader and the largest text size | **done** for the app; the website is still to come |
+| Accessibility pass with a screen reader and the largest text size | **done**, for the app and the website |
 
 ## 3. Keeping order
 
@@ -94,11 +94,11 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 | Folders, favourites and trash | **done** |
 | Upload by button or by dropping files, PDFs and pictures | **done** |
 | Previews in the list (a small picture made by the server) | **done** |
-| Edit pages: turn, reorder, delete | planned |
-| Fill in forms in the browser | planned |
-| Install as an app | planned |
-| Two-step sign-in for administrators | planned |
-| When the last backup ran, in the admin console | planned |
+| Edit pages: turn, reorder, delete | **done** |
+| Fill in forms in the browser | **done** |
+| Install as an app | **done** |
+| Two-step sign-in for administrators | **done**; each administrator turns it on under Account |
+| When the last backup and the last second copy ran, and how full the disk is, in the admin console | **done** |
 
 ## 8. Sharing with others
 
@@ -110,12 +110,10 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 
 ## Order of the next rounds
 
-Finished last: **Finishing touches** (calmer page editor, accessibility pass, private folder, find duplicates,
-read aloud with the screen off).
+Finished last: **The web, complete** (edit pages, fill in forms, install as an app, two-step sign-in for
+administrators, backups and disk space in the admin console, accessibility pass).
 
-1. **The web, complete (next):** edit pages, fill in forms, install as an app, two-step sign-in for administrators,
-   when the last backup and the last second copy ran, and the accessibility pass there.
-2. **What was spent:** text of receipts in the right order first, then the overview by month and shop.
+1. **What was spent (next):** text of receipts in the right order first, then the overview by month and shop.
 
 No data warehouse: it would need a readable copy of everybody's papers in one place, which the encryption
 exists to prevent. Overviews are worked out on the phone, from what its owner can read anyway.

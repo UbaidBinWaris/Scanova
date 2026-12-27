@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { imagePdf } from './image-pdf';
 import {
   readUploadAnswer,
   sha256Hex,
@@ -35,29 +34,6 @@ describe('choosing files', () => {
   it('computes the checksum the API expects', async () => {
     const bytes = new TextEncoder().encode('%PDF-1.7');
     expect(await sha256Hex(bytes)).toBe(createHash('sha256').update(bytes).digest('hex'));
-  });
-});
-
-describe('imagePdf', () => {
-  it('writes one page around the untouched picture, with a correct table of objects', () => {
-    const jpeg = Uint8Array.of(0xff, 0xd8, 0xff, 0x0a, 0x0d, 0xd9);
-    const file = imagePdf(jpeg, 3000, 4000);
-    const text = Buffer.from(file).toString('latin1');
-    expect(text.startsWith('%PDF-1.4\n')).toBe(true);
-    // The short side is A4's.
-    expect(text).toContain('/MediaBox [0 0 595.28 793.71]');
-    expect(text).toContain('/Width 3000 /Height 4000');
-    expect(Buffer.from(file).includes(Buffer.from(jpeg))).toBe(true);
-
-    const table = Number(/startxref\n(\d+)\n%%EOF/u.exec(text)?.[1]);
-    expect(text.slice(table, table + 4)).toBe('xref');
-    const offsets = [...text.slice(table).matchAll(/^(\d{10}) 00000 n $/gmu)].map((match) =>
-      Number(match[1]),
-    );
-    expect(offsets).toHaveLength(5);
-    offsets.forEach((offset, index) => {
-      expect(text.slice(offset, offset + 7)).toBe(`${index + 1} 0 obj`);
-    });
   });
 });
 

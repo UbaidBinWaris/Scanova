@@ -6,6 +6,7 @@ import { DocumentsController } from './documents/documents.controller.js';
 import { ExportController } from './export/export.controller.js';
 import { HealthController } from './health/health.controller.js';
 import { AdminController } from './internal/admin/admin.controller.js';
+import { TwoStepController } from './internal/admin/two-step.controller.js';
 import { WebAuthController } from './internal/web/web-auth.controller.js';
 import { WebLinksController } from './internal/web/web-links.controller.js';
 import { MeController } from './me/me.controller.js';
@@ -37,6 +38,7 @@ const CONTROLLERS = [
   WebAuthController,
   WebLinksController,
   AdminController,
+  TwoStepController,
 ];
 
 /** Every route the controllers really register, as `method /path/{param}`. */
@@ -67,7 +69,7 @@ describe('OpenAPI document', () => {
     expect(OPERATIONS.map((operation) => `${operation.method} ${operation.path}`).sort()).toEqual(
       registeredRoutes(),
     );
-    expect(OPERATIONS).toHaveLength(71);
+    expect(OPERATIONS).toHaveLength(78);
   });
 
   it('keeps every client path within what the edge proxy forwards', () => {
@@ -95,7 +97,7 @@ describe('OpenAPI document', () => {
               { content: Record<string, { schema: Record<string, unknown> }> }
             >;
             requestBody?: unknown;
-            parameters?: { name: string; in: string }[];
+            parameters?: { name: string; in: string; required: boolean }[];
           }
         >
       >;
@@ -134,7 +136,15 @@ describe('OpenAPI document', () => {
     });
     expect(upload.parameters!.map((parameter) => `${parameter.in}:${parameter.name}`)).toEqual([
       'path:id',
+      'header:X-Base-SHA256',
+      'header:X-Page-Changes',
       'header:X-Content-SHA256',
+    ]);
+    expect(upload.parameters!.map((parameter) => parameter.required)).toEqual([
+      true,
+      false,
+      false,
+      true,
     ]);
     expect(Object.keys(upload.responses)).toEqual(expect.arrayContaining(['413', '415', '422']));
     expect(

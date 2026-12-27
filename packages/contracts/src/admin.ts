@@ -133,6 +133,40 @@ export type RotationRun = z.infer<typeof RotationRunSchema>;
 
 export const RotationRunListSchema = z.array(RotationRunSchema);
 
+/**
+ * How something the server does by itself is doing. `LATE`: it worked before, but too long ago.
+ * `NEVER`: it has not worked yet. `OFF`: it is not set up. `UNKNOWN`: this API cannot see it.
+ */
+export const RoutineStateSchema = z.enum(['OK', 'LATE', 'NEVER', 'OFF', 'UNKNOWN']);
+export type RoutineState = z.infer<typeof RoutineStateSchema>;
+
+/** `GET /internal/admin/v1/server` — backups and disk space. Times and sizes only. */
+export const ServerStatusSchema = z.object({
+  /** The nightly backup on the server's own disk. */
+  backup: z.object({
+    state: RoutineStateSchema,
+    finishedAt: IsoDateTimeSchema.nullable(),
+    bytes: z.number().int().nonnegative().nullable(),
+  }),
+  /** Everything encrypted in another place. */
+  secondCopy: z.object({
+    state: RoutineStateSchema,
+    place: z.enum(['FOLDER', 'S3']).nullable(),
+    finishedAt: IsoDateTimeSchema.nullable(),
+    files: z.number().int().nonnegative().nullable(),
+    bytes: z.number().int().nonnegative().nullable(),
+  }),
+  disk: z
+    .object({
+      freeBytes: z.number().int().nonnegative(),
+      totalBytes: z.number().int().positive(),
+      /** So little is left that the databases and new versions are at risk. */
+      low: z.boolean(),
+    })
+    .nullable(),
+});
+export type ServerStatus = z.infer<typeof ServerStatusSchema>;
+
 export const AuditEventSchema = z.object({
   id: UuidSchema,
   /** Null for events with no signed-in actor (failed sign-in) or once the actor is purged. */

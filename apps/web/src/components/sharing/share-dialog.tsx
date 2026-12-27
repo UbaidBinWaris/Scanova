@@ -7,8 +7,8 @@ import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Alert } from '@/components/ui/feedback';
+import { TabList, type TabItem } from '@/components/ui/tab-list';
 import { fetchEnvelope } from '@/lib/client-api';
-import { cn } from '@/lib/cn';
 import { pluralize } from '@/lib/format';
 import { FolderChoice } from './folder-choice';
 import { LinkForm } from './link-form';
@@ -16,9 +16,9 @@ import { LinkRow } from './link-row';
 
 type Way = 'link' | 'folder';
 
-const WAYS: readonly (readonly [Way, string])[] = [
-  ['link', 'With a link'],
-  ['folder', 'In a shared folder'],
+const WAYS: readonly TabItem<Way>[] = [
+  { value: 'link', label: 'With a link', panelId: 'share-panel' },
+  { value: 'folder', label: 'In a shared folder', panelId: 'share-panel' },
 ];
 
 /** Shares documents: with anyone through a link, or with other members in a shared folder. */
@@ -49,33 +49,14 @@ export function ShareDialog({
         </Button>
       }
     >
-      <div
-        role="tablist"
-        aria-label="How to share"
-        className="flex gap-1 rounded-lg bg-surface-low p-1"
-      >
-        {WAYS.map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            id={`share-tab-${value}`}
-            aria-selected={way === value}
-            aria-controls="share-panel"
-            onClick={() => {
-              setWay(value);
-            }}
-            className={cn(
-              'min-h-11 flex-1 rounded px-2 text-sm font-medium sm:min-h-9',
-              way === value
-                ? 'bg-primary-container text-primary-on-container'
-                : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <TabList
+        id="share-tab"
+        label="How to share"
+        look="pill"
+        items={WAYS}
+        selected={way}
+        onSelect={setWay}
+      />
       <div
         role="tabpanel"
         id="share-panel"

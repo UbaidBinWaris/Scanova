@@ -39,6 +39,7 @@ export class WebAuthController {
     return this.auth.login({
       email: request.email,
       password: request.password,
+      code: request.code,
       client: 'web',
       device: browser(request.device?.name),
       // The web app forwards the browser's address; behind it, this is the browser's IP.

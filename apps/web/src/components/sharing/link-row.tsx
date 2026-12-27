@@ -61,7 +61,7 @@ export function LinkRow({
               variant="destructive"
               size="sm"
               pending={pending}
-              aria-label={`End the link to ${title} for good`}
+              aria-label={`End for good: the link to ${title}`}
               onClick={() => {
                 run(() => endLink({ id: link.id }), { done: 'The link has ended' });
               }}
@@ -75,7 +75,7 @@ export function LinkRow({
             <Button
               variant="danger"
               size="sm"
-              aria-label={`End the link to ${title}`}
+              aria-label={`End link to ${title}`}
               onClick={() => {
                 setAsking(true);
               }}

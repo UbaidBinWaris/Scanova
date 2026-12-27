@@ -17,6 +17,13 @@ const MAX_TRACKED_KEYS = 50_000;
 const PER_IP_MULTIPLIER = 6;
 /** Wrong current passwords allowed per user per minute on `POST /me/password`. */
 const PASSWORD_CHANGE_ATTEMPTS_PER_MINUTE = 5;
+/**
+ * Second-step codes per account in a quarter of an hour, from any address. Only someone who
+ * already has the password gets this far, and six digits must not be guessable: at this rate
+ * a year of trying finds a code in about two of five cases, and leaves 175,000 failures in the log.
+ */
+const TWO_STEP_ATTEMPTS = 5;
+const TWO_STEP_WINDOW_MS = 15 * 60_000;
 /** Openings of links per IP per minute. A household or an office may share one address. */
 const LINK_OPENINGS_PER_MINUTE = 30;
 /** Links one member can make per minute: each may cost a password hash. */
@@ -30,6 +37,7 @@ const LINK_CREATIONS_PER_MINUTE = 20;
  * - sign-in per IP + e-mail (`LOGIN_MAX_ATTEMPTS_PER_MINUTE`),
  * - sign-in per IP across all e-mails (that limit × PER_IP_MULTIPLIER),
  * - password change per user,
+ * - second-step codes per user, whatever the address,
  * - opening links per IP, and making them per user (§5.6).
  */
 @Injectable()
@@ -60,6 +68,19 @@ export class LoginRateLimiter {
     const key = this.keyFor(`password-change|${userId}`);
     this.assertRoom(key, PASSWORD_CHANGE_ATTEMPTS_PER_MINUTE, now);
     this.record(key, now);
+  }
+
+  /** Records that a second-step code is tried for an account. */
+  public hitTwoStep(userId: number): void {
+    const now = this.clock().getTime();
+    const key = this.keyFor(`two-step|${userId}`);
+    this.assertRoom(key, TWO_STEP_ATTEMPTS, now, TWO_STEP_WINDOW_MS);
+    this.record(key, now);
+  }
+
+  /** The right code clears the counter: signing in often is not guessing. */
+  public resetTwoStep(userId: number): void {
+    this.attempts.delete(this.keyFor(`two-step|${userId}`));
   }
 
   /**

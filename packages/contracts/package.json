@@ -33,6 +33,14 @@
       "types": "./dist/documents.d.ts",
       "default": "./dist/documents.js"
     },
+    "./page-changes": {
+      "types": "./dist/page-changes.d.ts",
+      "default": "./dist/page-changes.js"
+    },
+    "./two-step": {
+      "types": "./dist/two-step.d.ts",
+      "default": "./dist/two-step.js"
+    },
     "./sharing": {
       "types": "./dist/sharing.d.ts",
       "default": "./dist/sharing.js"

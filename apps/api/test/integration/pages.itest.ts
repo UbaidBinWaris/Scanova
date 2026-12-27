@@ -9,6 +9,7 @@ import {
   createMember,
   jpeg,
   mainDb,
+  pdf,
   sha256,
   startApp,
   type TestApp,
@@ -373,6 +374,134 @@ describe('page originals', () => {
       (await carol.client.get<DocumentPages>(`/api/v1/documents/${id}/pages`)).body!.data.pages[0]!
         .hasOriginal,
     ).toBe(true);
+  });
+});
+
+describe('a PDF with its pages rearranged', () => {
+  /** A document of three pages, the last two with originals. */
+  async function threePages(): Promise<{
+    id: string;
+    file: Buffer;
+    ids: [string, string, string];
+    photos: [Buffer, Buffer];
+  }> {
+    const { id, file } = await createDocument(alice);
+    const ids: [string, string, string] = [randomUUID(), randomUUID(), randomUUID()];
+    await putPages(alice, id, [
+      pageInput(ids[0], 0),
+      pageInput(ids[1], 1),
+      pageInput(ids[2], 2, null),
+    ]);
+    const photos: [Buffer, Buffer] = [jpeg(30_000), jpeg(20_000)];
+    expect((await alice.client.uploadOriginal(id, ids[1], photos[0])).status).toBe(200);
+    expect((await alice.client.uploadOriginal(id, ids[2], photos[1])).status).toBe(200);
+    return { id, file: file!, ids, photos };
+  }
+
+  async function pagesOf(id: string): Promise<DocumentPages> {
+    return (await alice.client.get<DocumentPages>(`/api/v1/documents/${id}/pages`)).body!.data;
+  }
+
+  it('changes order, recipes and originals along with it', async () => {
+    const { id, file, ids, photos } = await threePages();
+    const before = await pagesOf(id);
+    const usage = await usedBytes(alice);
+    const dropped = await mainDb().documentPage.findFirstOrThrow({
+      where: { document: { publicId: id }, publicId: ids[2] },
+    });
+    const edited = pdf(5000);
+
+    const uploaded = await alice.client.uploadPdf(id, edited, {
+      madeFrom: { file, changes: '3:2@90,1' },
+    });
+    expect(uploaded.status).toBe(200);
+    expect(uploaded.body!.data).toMatchObject({
+      pageCount: 2,
+      contentSha256: sha256(edited),
+      sizeBytes: edited.length,
+    });
+
+    const after = await pagesOf(id);
+    expect(after.pagesUpdatedAt! > before.pagesUpdatedAt!).toBe(true);
+    expect(uploaded.body!.data.pagesUpdatedAt).toBe(after.pagesUpdatedAt);
+    expect(after.pages.map((page) => page.id)).toEqual([ids[1], ids[0]]);
+    // The turned page lies down now, its recipe says so, and its highlighting turned with it.
+    expect(after.pages[0]).toMatchObject({
+      width: 1754,
+      height: 1240,
+      originalSha256: sha256(photos[0]),
+      edit: {
+        rotation: 90,
+        crop: recipe().crop,
+        futureField: { kept: true },
+        markup: [
+          {
+            tool: 'highlighter',
+            width: 0.014139,
+            points: [
+              { x: 0.8, y: 0.1 },
+              { x: 0.8, y: 0.4 },
+            ],
+          },
+        ],
+      },
+    });
+    expect(after.pages[1]).toMatchObject({ width: 1240, height: 1754, edit: recipe() });
+
+    // The deleted page took its original with it, and the space it needed.
+    expect(await bucket().exists(dropped.originalObjectKey!)).toBe(false);
+    expect(await usedBytes(alice)).toBe(usage - photos[1].length - file.length + edited.length);
+
+    // The same upload again, after a lost answer: nothing is rearranged a second time.
+    const again = await alice.client.uploadPdf(id, edited, {
+      madeFrom: { file, changes: '3:2@90,1' },
+    });
+    expect(again.status).toBe(200);
+    expect(await pagesOf(id)).toEqual(after);
+  });
+
+  it('is refused, and changes nothing, once the document is another one', async () => {
+    const { id, file } = await threePages();
+    const before = await pagesOf(id);
+    const refused = async (madeFrom: { file: Buffer; changes: string }): Promise<void> => {
+      const answer = await alice.client.uploadPdf(id, pdf(3000), { madeFrom });
+      expect(answer.status).toBe(409);
+      expect(answer.body?.error?.code).toBe('DOCUMENT_CHANGED');
+      const document = (await alice.client.get<Document>(`/api/v1/documents/${id}`)).body!.data;
+      expect(document).toMatchObject({ pageCount: 3, contentSha256: sha256(file) });
+      expect(await pagesOf(id)).toEqual(before);
+    };
+    // Made from a PDF that was replaced since, or that never was this document's.
+    await refused({ file: pdf(2000), changes: '3:3,2,1' });
+    // The phone has sent this PDF but not its pages yet: the list belongs to the one before.
+    await refused({ file, changes: '4:4,3,2,1' });
+
+    const invalid = await alice.client.uploadPdf(id, pdf(3000), {
+      madeFrom: { file, changes: '3:1,1' },
+    });
+    expect(invalid.status).toBe(400);
+    expect(await pagesOf(id)).toEqual(before);
+  });
+
+  it('lets only one of two changes made from the same PDF through', async () => {
+    const { id, file } = await threePages();
+    const answers = await Promise.all(
+      ['3:3,2,1', '3:1'].map((changes) =>
+        alice.client.uploadPdf(id, pdf(4000), { madeFrom: { file, changes } }),
+      ),
+    );
+    expect(answers.map((answer) => answer.status).sort()).toEqual([200, 409]);
+    const document = (await alice.client.get<Document>(`/api/v1/documents/${id}`)).body!.data;
+    expect((await pagesOf(id)).pages).toHaveLength(document.pageCount);
+  });
+
+  it('keeps the number of pages right in a document without a page list', async () => {
+    const { id, file } = await createDocument(alice);
+    const uploaded = await alice.client.uploadPdf(id, pdf(2000), {
+      madeFrom: { file: file!, changes: '5:5,1@180,2' },
+    });
+    expect(uploaded.body!.data).toMatchObject({ pageCount: 3, pagesUpdatedAt: null });
+    expect(await pagesOf(id)).toEqual({ pagesUpdatedAt: null, pages: [] });
   });
 });
 

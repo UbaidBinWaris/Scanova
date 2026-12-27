@@ -10,9 +10,11 @@ import { unwrap } from '@/server/guard';
 import { requireSession } from '@/server/session/server';
 import { DeleteAccount } from './delete-account';
 import { ExportSection } from './export-section';
+import { InstallSection } from './install-section';
 import { ProfileForm } from './profile-form';
 import { RecoveryCodeForm } from './recovery-code-form';
 import { SessionsList } from './sessions-list';
+import { TwoStepSection } from './two-step-section';
 
 /** Account settings for members and admins: profile, storage, password, sessions; for members also their data. */
 export async function AccountScreen({
@@ -25,13 +27,15 @@ export async function AccountScreen({
 }): Promise<ReactNode> {
   const { context } = await requireSession(surface);
   const api = getApi();
-  const [meResult, sessionsResult, privateResult] = await Promise.all([
+  const [meResult, sessionsResult, privateResult, twoStepResult] = await Promise.all([
     api.me.get(context),
     api.me.sessions(context),
     surface === 'site' ? api.documents.countPrivate(context) : null,
+    surface === 'admin' ? api.admin.twoStep(context) : null,
   ]);
   const me = unwrap(meResult, surface);
   const sessions = unwrap(sessionsResult, surface);
+  const twoStep = twoStepResult === null ? null : unwrap(twoStepResult, surface);
   const percent = usagePercent(me.storageUsedBytes, me.storageQuotaBytes);
 
   return (
@@ -77,11 +81,21 @@ export async function AccountScreen({
           <RecoveryCodeForm createdAt={me.recoveryCodeCreatedAt} />
         </Section>
       ) : null}
+      {twoStep !== null ? (
+        <Section
+          id="two-step"
+          title="Two-step sign-in"
+          description="Signing in then takes your password and a code from your phone. Someone who finds out the password alone stays outside."
+        >
+          <TwoStepSection status={twoStep} />
+        </Section>
+      ) : null}
       <Section title="Signed-in devices" description="Sign out anything you do not recognise.">
         <SessionsList sessions={sessions} />
       </Section>
       {surface === 'site' ? (
         <>
+          <InstallSection />
           <ExportSection
             storageUsedBytes={me.storageUsedBytes}
             privateCount={privateResult?.ok === true ? privateResult.data.count : 0}

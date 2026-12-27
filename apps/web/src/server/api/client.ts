@@ -62,6 +62,8 @@ export interface FileUpload {
   readonly contentType: string;
   readonly sizeBytes: number;
   readonly sha256Hex: string;
+  /** For a stored PDF with its pages rearranged: the one it was made from, and how. */
+  readonly madeFrom?: { readonly sha256Hex: string; readonly changes: string } | undefined;
   /** Ends the upload, e.g. when the browser hangs up. */
   readonly signal?: AbortSignal;
 }
@@ -200,6 +202,10 @@ export class ApiClient {
       headers.set('content-type', options.file.contentType);
       headers.set('content-length', String(options.file.sizeBytes));
       headers.set(CHECKSUM_HEADER, options.file.sha256Hex);
+      if (options.file.madeFrom !== undefined) {
+        headers.set('x-base-sha256', options.file.madeFrom.sha256Hex);
+        headers.set('x-page-changes', options.file.madeFrom.changes);
+      }
     }
     if (context.accessToken !== undefined && context.accessToken !== null) {
       headers.set('authorization', `Bearer ${context.accessToken}`);

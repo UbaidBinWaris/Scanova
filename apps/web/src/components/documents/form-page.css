@@ -1,0 +1,111 @@
+/*
+ * The fields pdf.js lays over a page of a form. It places them in percent of the page and
+ * sizes their text with --total-scale-factor; the rest of their look is here. Paper is
+ * white in both colour schemes, so these colours do not change with them.
+ */
+.form-fields {
+  color-scheme: only light;
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.form-fields[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.form-fields[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.form-fields[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+.form-fields section {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: auto;
+  transform-origin: 0 0;
+}
+
+.form-fields :is(input, textarea, select) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 calc(2px * var(--total-scale-factor));
+  border: 1px solid rgb(10 114 89 / 0.55);
+  border-radius: 2px;
+  /* As a picture, because forms often give their fields a background colour of their own. */
+  background-image: linear-gradient(rgb(10 114 89 / 0.12), rgb(10 114 89 / 0.12));
+  color: #181c1c;
+  font: calc(9px * var(--total-scale-factor)) sans-serif;
+}
+
+.form-fields textarea {
+  resize: none;
+}
+
+.form-fields select {
+  padding: 0;
+}
+
+.form-fields :is(input, textarea, select):required {
+  border: 2px solid #ba1a1a;
+}
+
+.form-fields :is(input, textarea, select):disabled {
+  border-color: transparent;
+  background-image: none;
+}
+
+.form-fields :is(input, textarea, select):focus-visible {
+  outline: 2px solid #0a7259;
+  outline-offset: 1px;
+  background-image: none;
+  box-shadow: none;
+}
+
+/* One character in each of the boxes that are printed on the paper. */
+.form-fields input.comb {
+  padding: 0 0 0 calc((var(--comb-width) - 1ch) / 2);
+  font-family: monospace;
+  letter-spacing: calc(var(--comb-width) - 1ch);
+}
+
+/* The form's own pictures of a box, ticked and not, lie under a see-through real one. */
+.form-fields canvas.annotationContent {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.form-fields :is(.checkBox, .radioButton) input {
+  position: relative;
+  padding: 0;
+  accent-color: #0a7259;
+}
+
+.form-fields :is(.checkBox, .radioButton):has(canvas) input {
+  appearance: none;
+}
+
+.form-fields .radioButton:has(canvas) input {
+  border-radius: 9999px;
+}
+
+.form-fields section:has(input:checked) canvas[data-canvas-name='unchecked'],
+.form-fields section:has(input:not(:checked)) canvas[data-canvas-name='checked'] {
+  display: none;
+}
+
+/* A field that cannot be changed is shown the way the form draws it. */
+.form-fields .hasOwnCanvas:has(canvas) :is(input, textarea) {
+  opacity: 0;
+}

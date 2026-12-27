@@ -37,6 +37,7 @@ SEAL_KEY_FILE="$SEAL_DIR/unseal.key"
 RECOVERY_DIR="$BAO_STATE_DIR/recovery"
 OPERATOR_FILE="$BAO_STATE_DIR/operator-approle.json"
 BACKUP_FILE="$BAO_STATE_DIR/backup-approle.json"
+STATUS_DIR="$STATE_DIR/status"
 
 # Fixed by infra/compose.yaml.
 COMPOSE_PROJECT="scanova"
@@ -157,6 +158,16 @@ compose() {
 # True when SCANOVA_S3_MODE=external: S3 is a service outside this stack.
 s3_external() {
 	[[ -f "$ENV_FILE" ]] && [[ "$(sed -n 's/^SCANOVA_S3_MODE=//p' "$ENV_FILE" | tail -n 1)" == "external" ]]
+}
+
+# publish_status NAME JSON — for the page "Server" in the admin console: the api has this
+# folder mounted read-only and reads it as another user. So: times and sizes, never a
+# secret, a path or an address.
+publish_status() {
+	install -d -m 755 "$STATUS_DIR"
+	printf '%s\n' "$2" >"$STATUS_DIR/$1.json.new"
+	chmod 644 "$STATUS_DIR/$1.json.new"
+	mv -f "$STATUS_DIR/$1.json.new" "$STATUS_DIR/$1.json"
 }
 
 # Where backup.sh keeps its sets and restore.sh looks for them. On the server

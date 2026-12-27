@@ -1,5 +1,6 @@
 'use server';
 
+import type { UserType } from '@scanova/contracts/enums';
 import { redirect } from 'next/navigation';
 import type { ActionResult } from '@/lib/action-result';
 import { PATHS, safeReturnPath, userTypeFits } from '@/lib/surface';
@@ -36,26 +37,20 @@ export async function signIn(input: unknown): Promise<ActionResult<never>> {
     {
       email: parsed.data.email,
       password: parsed.data.password,
+      ...(parsed.data.code === undefined ? {} : { code: parsed.data.code }),
       device: { name: deviceName.slice(0, 100) },
     },
   );
   if (!result.ok) {
-    return fromApiFailure(result, info.surface, 'sign-in');
+    // Only administrators have a second step: no use asking for a code on the member host.
+    return result.code === 'TWO_STEP_REQUIRED' && info.surface === 'site'
+      ? wrongConsole('ADMIN')
+      : fromApiFailure(result, info.surface, 'sign-in');
   }
   const tokens = result.data;
   if (!userTypeFits(tokens.user.userType, info.surface)) {
     await api.auth.logout({ clientIp: info.clientIp }, tokens.refreshToken);
-    const config = getWebConfig();
-    return {
-      ok: false,
-      code: 'WRONG_CONSOLE',
-      message:
-        tokens.user.userType === 'ADMIN'
-          ? config.adminOrigin === null
-            ? 'Administrators sign in on the admin console, which this server does not offer on the web.'
-            : `Administrators sign in on the admin console at ${config.adminOrigin}.`
-          : `This console is for administrators. Sign in to your documents at ${config.siteOrigin}${PATHS.site.signIn}.`,
-    };
+    return wrongConsole(tokens.user.userType);
   }
   const previous = await readSession(info);
   if (previous !== null) {
@@ -69,6 +64,20 @@ export async function signIn(input: unknown): Promise<ActionResult<never>> {
       ? paths.password
       : (safeReturnPath(parsed.data.next, info.surface) ?? paths.home),
   );
+}
+
+function wrongConsole(userType: UserType): ActionResult<never> {
+  const config = getWebConfig();
+  return {
+    ok: false,
+    code: 'WRONG_CONSOLE',
+    message:
+      userType === 'ADMIN'
+        ? config.adminOrigin === null
+          ? 'Administrators sign in on the admin console, which this server does not offer on the web.'
+          : `Administrators sign in on the admin console at ${config.adminOrigin}.`
+        : `This console is for administrators. Sign in to your documents at ${config.siteOrigin}${PATHS.site.signIn}.`,
+  };
 }
 
 /**

@@ -24,6 +24,7 @@
     "react-dom": "catalog:",
     "react-hook-form": "catalog:",
     "server-only": "catalog:",
+    "uqr": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

@@ -9,6 +9,7 @@ import type {
   UploadHeaders,
 } from '@scanova/contracts/documents';
 import { JOB_NAMES } from '@scanova/contracts/jobs';
+import type { PdfUploadHeaders } from '@scanova/contracts/page-changes';
 import { deriveObjectKey } from '@scanova/crypto/hierarchy';
 import { zeroize } from '@scanova/crypto/zeroize';
 import type { DatabaseClient, DatabaseTransaction } from '@scanova/database/client';
@@ -22,7 +23,8 @@ import { UserSlots } from '../common/user-slots.js';
 import { AppLogger } from '@scanova/config/logger';
 import { API_CONFIG, DATABASE, ENCRYPTED_STORE, JOBS, KEYRING } from '../platform/tokens.js';
 import { DocumentsService } from './documents.service.js';
-import { PagesService, lockDocument } from './pages.service.js';
+import { PageChangesService, type PreparedPageChanges } from './page-changes.service.js';
+import { PAGE_TRANSACTION, PagesService, lockDocument } from './pages.service.js';
 import {
   JPEG_SIGNATURE,
   PDF_SIGNATURE,
@@ -66,13 +68,19 @@ export class UploadService {
     @Inject(API_CONFIG) private readonly config: ApiConfig,
     private readonly documents: DocumentsService,
     private readonly pages: PagesService,
+    private readonly pageChanges: PageChangesService,
     private readonly logger: AppLogger,
   ) {}
 
+  /**
+   * The document's PDF. With `x-base-sha256` and `x-page-changes` it is the stored PDF
+   * with its pages rearranged: then the page list changes in the same transaction, and
+   * nothing does if another PDF has become current (`DOCUMENT_CHANGED`).
+   */
   public async upload(
     auth: AuthContext,
     documentId: string,
-    headers: UploadHeaders,
+    headers: PdfUploadHeaders,
     contentType: string | undefined,
     request: IncomingMessage,
   ): Promise<DocumentDto> {
@@ -139,7 +147,7 @@ export class UploadService {
   private async receivePdf(
     auth: AuthContext,
     documentId: string,
-    headers: UploadHeaders,
+    headers: PdfUploadHeaders,
     request: IncomingMessage,
   ): Promise<DocumentDto> {
     const document = await this.documents.owned(auth, documentId);
@@ -151,11 +159,17 @@ export class UploadService {
       // The same file again (a retry after a lost answer): nothing to do.
       return this.documents.toDto(auth, document);
     }
+    // Before the body is read: a change that cannot be made need not be sent first.
+    const baseSha256 = headers['x-base-sha256'];
+    assertBase(previous, baseSha256);
+    const changes = headers['x-page-changes'];
+    const prepared =
+      changes === undefined ? null : await this.pageChanges.prepare(auth, document, changes);
     await this.assertQuota(auth, headers['content-length'] - Number(previous?.sizeBytes ?? 0n));
 
     const stored = await this.receiveObject(auth, documentId, headers, request, PDF_SIGNATURE);
     const replaced = await this.commitOrDiscard(stored, () =>
-      this.commitPdf(auth, document.id, stored),
+      this.commitPdf(auth, document.id, stored, baseSha256, prepared),
     );
     await this.deleteStale(replaced, documentId);
     await this.jobs.enqueue(JOB_NAMES.documentPreview, { documentId }).catch((error: unknown) => {
@@ -282,14 +296,20 @@ export class UploadService {
     auth: AuthContext,
     documentDbId: number,
     file: StoredObject,
+    baseSha256: string | undefined,
+    pageChanges: PreparedPageChanges | null,
   ): Promise<string[]> {
     return this.database.$transaction(async (tx) => {
       // Every writer of a document's files and pages (uploads, page changes, the OCR
       // commit, purge) locks the document row first, so the lists and sizes below are current.
       await lockDocument(tx, auth, documentDbId);
       const files = await tx.fileObject.findMany({ where: { documentId: documentDbId } });
+      assertBase(
+        files.find((entry) => entry.variant === 'ORIGINAL'),
+        baseSha256,
+      );
       // All stored PDF variants count towards the quota, and all of them are replaced.
-      // (Page originals live in document_pages and are not touched by a new PDF.)
+      // (Page originals live in document_pages; only the ones of deleted pages go, below.)
       const previousBytes = files.reduce((sum, entry) => sum + entry.sizeBytes, 0n);
       await chargeStorage(tx, auth, BigInt(file.sizeBytes) - previousBytes);
       // A new PDF invalidates the searchable PDF and the preview derived from the old one.
@@ -310,12 +330,17 @@ export class UploadService {
         where: { id: documentDbId },
         data: { status: 'READY', ocrStatus: this.config.features.serverOcr ? 'PENDING' : 'NONE' },
       });
+      const originals =
+        pageChanges === null
+          ? []
+          : await this.pageChanges.apply(tx, auth, documentDbId, pageChanges);
       const previewKey = preview?.objectKey ?? null;
       return [
         ...files.map((entry) => entry.objectKey),
         ...(previewKey === null ? [] : [previewKey]),
+        ...originals,
       ];
-    });
+    }, PAGE_TRANSACTION);
   }
 
   /**
@@ -352,6 +377,19 @@ export class UploadService {
       await tx.document.update({ where: { id: documentDbId }, data: { pagesUpdatedAt: now } });
       return page.originalObjectKey === null ? [] : [page.originalObjectKey];
     });
+  }
+}
+
+/** Refuses a PDF made from another one than the document has. */
+function assertBase(
+  current: { readonly sha256: Uint8Array } | undefined,
+  baseSha256: string | undefined,
+): void {
+  if (
+    baseSha256 !== undefined &&
+    (current === undefined || Buffer.from(current.sha256).toString('hex') !== baseSha256)
+  ) {
+    throw new AppError('DOCUMENT_CHANGED');
   }
 }
 

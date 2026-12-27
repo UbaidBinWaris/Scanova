@@ -360,6 +360,9 @@ command_set_up() {
 	env_set SECOND_COPY_S3_ACCESS_KEY_ID "$S3_PLACE_ID"
 	env_set SECOND_COPY_S3_SECRET_ACCESS_KEY "$S3_PLACE_KEY"
 	env_set SECOND_COPY_PASSWORD "$PASSWORD"
+	publish_status second-copy "$(jq -n --arg place "$KIND" \
+		'{place: $place, finishedAt: null, files: null, bytes: null}')" ||
+		warn "The admin console was not told about the second copy."
 	ok "the place can be written to and read back"
 	# Not into a log file: this shows the password.
 	if [[ -t 1 ]]; then
@@ -453,6 +456,9 @@ command_run() {
 	jq -n --arg finishedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg set "$set" \
 		--argjson files "$in_bucket" --argjson bytes "$bytes" \
 		'{finishedAt: $finishedAt, set: $set, files: $files, bytes: $bytes}' >"$BACKUP_DIR/.second-copy.json"
+	publish_status second-copy "$(jq --arg place "$KIND" \
+		'{place: $place, finishedAt, files, bytes}' "$BACKUP_DIR/.second-copy.json")" ||
+		warn "The admin console was not told about this copy."
 	ok "second copy up to date: $in_bucket files ($(human "$bytes")) and the backup of $set"
 }
 
@@ -477,6 +483,7 @@ command_status() {
 
 command_off() {
 	env_set SECOND_COPY_KIND ""
+	rm -f "$STATUS_DIR/second-copy.json"
 	ok "no more second copies are made. What is in the place stays there, and its password stays in .env"
 }
 

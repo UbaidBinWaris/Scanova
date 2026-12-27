@@ -24,6 +24,7 @@ import {
   type CreateRotationRequest,
   type KeyStatus,
   type RotationRun,
+  type ServerStatus,
 } from '@scanova/contracts/admin';
 import type { User } from '@scanova/contracts/auth';
 import {
@@ -42,6 +43,7 @@ import { body, params, query } from '../../common/zod.pipe.js';
 import { webActor } from './actor.js';
 import { AdminKeysService } from './admin-keys.service.js';
 import { AdminUsersService } from './admin-users.service.js';
+import { ServerStatusService } from './server-status.service.js';
 
 /**
  * Admin console API (§7.4). Three locks, all enforced by the global guard:
@@ -56,6 +58,7 @@ export class AdminController {
     private readonly users: AdminUsersService,
     private readonly keys: AdminKeysService,
     private readonly audit: AuditService,
+    private readonly server: ServerStatusService,
   ) {}
 
   @Get('users')
@@ -90,6 +93,16 @@ export class AdminController {
     @Req() http: FastifyRequest,
   ): Promise<AdminResetPasswordResponse> {
     return this.users.resetPassword(webActor(auth, http.ip), path.id);
+  }
+
+  @Post('users/:id/reset-two-step')
+  @HttpCode(200)
+  public resetTwoStep(
+    @CurrentAuth() auth: AuthContext,
+    @Param(params(IdParamSchema)) path: IdParam,
+    @Req() http: FastifyRequest,
+  ): Promise<User> {
+    return this.users.resetTwoStep(webActor(auth, http.ip), path.id);
   }
 
   @Post('users/:id/revoke-sessions')
@@ -130,6 +143,11 @@ export class AdminController {
   @Get('keys/rotations')
   public listRotations(@Query(query(PageQuerySchema)) page: PageQuery): Promise<Page<RotationRun>> {
     return this.keys.listRotations(page);
+  }
+
+  @Get('server')
+  public serverStatus(): Promise<ServerStatus> {
+    return this.server.status();
   }
 
   @Get('audit-events')

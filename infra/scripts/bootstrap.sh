@@ -675,6 +675,8 @@ main() {
 	chmod 700 "$STATE_DIR"
 	# Published APKs, served read-only by the edge (/downloads/android/).
 	install -d -m 755 "$STATE_DIR/downloads" "$STATE_DIR/downloads/android"
+	# What backup.sh and second-copy.sh tell the admin console, read-only in the api.
+	install -d -m 755 "$STATUS_DIR"
 	resolve_mode "$MODE_FLAG"
 	if [[ ! -f "$MODE_FILE" || "$(<"$MODE_FILE")" != "$STACK_MODE" ]]; then
 		printf '%s\n' "$STACK_MODE" >"$MODE_FILE"

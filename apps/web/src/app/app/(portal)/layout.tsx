@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { UploadsProvider } from '@/components/documents/uploads-provider';
+import { InstallOfferKeeper } from '@/components/layout/install-offer-keeper';
 import { Shell } from '@/components/layout/shell';
 import { AppProviders } from '@/components/providers/query-provider';
 import { getApi } from '@/server/api/instance';
@@ -17,6 +18,7 @@ export default async function PortalLayout({
   return (
     <AppProviders>
       <UploadsProvider maxBytes={getWebConfig().maxUploadBytes}>
+        <InstallOfferKeeper />
         <Shell surface="site" user={{ name: me.name, email: me.email }}>
           {children}
         </Shell>

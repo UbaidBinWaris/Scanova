@@ -30,6 +30,7 @@ function tokens(
       storageQuotaBytes: null,
       isOwner: false,
       recoveryCodeCreatedAt: null,
+      twoStepSince: null,
       createdAt: new Date(NOW).toISOString(),
     },
   };

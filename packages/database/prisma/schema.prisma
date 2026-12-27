@@ -110,6 +110,15 @@ model User {
   recoveryCodeHash      Bytes?    @map("recovery_code_hash")
   /// Shown to the user, so they can tell which piece of paper is the current one.
   recoveryCodeCreatedAt DateTime? @map("recovery_code_created_at")
+  /// Two-step sign-in (administrators, §5.5). The key of the authenticator app, encrypted under
+  /// the user's PROFILE key. While `twoStepSince` is null it waits for the first code.
+  twoStepKeyEnc         Bytes?    @map("two_step_key_enc")
+  /// Null: signing in asks for the password only.
+  twoStepSince          DateTime? @map("two_step_since")
+  /// The 30-second step of the last code that was used, so that no code works twice.
+  twoStepLastStep       Int?      @map("two_step_last_step")
+  /// SHA-256 over the user's id and each unused backup code.
+  twoStepBackupHashes   Bytes[]   @default([]) @map("two_step_backup_hashes")
   /// Runs the server: may switch the AI runtime on and off from the app (§11.8). Members only;
   /// granted with the operator CLI (`owner:grant`), never from a client.
   isOwner            Boolean    @default(false) @map("is_owner")

@@ -90,6 +90,7 @@ describe('main database: migrations and grants', () => {
       { migration_name: '20261226040000_notes_and_reminders' },
       { migration_name: '20261227010000_sharing' },
       { migration_name: '20261227160000_private_documents' },
+      { migration_name: '20261227210000_two_step_sign_in' },
     ]);
   });
 

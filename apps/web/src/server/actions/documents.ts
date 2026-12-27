@@ -32,6 +32,17 @@ export async function createDocument(input: unknown): Promise<ActionResult<Docum
   return result.ok ? ok(result.data) : fromApiFailure(result, 'site', 'create-document');
 }
 
+/** The document as the server has it now, before a change that was made from its file is sent. */
+export async function currentDocument(id: unknown): Promise<ActionResult<Document>> {
+  const parsed = UuidSchema.safeParse(id);
+  if (!parsed.success) {
+    return invalid(parsed.error);
+  }
+  const { context } = await requireSession('site');
+  const result = await getApi().documents.get(context, parsed.data);
+  return result.ok ? ok(result.data) : fromApiFailure(result, 'site', 'current-document');
+}
+
 export async function renameDocument(input: unknown): Promise<ActionResult<Document>> {
   const parsed = RenameDocumentSchema.safeParse(input);
   if (!parsed.success) {

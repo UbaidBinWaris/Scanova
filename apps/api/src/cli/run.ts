@@ -162,6 +162,25 @@ const COMMANDS: Readonly<Record<string, Command>> = {
       io.out(
         `Temporary password (shown once, must be changed at first sign-in): ${result.temporaryPassword}`,
       );
+      if (user.twoStepSince !== null) {
+        io.out(
+          'Signing in still asks for a code from the authenticator app. If the phone is lost, run user:reset-two-step as well.',
+        );
+      }
+    },
+  },
+  'user:reset-two-step': {
+    usage: 'user:reset-two-step (--email <e-mail> | --id <uuid>)',
+    summary: 'Turn two-step sign-in off, for an administrator who lost the phone and the codes.',
+    options: USER_SELECTOR,
+    run: async (app, values, io) => {
+      const user = await selectUser(app, values);
+      await app.get(AdminUsersService).resetTwoStep(CLI_ACTOR, user.publicId);
+      io.out(
+        user.twoStepSince === null
+          ? `Two-step sign-in was not on for ${user.publicId}`
+          : `Two-step sign-in is off for ${user.publicId}`,
+      );
     },
   },
   'owner:grant': {

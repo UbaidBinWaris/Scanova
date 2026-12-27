@@ -15,6 +15,8 @@ export class UploadError extends Error {
       readonly sessionEnded?: boolean;
       /** The PDF is locked: it can be uploaded once its password is typed. */
       readonly needsPassword?: boolean;
+      /** The document is not the one this file was made from any more. */
+      readonly documentChanged?: boolean;
     } = {},
   ) {
     super(message);
@@ -28,6 +30,12 @@ export interface PreparedUpload {
   readonly capturedAt: string;
   readonly bytes: Uint8Array<ArrayBuffer>;
   readonly sha256Hex: string;
+}
+
+/** What is sent: a new document's file, or a stored one with its pages rearranged. */
+export interface OutgoingFile extends Pick<PreparedUpload, 'bytes' | 'sha256Hex'> {
+  /** The PDF it was made from, and how (`formatPageChanges`). */
+  readonly madeFrom?: { readonly sha256Hex: string; readonly changes: string };
 }
 
 const PICTURE_NAME = /\.(?:jpe?g|png|webp|gif|bmp|avif|hei[cf])$/iu;
@@ -107,5 +115,8 @@ export function readUploadAnswer(
       retryAfterSeconds: Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 60) : 10,
     });
   }
-  throw new UploadError(message, { sessionEnded: status === 401 || SESSION_ENDED.has(code) });
+  throw new UploadError(message, {
+    sessionEnded: status === 401 || SESSION_ENDED.has(code),
+    documentChanged: code === 'DOCUMENT_CHANGED',
+  });
 }

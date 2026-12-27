@@ -47,7 +47,7 @@ export function DeleteForeverButton({
       <Button
         variant="danger"
         size="sm"
-        aria-label={`Delete ${document.title} forever`}
+        aria-label={`Delete forever: ${document.title}`}
         onClick={() => {
           setOpen(true);
         }}

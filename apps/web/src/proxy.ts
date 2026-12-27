@@ -179,10 +179,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 export const config = {
-  // Static build assets and pdf.js's files need no session, nonce or routing. Uploads do
+  // Static build assets, pdf.js's files and what an installed app is made of (browsers ask
+  // for that without a cookie) need no session, nonce or routing. Uploads do
   // (their route checks all of it itself), but Next.js keeps a copy of every body that
   // passes here in memory and cuts it off at 10 MB.
   matcher: [
-    '/((?!_next/static/|favicon\\.svg|app/pdfjs/|healthz|app/api/uploads/[0-9a-fA-F-]{36}$).*)',
+    '/((?!_next/static/|favicon\\.svg|app/pdfjs/|app/icons/|app/manifest\\.webmanifest$|healthz|app/api/uploads/[0-9a-fA-F-]{36}$).*)',
   ],
 };

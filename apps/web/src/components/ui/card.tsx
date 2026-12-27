@@ -12,6 +12,7 @@ export interface SectionProps {
   readonly description?: string;
   readonly children: ReactNode;
   readonly actions?: ReactNode;
+  /** For links to it: `#id`. */
   readonly id?: string;
 }
 
@@ -19,7 +20,7 @@ export interface SectionProps {
 export function Section({ title, description, children, actions, id }: SectionProps): ReactNode {
   const headingId = `${id ?? title.toLowerCase().replace(/[^a-z0-9]+/gu, '-')}-heading`;
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+    <section id={id} aria-labelledby={headingId} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h2 id={headingId} className="text-xl font-semibold">

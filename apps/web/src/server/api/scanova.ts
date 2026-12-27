@@ -5,6 +5,7 @@ import {
   KeyStatusSchema,
   RotationRunListSchema,
   RotationRunSchema,
+  ServerStatusSchema,
   UserListSchema,
   type AdminCreateUserRequest,
   type AdminCreateUserResponse,
@@ -14,6 +15,7 @@ import {
   type CreateRotationRequest,
   type KeyStatus,
   type RotationRun,
+  type ServerStatus,
 } from '@scanova/contracts/admin';
 import {
   RecoveredSchema,
@@ -22,6 +24,7 @@ import {
   type Recovered,
   type Tokens,
   type User,
+  type WebLoginRequest,
   type WebRecoverRequest,
   type WebRegisterRequest,
 } from '@scanova/contracts/auth';
@@ -69,6 +72,15 @@ import {
   type ShareLink,
 } from '@scanova/contracts/sharing';
 import { ServerInfoSchema, type ServerInfo } from '@scanova/contracts/system';
+import {
+  BackupCodesSchema,
+  TwoStepSetupSchema,
+  TwoStepStatusSchema,
+  type BackupCodes,
+  type ChangeTwoStepRequest,
+  type TwoStepSetup,
+  type TwoStepStatus,
+} from '@scanova/contracts/two-step';
 import type { ApiClient, ApiFailure, ApiResult, CallContext, FileUpload } from './client';
 
 const CLIENT = '/api/v1';
@@ -100,10 +112,7 @@ export function scanovaApi(client: ApiClient) {
 
     auth: {
       /** `cli: "web"` tokens; only the web app can call this (service token). */
-      webLogin(
-        context: CallContext,
-        body: { email: string; password: string; device: { name: string } },
-      ): Promise<ApiResult<Tokens>> {
+      webLogin(context: CallContext, body: WebLoginRequest): Promise<ApiResult<Tokens>> {
         return client.request(context, {
           method: 'POST',
           path: `${WEB}/auth/login`,
@@ -595,6 +604,63 @@ export function scanovaApi(client: ApiClient) {
           path: `${ADMIN}/users/${id}`,
           schema: SuccessSchema,
         });
+      },
+      /** Turns another administrator's two-step sign-in off, when the phone is lost. */
+      resetTwoStep(context: CallContext, id: string): Promise<ApiResult<User>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${ADMIN}/users/${id}/reset-two-step`,
+          schema: UserSchema,
+        });
+      },
+      /** The signed-in administrator's own two-step sign-in. */
+      twoStep(context: CallContext): Promise<ApiResult<TwoStepStatus>> {
+        return client.request(context, { path: `${ADMIN}/two-step`, schema: TwoStepStatusSchema });
+      },
+      startTwoStep(
+        context: CallContext,
+        currentPassword: string,
+      ): Promise<ApiResult<TwoStepSetup>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${ADMIN}/two-step/start`,
+          body: { currentPassword },
+          schema: TwoStepSetupSchema,
+        });
+      },
+      confirmTwoStep(context: CallContext, code: string): Promise<ApiResult<BackupCodes>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${ADMIN}/two-step/confirm`,
+          body: { code },
+          schema: BackupCodesSchema,
+        });
+      },
+      replaceBackupCodes(
+        context: CallContext,
+        body: ChangeTwoStepRequest,
+      ): Promise<ApiResult<BackupCodes>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${ADMIN}/two-step/backup-codes`,
+          body,
+          schema: BackupCodesSchema,
+        });
+      },
+      turnOffTwoStep(
+        context: CallContext,
+        body: ChangeTwoStepRequest,
+      ): Promise<ApiResult<Success>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${ADMIN}/two-step/turn-off`,
+          body,
+          schema: SuccessSchema,
+        });
+      },
+      /** When the last backups worked, and the free disk space. */
+      server(context: CallContext): Promise<ApiResult<ServerStatus>> {
+        return client.request(context, { path: `${ADMIN}/server`, schema: ServerStatusSchema });
       },
       keys(context: CallContext): Promise<ApiResult<KeyStatus>> {
         return client.request(context, { path: `${ADMIN}/keys`, schema: KeyStatusSchema });
