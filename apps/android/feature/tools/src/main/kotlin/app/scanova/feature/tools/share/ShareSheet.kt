@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -24,11 +25,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.TextSnippet
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Share
@@ -73,9 +76,11 @@ import app.scanova.core.data.export.ExportFormat
 import app.scanova.core.data.export.ImageQuality
 import app.scanova.core.data.export.PdfOptions
 import app.scanova.core.designsystem.component.BannerTone
+import app.scanova.core.designsystem.component.ListRow
 import app.scanova.core.designsystem.component.MessageBanner
 import app.scanova.core.designsystem.component.PrimaryButton
 import app.scanova.core.designsystem.component.QuietButton
+import app.scanova.core.designsystem.component.ScanovaCard
 import app.scanova.core.designsystem.component.SecondaryButton
 import app.scanova.core.designsystem.component.message
 import app.scanova.core.designsystem.theme.Accent
@@ -96,7 +101,8 @@ import kotlinx.coroutines.launch
  * preselects a format (e.g. "Share as images" from the Tools tab);
  * [startWithPassword] opens at the PDF password ("Protect PDF");
  * [startPrinting] goes on to the print screen by itself ("Print"); [onClose]
- * pops the sheet's destination once it has slid away.
+ * pops the sheet's destination once it has slid away. [onShareWithPeople] goes
+ * on to links and shared folders; null where a file was asked for already.
  */
 @Composable
 internal fun ShareSheetRoute(
@@ -106,6 +112,7 @@ internal fun ShareSheetRoute(
     purpose: SheetPurpose = SheetPurpose.SHARE,
     startWithPassword: Boolean = false,
     startPrinting: Boolean = false,
+    onShareWithPeople: (() -> Unit)? = null,
     viewModel: ShareViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(Unit) { viewModel.start(documentIds, initialFormat) }
@@ -114,16 +121,18 @@ internal fun ShareSheetRoute(
     val visibility = rememberSheetVisibility()
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
-    val close: () -> Unit = {
+    val closeThen = { next: () -> Unit ->
         if (!closing) {
             closing = true
             viewModel.onClose()
             scope.launch {
                 visibility.hide()
                 onClose()
+                next()
             }
         }
     }
+    val close: () -> Unit = { closeThen {} }
     BackHandler(onBack = close)
     LaunchedEffect(state.closed) { if (state.closed) close() }
 
@@ -216,6 +225,7 @@ internal fun ShareSheetRoute(
             onPdfOptions = viewModel::onPdfOptions,
             startWithPassword = startWithPassword,
             onRetryLoad = viewModel::onRetryLoad,
+            onShareWithPeople = onShareWithPeople?.takeIf { state.hasSharing }?.let { next -> { closeThen(next) } },
             onClose = close,
         )
     }
@@ -230,6 +240,7 @@ private fun ShareSheetContent(
     onPdfOptions: (PdfOptions) -> Unit,
     startWithPassword: Boolean,
     onRetryLoad: () -> Unit,
+    onShareWithPeople: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -259,6 +270,28 @@ private fun ShareSheetContent(
         }
     }
     Spacer(Modifier.height(Spacing.lg))
+
+    if (onShareWithPeople != null && state.content !is ShareContent.Failed) {
+        ScanovaCard(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onShareWithPeople.takeIf { state.working == null },
+            contentPadding = PaddingValues(0.dp),
+        ) {
+            ListRow(
+                title = stringResource(R.string.feature_tools_share_people),
+                supporting = stringResource(R.string.feature_tools_share_people_body),
+                leadingIcon = Icons.Rounded.Group,
+                trailing = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+            )
+        }
+        Spacer(Modifier.height(Spacing.lg))
+    }
 
     when (val content = state.content) {
         ShareContent.Loading -> Box(

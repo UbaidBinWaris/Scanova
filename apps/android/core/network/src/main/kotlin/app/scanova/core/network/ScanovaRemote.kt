@@ -2,19 +2,26 @@ package app.scanova.core.network
 
 import app.scanova.core.common.result.AppError
 import app.scanova.core.common.result.AppResult
+import app.scanova.core.network.api.AddFolderDocumentsRequest
 import app.scanova.core.network.api.AiRuntimeDto
 import app.scanova.core.network.api.AndroidReleaseDto
 import app.scanova.core.network.api.ApiCallExecutor
 import app.scanova.core.network.api.ApiJson
 import app.scanova.core.network.api.ChangePasswordRequest
 import app.scanova.core.network.api.CreateDocumentRequest
+import app.scanova.core.network.api.CreateInvitationRequest
+import app.scanova.core.network.api.CreateLinkRequest
 import app.scanova.core.network.api.CreateRecoveryCodeRequest
+import app.scanova.core.network.api.CreatedInvitationDto
 import app.scanova.core.network.api.DeleteAccountRequest
 import app.scanova.core.network.api.DeviceDto
 import app.scanova.core.network.api.DocumentDto
 import app.scanova.core.network.api.DocumentPageDto
 import app.scanova.core.network.api.DocumentPagesDto
 import app.scanova.core.network.api.DocumentTextDto
+import app.scanova.core.network.api.FolderDocumentDto
+import app.scanova.core.network.api.InvitationPreviewDto
+import app.scanova.core.network.api.InvitationSecretRequest
 import app.scanova.core.network.api.LoginRequest
 import app.scanova.core.network.api.Page
 import app.scanova.core.network.api.PageInputDto
@@ -28,6 +35,10 @@ import app.scanova.core.network.api.ScanovaApi
 import app.scanova.core.network.api.ServerInfoDto
 import app.scanova.core.network.api.SessionDto
 import app.scanova.core.network.api.SetAiRuntimeRequest
+import app.scanova.core.network.api.ShareLinkDto
+import app.scanova.core.network.api.SharedFolderDto
+import app.scanova.core.network.api.SharedFolderNameRequest
+import app.scanova.core.network.api.SharedFolderPeopleDto
 import app.scanova.core.network.api.SuccessDto
 import app.scanova.core.network.api.TokensDto
 import app.scanova.core.network.api.UpdateDocumentRequest
@@ -208,6 +219,77 @@ class ScanovaRemote internal constructor(
             onBody = { body -> consume(body.cancellableStream()) },
         )
     }
+
+    // ── Links and shared folders ────────────────────────────────────────────
+
+    suspend fun links(): AppResult<List<ShareLinkDto>> = withApi { api -> executor.data { api.links() } }
+
+    suspend fun createLink(request: CreateLinkRequest): AppResult<ShareLinkDto> =
+        withApi { api -> executor.data { api.createLink(request) } }
+
+    suspend fun endLink(id: String): AppResult<SuccessDto> = withApi { api -> executor.data { api.endLink(id) } }
+
+    suspend fun sharedFolders(): AppResult<List<SharedFolderDto>> =
+        withApi { api -> executor.data { api.sharedFolders() } }
+
+    suspend fun createSharedFolder(name: String): AppResult<SharedFolderDto> =
+        withApi { api -> executor.data { api.createSharedFolder(SharedFolderNameRequest(name)) } }
+
+    suspend fun sharedFolder(id: String): AppResult<SharedFolderDto> =
+        withApi { api -> executor.data { api.sharedFolder(id) } }
+
+    suspend fun renameSharedFolder(id: String, name: String): AppResult<SharedFolderDto> =
+        withApi { api -> executor.data { api.renameSharedFolder(id, SharedFolderNameRequest(name)) } }
+
+    suspend fun deleteSharedFolder(id: String): AppResult<SuccessDto> =
+        withApi { api -> executor.data { api.deleteSharedFolder(id) } }
+
+    suspend fun leaveSharedFolder(id: String): AppResult<SuccessDto> =
+        withApi { api -> executor.data { api.leaveSharedFolder(id) } }
+
+    suspend fun sharedFolderPeople(id: String): AppResult<SharedFolderPeopleDto> =
+        withApi { api -> executor.data { api.sharedFolderPeople(id) } }
+
+    suspend fun removeFolderMember(id: String, memberId: String): AppResult<SuccessDto> =
+        withApi { api -> executor.data { api.removeFolderMember(id, memberId) } }
+
+    suspend fun inviteToFolder(id: String, role: String): AppResult<CreatedInvitationDto> =
+        withApi { api -> executor.data { api.inviteToFolder(id, CreateInvitationRequest(role)) } }
+
+    suspend fun withdrawInvitation(id: String, invitationId: String): AppResult<SuccessDto> =
+        withApi { api -> executor.data { api.withdrawInvitation(id, invitationId) } }
+
+    suspend fun folderDocuments(id: String): AppResult<List<FolderDocumentDto>> =
+        withApi { api -> executor.data { api.folderDocuments(id) } }
+
+    suspend fun addFolderDocuments(id: String, documentIds: List<String>): AppResult<SuccessDto> =
+        withApi { api -> executor.data { api.addFolderDocuments(id, AddFolderDocumentsRequest(documentIds)) } }
+
+    suspend fun removeFolderDocument(id: String, documentId: String): AppResult<SuccessDto> =
+        withApi { api -> executor.data { api.removeFolderDocument(id, documentId) } }
+
+    /** Downloads the PDF of a document in a shared folder and hands the byte stream to [consume]. */
+    suspend fun <R> downloadFolderDocument(
+        id: String,
+        documentId: String,
+        consume: suspend (InputStream) -> R,
+    ): AppResult<R> = withApi { api ->
+        executor.raw(
+            call = { api.folderDocumentFile(id, documentId) },
+            onBody = { body -> consume(body.cancellableStream()) },
+        )
+    }
+
+    /** A small JPEG of the first page of a document in a shared folder. */
+    suspend fun folderDocumentPreview(id: String, documentId: String): AppResult<ByteArray> = withApi { api ->
+        executor.raw(call = { api.folderDocumentPreview(id, documentId) }, onBody = { body -> body.bytes() })
+    }
+
+    suspend fun lookAtInvitation(id: String, secret: String): AppResult<InvitationPreviewDto> =
+        withApi { api -> executor.data { api.lookAtInvitation(id, InvitationSecretRequest(secret)) } }
+
+    suspend fun acceptInvitation(id: String, secret: String): AppResult<SharedFolderDto> =
+        withApi { api -> executor.data { api.acceptInvitation(id, InvitationSecretRequest(secret)) } }
 
     /**
      * The newest Android build published on the paired server, or `null` when none

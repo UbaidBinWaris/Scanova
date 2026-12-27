@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -102,6 +103,7 @@ internal fun MeRoute(
     onSignIn: () -> Unit,
     onCreateAccount: () -> Unit,
     onCreateRecoveryCode: () -> Unit,
+    onShowShared: () -> Unit,
     onAddWidget: (() -> Unit)?,
     viewModel: MeViewModel = hiltViewModel(),
 ) {
@@ -153,6 +155,17 @@ internal fun MeRoute(
                 if (state.suggestRecoveryCode) RecoveryHintCard(onCreateRecoveryCode)
                 if (state.backup != MeBackup.Off) {
                     BackupCard(backup = state.backup, onBackUpNow = viewModel::onBackUpNow)
+                }
+                if (state.hasSharing) {
+                    SettingsGroup(title = null) {
+                        ListRow(
+                            title = stringResource(R.string.feature_settings_shared),
+                            supporting = stringResource(R.string.feature_settings_shared_body),
+                            leadingIcon = Icons.Rounded.Group,
+                            onClick = onShowShared,
+                            trailing = { Chevron() },
+                        )
+                    }
                 }
                 // The server owner's AI switch; nothing for other accounts.
                 if (state.signedIn) ServerAiGroup()

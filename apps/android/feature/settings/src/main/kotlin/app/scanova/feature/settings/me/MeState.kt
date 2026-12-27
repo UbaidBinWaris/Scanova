@@ -52,6 +52,8 @@ internal data class MeUiState(
     /** The account has no recovery code, and the server has them: suggest making one. */
     val suggestRecoveryCode: Boolean = false,
     val backup: MeBackup = MeBackup.Off,
+    /** The server has links and shared folders. */
+    val hasSharing: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val autoCaptureEnabled: Boolean = false,
     val autoEnhanceEnabled: Boolean = true,
@@ -114,6 +116,7 @@ internal fun meUiState(
             auth.user.recoveryCodeCreatedAt == null &&
             server?.recovery == true,
         backup = backupCard,
+        hasSharing = server?.sharing == true,
         themeMode = settings.themeMode,
         autoCaptureEnabled = settings.autoCaptureEnabled,
         autoEnhanceEnabled = settings.autoEnhance,

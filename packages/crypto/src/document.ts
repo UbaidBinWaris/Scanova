@@ -95,6 +95,20 @@ export function openDocumentMetadata(
   }
 }
 
+/** Only the title: what people a document is shared with may read of its metadata. */
+export function openDocumentTitle(
+  documentKey: Uint8Array,
+  documentId: string,
+  titleEnc: Uint8Array,
+): string {
+  const fieldKey = deriveFieldKey(documentKey);
+  try {
+    return decryptFieldToString(fieldKey, FIELDS.documentTitle(documentId), titleEnc);
+  } finally {
+    fieldKey.fill(0);
+  }
+}
+
 /** Encrypts a document's OCR text under the same derived field key as its title. */
 export function sealDocumentText(
   documentKey: Uint8Array,

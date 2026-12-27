@@ -90,6 +90,7 @@ internal fun AppError.failureKind(): FailureKind = when (this) {
         ApiErrorCode.ID_CONFLICT,
         ApiErrorCode.FILE_TOO_LARGE,
         ApiErrorCode.QUOTA_EXCEEDED,
+        ApiErrorCode.LIMIT_REACHED,
         ApiErrorCode.UNSUPPORTED_MEDIA_TYPE,
         ApiErrorCode.CHECKSUM_MISMATCH,
         -> FailureKind.PERMANENT

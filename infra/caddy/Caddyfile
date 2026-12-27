@@ -4,9 +4,10 @@
 #   /api/v1/*                    → api:3000
 #   /.well-known/scanova/ca.crt  → internal CA certificate (pairing)
 #   /internal/*                  → 404, never proxied
-#   /app, /_next/static/*        → web:3000, member portal (internal and acme modes only)
+#   /app, /s/*, /_next/static/*  → web:3000, member portal and shared links
+#                                  (internal and acme modes only)
 #   everything else              → 404
-# Site host (public mode):  /app, /_next/static/* → web:3000; the rest is the
+# Site host (public mode):  /app, /s/*, /_next/static/* → web:3000; the rest is the
 #                           static download page and /downloads/android/*.
 # Admin host (public mode): /, /admin, /_next/static/*, /favicon.svg → web:3000
 #                           (admin console), optionally only from
@@ -167,8 +168,8 @@ http://127.0.0.1:8081 {
 	route {
 		@internal path /internal /internal/*
 		respond @internal 404
-		# The member portal (web app) and its build assets.
-		@portal path /app /app/* /_next/static/*
+		# The member portal (web app), links people were sent, and its build assets.
+		@portal path /app /app/* /s/* /_next/static/*
 		handle @portal {
 			import scanova_web
 		}

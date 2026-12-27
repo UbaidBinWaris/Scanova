@@ -1,5 +1,6 @@
 import { DocumentSchema } from '@scanova/contracts/documents';
 import { SuccessSchema } from '@scanova/contracts/common';
+import { VISIT_HEADER } from '@scanova/contracts/sharing';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient, CHECKSUM_HEADER, SERVICE_TOKEN_HEADER } from './client';
 
@@ -56,6 +57,22 @@ function client(fetch: typeof globalThis.fetch): ApiClient {
 }
 
 describe('ApiClient', () => {
+  it('carries the visit of someone without an account, and no bearer token', async () => {
+    const { calls, fetch } = recordingFetch(ok({ success: true }));
+    await client(fetch).request(
+      { visitToken: 'v'.repeat(43) },
+      { path: '/internal/web/v1/links/x', schema: SuccessSchema },
+    );
+    const headers = new Headers(calls[0]?.init.headers);
+    expect(headers.get(VISIT_HEADER)).toBe('v'.repeat(43));
+    expect(headers.get('authorization')).toBeNull();
+    await client(fetch).request(
+      { accessToken: 'a.b.c' },
+      { path: '/api/v1/me', schema: SuccessSchema },
+    );
+    expect(new Headers(calls[1]?.init.headers).get(VISIT_HEADER)).toBeNull();
+  });
+
   it('sends the service token only to /internal, and the bearer token and client address always', async () => {
     const { calls, fetch } = recordingFetch(ok({ success: true }));
     const api = client(fetch);

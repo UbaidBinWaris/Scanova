@@ -8,7 +8,7 @@ import { FolderIcon } from '@/components/ui/icons';
 import { LocalTime } from '@/components/ui/local-time';
 import { cn } from '@/lib/cn';
 import { formatBytes, pluralize } from '@/lib/format';
-import { documentHref } from '@/lib/library';
+import { documentHref, previewUrl } from '@/lib/library';
 import { DocumentThumbnail } from './document-thumbnail';
 import { FavoriteButton } from './favorite-button';
 import { OcrBadge } from './ocr-badge';
@@ -56,7 +56,7 @@ export function DocumentRow({
         href={documentHref(document.id, search)}
         className="flex min-w-0 flex-1 basis-52 items-center gap-4 py-3 pr-2"
       >
-        <DocumentThumbnail document={document} />
+        <DocumentThumbnail source={previewUrl(documentHref(document.id), document)} />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="truncate text-sm font-medium" dir="auto">
             {document.title}

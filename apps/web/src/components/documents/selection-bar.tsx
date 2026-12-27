@@ -2,12 +2,14 @@
 
 import type { Document } from '@scanova/contracts/documents';
 import { useState, type ComponentProps, type ReactNode } from 'react';
+import { ShareDialog } from '@/components/sharing/share-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import {
   FolderIcon,
   PencilIcon,
   RefreshIcon,
+  ShareIcon,
   StarIcon,
   TagIcon,
   TrashIcon,
@@ -20,7 +22,7 @@ import { changeDocuments, deleteDocumentsForGood } from './several';
 import { TagSeveralDialog } from './tag-several-dialog';
 import { useDocumentUpdate } from './use-document-update';
 
-type Open = 'move' | 'tags' | 'rename' | 'delete' | null;
+type Open = 'share' | 'move' | 'tags' | 'rename' | 'delete' | null;
 
 /** What can be done with the documents that are ticked. Stays in reach at the bottom of the window. */
 export function SelectionBar({
@@ -81,6 +83,13 @@ export function SelectionBar({
         ) : (
           <>
             <BarButton
+              icon={<ShareIcon width={18} height={18} />}
+              label="Share"
+              onClick={() => {
+                setOpen('share');
+              }}
+            />
+            <BarButton
               icon={<FolderIcon width={18} height={18} />}
               label="Move"
               onClick={() => {
@@ -140,6 +149,9 @@ export function SelectionBar({
         )}
       </div>
 
+      {open === 'share' ? (
+        <ShareDialog documents={documents} onClose={close} onShared={onClear} />
+      ) : null}
       {open === 'move' ? (
         <MoveDialog documents={documents} onClose={close} onMoved={onClear} />
       ) : null}

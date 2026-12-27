@@ -1,10 +1,11 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
 import { userTypeFits, type Surface } from '@/lib/surface';
-import type { ApiResult } from './api/client';
+import type { ApiResult, CallContext } from './api/client';
 import { SESSION_ENDED_CODES } from './guard';
 import { requestInfo } from './request';
 import { readSession, type SignedInRequest } from './session/server';
+import { visitContext } from './session/visit';
 
 const NO_STORE = { 'cache-control': 'private, no-store' };
 
@@ -36,6 +37,16 @@ export async function sessionForRoute(surface: Surface): Promise<SignedInRequest
     );
   }
   return { info, session, context: { accessToken: session.accessToken, clientIp: info.clientIp } };
+}
+
+/**
+ * The same for the files of a link (§5.6): what the visitor's calls carry, or the answer to
+ * send instead. Without a visit there is nothing to be found, as for a link that is over.
+ */
+export async function visitForRoute(): Promise<CallContext | NextResponse> {
+  const info = await requestInfo();
+  const context = info.surface === 'site' ? await visitContext(info) : null;
+  return context ?? errorJson(404, 'NOT_FOUND', 'Not found.');
 }
 
 /** Re-emits an API answer in the same envelope, so the browser validates it with the same schemas. */

@@ -12,6 +12,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { ShareDialog } from '@/components/sharing/share-dialog';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Alert } from '@/components/ui/feedback';
@@ -20,6 +21,7 @@ import {
   DownloadIcon,
   FolderIcon,
   PencilIcon,
+  ShareIcon,
   TagIcon,
   TrashIcon,
   XIcon,
@@ -32,7 +34,7 @@ import { MoveDialog } from './move-dialog';
 import { DeleteForeverButton, RestoreButton } from './trash-actions';
 import { useDocumentUpdate } from './use-document-update';
 
-type Open = 'rename' | 'tags' | 'move' | null;
+type Open = 'share' | 'rename' | 'tags' | 'move' | null;
 
 export function DocumentActions({ document }: { document: Document }): ReactNode {
   const [open, setOpen] = useState<Open>(null);
@@ -74,6 +76,10 @@ export function DocumentActions({ document }: { document: Document }): ReactNode
           Searchable PDF
         </a>
       ) : null}
+      <Button variant="secondary" onClick={() => setOpen('share')}>
+        <ShareIcon width={18} height={18} />
+        Share
+      </Button>
       <Button variant="secondary" onClick={() => setOpen('rename')}>
         <PencilIcon width={18} height={18} />
         Rename
@@ -103,6 +109,7 @@ export function DocumentActions({ document }: { document: Document }): ReactNode
         Move to trash
       </Button>
       {/* Mounted only while open, so each opening starts from the current document. */}
+      {open === 'share' ? <ShareDialog documents={[document]} onClose={close} /> : null}
       {open === 'rename' ? <RenameDialog document={document} open onClose={close} /> : null}
       {open === 'tags' ? <TagsDialog document={document} open onClose={close} /> : null}
       {open === 'move' ? <MoveDialog documents={[document]} onClose={close} /> : null}

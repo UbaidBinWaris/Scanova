@@ -33,6 +33,7 @@ fun NavGraphBuilder.settingsScreens(
     onSignIn: () -> Unit,
     onCreateAccount: () -> Unit,
     onChooseServer: () -> Unit,
+    onShowShared: () -> Unit,
     onAddWidget: (() -> Unit)?,
 ) {
     composable<MeDestination> {
@@ -41,6 +42,7 @@ fun NavGraphBuilder.settingsScreens(
             onSignIn = onSignIn,
             onCreateAccount = onCreateAccount,
             onCreateRecoveryCode = onRecoveryCode,
+            onShowShared = onShowShared,
             onAddWidget = onAddWidget,
         )
     }

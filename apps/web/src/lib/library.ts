@@ -105,6 +105,19 @@ export function documentHref(id: string, search = ''): string {
   return `/app/documents/${id}${search === '' ? '' : `#find=${encodeURIComponent(search)}`}`;
 }
 
+/**
+ * The address of the small picture of a document's first page, or null while there is none.
+ * It changes with the file, so a replaced file never shows the old picture.
+ */
+export function previewUrl(
+  filesUrl: string,
+  document: { readonly hasPreview: boolean; readonly contentSha256?: string | null },
+): string | null {
+  return document.hasPreview
+    ? `${filesUrl}/preview?v=${document.contentSha256?.slice(0, 16) ?? ''}`
+    : null;
+}
+
 /** The words an address asks to find in the document: the inverse of [documentHref]. */
 export function searchFromHash(hash: string): string {
   return new URLSearchParams(hash.replace(/^#/, '')).get('find')?.trim().slice(0, 200) ?? '';

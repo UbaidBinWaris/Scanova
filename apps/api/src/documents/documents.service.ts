@@ -288,12 +288,24 @@ export class DocumentsService {
     documentId: string,
     variant: 'ORIGINAL' | 'SEARCHABLE',
   ): Promise<OpenedFile> {
-    const document = await this.owned(auth, documentId);
+    return this.openVariant(auth.userPublicId, await this.owned(auth, documentId), variant);
+  }
+
+  /**
+   * One of a document's PDFs, for a caller that has checked the right to read it: its
+   * owner's, or that of someone it is shared with (§5.6). Either way it opens under the
+   * owner's keys.
+   */
+  public async openVariant(
+    ownerPublicId: string,
+    document: DocumentWithFiles,
+    variant: 'ORIGINAL' | 'SEARCHABLE',
+  ): Promise<OpenedFile> {
     const file = document.files.find((candidate) => candidate.variant === variant);
     if (file === undefined) {
       throw new AppError('NOT_FOUND');
     }
-    return this.openObject(auth, documentId, {
+    return this.openObject(ownerPublicId, document.publicId, {
       objectId: file.publicId,
       objectKey: file.objectKey,
       sizeBytes: file.sizeBytes,
@@ -303,19 +315,27 @@ export class DocumentsService {
 
   /** The small picture of the first page (a JPEG). `NOT_FOUND` until the worker has drawn it. */
   public async openPreview(auth: AuthContext, documentId: string): Promise<OpenedFile> {
-    const preview = currentPreview(await this.owned(auth, documentId));
+    return this.openPreviewOf(auth.userPublicId, await this.owned(auth, documentId));
+  }
+
+  /** The same for a caller that has checked the right to read it, like `openVariant`. */
+  public async openPreviewOf(
+    ownerPublicId: string,
+    document: DocumentWithFiles,
+  ): Promise<OpenedFile> {
+    const preview = currentPreview(document);
     if (preview === null) {
       throw new AppError('NOT_FOUND');
     }
-    return this.openObject(auth, documentId, preview);
+    return this.openObject(ownerPublicId, document.publicId, preview);
   }
 
   /**
    * Opens one stored object of a document (a PDF variant or a page original) as
-   * a verified plaintext stream. The caller has already checked ownership.
+   * a verified plaintext stream. The caller has already checked the right to read it.
    */
   public async openObject(
-    auth: AuthContext,
+    ownerPublicId: string,
     documentId: string,
     object: {
       readonly objectId: string;
@@ -324,7 +344,7 @@ export class DocumentsService {
       readonly sha256: Uint8Array;
     },
   ): Promise<OpenedFile> {
-    const streamKey = await this.keyring.useDocumentKey(auth.userPublicId, documentId, (key) =>
+    const streamKey = await this.keyring.useDocumentKey(ownerPublicId, documentId, (key) =>
       deriveObjectKey(key, object.objectId),
     );
     let stream: Readable;
@@ -486,7 +506,7 @@ function reminderFromJson(json: string | null): DocumentReminder | null {
 }
 
 /** The preview, if there is a picture and it was made from the file the document has now. */
-function currentPreview(
+export function currentPreview(
   document: DocumentWithFiles,
 ): { objectId: string; objectKey: string; sizeBytes: bigint; sha256: Uint8Array } | null {
   const { preview } = document;

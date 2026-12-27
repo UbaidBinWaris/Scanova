@@ -20,6 +20,7 @@ import app.scanova.android.entry.EntryRequest
 import app.scanova.android.update.UpdateHost
 import app.scanova.android.widget.ScanWidgetProvider
 import app.scanova.core.data.model.AppTool
+import app.scanova.core.data.sharing.Invitation
 import app.scanova.core.designsystem.component.LoadingState
 import app.scanova.feature.auth.ChangePasswordRoute
 import app.scanova.feature.auth.DeleteAccountRoute
@@ -30,6 +31,9 @@ import app.scanova.feature.auth.SignUpRoute
 import app.scanova.feature.auth.WelcomeRoute
 import app.scanova.feature.documents.navigation.documentsScreens
 import app.scanova.feature.documents.navigation.navigateToDocument
+import app.scanova.feature.documents.navigation.navigateToInvitation
+import app.scanova.feature.documents.navigation.navigateToSharePeople
+import app.scanova.feature.documents.navigation.navigateToShared
 import app.scanova.feature.pairing.PairingRoute
 import app.scanova.feature.scan.navigation.ScanGraph
 import app.scanova.feature.scan.navigation.editorScreens
@@ -128,6 +132,18 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
         if (!state.signedIn) navController.navigate(ServerDestination(code))
     }
 
+    // An invitation to a shared folder, opened from a message or the website. Signed out it
+    // asks for an account first, and is still there afterwards.
+    LaunchedEffect(state.pendingInvitationLink) {
+        val link = state.pendingInvitationLink ?: return@LaunchedEffect
+        rootViewModel.onInvitationLinkConsumed()
+        // Signing in happens from the invitation: a sign-in screen below it would come back afterwards.
+        if (!navController.popBackStack<SignInDestination>(inclusive = true)) {
+            navController.popBackStack<SignUpDestination>(inclusive = true)
+        }
+        navController.navigateToInvitation(Invitation.parse(link))
+    }
+
     // The share menu, the widget, a shortcut, the quick-settings tile or a reminder.
     LaunchedEffect(state.pendingRequest) {
         val request = state.pendingRequest ?: return@LaunchedEffect
@@ -190,6 +206,7 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
             onScan = { tool -> navController.navigateToScan(tool.cameraMode()) },
             onOpenDocument = { documentId -> navController.navigateToDocument(documentId) },
             onSignDocument = { documentId -> navController.navigateToEditor(documentId, markup = true) },
+            onShareWithPeople = { documentIds -> navController.navigateToSharePeople(documentIds) },
             onImportPhotos = { pictureUris -> navController.navigateToPhotoImport(pictureUris) },
         )
         settingsScreens(
@@ -200,6 +217,7 @@ private fun MainNavHost(state: RootUiState, rootViewModel: RootViewModel) {
             onSignIn = { navController.navigate(SignInDestination) },
             onCreateAccount = { navController.navigate(SignUpDestination) },
             onChooseServer = { navController.navigate(ServerDestination()) },
+            onShowShared = { navController.navigateToShared() },
             onAddWidget = addWidget,
         )
         composable<ChangePasswordDestination> {

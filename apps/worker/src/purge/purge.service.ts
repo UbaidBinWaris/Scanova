@@ -163,14 +163,26 @@ export class PurgeService {
   }
 
   /** Housekeeping that rides along with the daily purge. */
-  public async housekeeping(): Promise<{ sessions: number; requeued: number }> {
+  public async housekeeping(): Promise<{ sessions: number; shares: number; requeued: number }> {
     const now = this.clock().getTime();
     const old = new Date(now - SESSION_RETENTION_MS);
     const sessions = await this.database.session.deleteMany({
       where: { OR: [{ revokedAt: { lt: old } }, { refreshExpiresAt: { lt: old } }] },
     });
+    const shares = await this.removeEndedShares();
     const requeued = await this.requeueStaleOcr();
-    return { sessions: sessions.count, requeued };
+    return { sessions: sessions.count, shares, requeued };
+  }
+
+  /** Links, visits and invitations that are over (§5.6). Nobody gets in with them any more. */
+  public async removeEndedShares(): Promise<number> {
+    const over = { where: { expiresAt: { lte: this.clock() } } };
+    const removed = await this.database.$transaction([
+      this.database.shareLink.deleteMany(over),
+      this.database.shareLinkVisit.deleteMany(over),
+      this.database.sharedFolderInvitation.deleteMany(over),
+    ]);
+    return removed.reduce((sum, { count }) => sum + count, 0);
   }
 
   /** Documents whose OCR job was lost (queue unavailable at upload time) get a new one. */

@@ -140,6 +140,20 @@ export const CopyIcon = (props: IconProps): ReactNode => (
     <path d="M5 15V5a2 2 0 0 1 2-2h8" />
   </Icon>
 );
+export const LinkIcon = (props: IconProps): ReactNode => (
+  <Icon {...props}>
+    <path d="M10 13.5a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2" />
+    <path d="M14 10.5a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2" />
+  </Icon>
+);
+export const ShareIcon = (props: IconProps): ReactNode => (
+  <Icon {...props}>
+    <circle cx="6" cy="12" r="2.5" />
+    <circle cx="17.5" cy="5.5" r="2.5" />
+    <circle cx="17.5" cy="18.5" r="2.5" />
+    <path d="m8.2 10.8 7.1-4M8.2 13.2l7.1 4" />
+  </Icon>
+);
 export const PlusIcon = (props: IconProps): ReactNode => (
   <Icon {...props}>
     <path d="M12 5v14M5 12h14" />

@@ -17,6 +17,10 @@ const MAX_TRACKED_KEYS = 50_000;
 const PER_IP_MULTIPLIER = 6;
 /** Wrong current passwords allowed per user per minute on `POST /me/password`. */
 const PASSWORD_CHANGE_ATTEMPTS_PER_MINUTE = 5;
+/** Openings of links per IP per minute. A household or an office may share one address. */
+const LINK_OPENINGS_PER_MINUTE = 30;
+/** Links one member can make per minute: each may cost a password hash. */
+const LINK_CREATIONS_PER_MINUTE = 20;
 
 /**
  * Sliding-window limits (§5.5), kept in memory: the API is a single process on
@@ -25,7 +29,8 @@ const PASSWORD_CHANGE_ATTEMPTS_PER_MINUTE = 5;
  * make the server burn. Limits:
  * - sign-in per IP + e-mail (`LOGIN_MAX_ATTEMPTS_PER_MINUTE`),
  * - sign-in per IP across all e-mails (that limit × PER_IP_MULTIPLIER),
- * - password change per user.
+ * - password change per user,
+ * - opening links per IP, and making them per user (§5.6).
  */
 @Injectable()
 export class LoginRateLimiter {
@@ -70,6 +75,21 @@ export class LoginRateLimiter {
     this.assertRoom(allKey, this.config.signup.maxPerHour, now, HOUR_MS);
     this.record(ipKey, now);
     this.record(allKey, now);
+  }
+
+  /** Records that someone without an account opens a link, or tries its password. */
+  public hitLinkOpening(ip: string): void {
+    const now = this.clock().getTime();
+    const key = this.keyFor(`link-opening|${ip}`);
+    this.assertRoom(key, LINK_OPENINGS_PER_MINUTE, now);
+    this.record(key, now);
+  }
+
+  public hitLinkCreation(userId: number): void {
+    const now = this.clock().getTime();
+    const key = this.keyFor(`link-creation|${userId}`);
+    this.assertRoom(key, LINK_CREATIONS_PER_MINUTE, now);
+    this.record(key, now);
   }
 
   /** A successful sign-in clears the counter for that IP + e-mail (not the per-IP one). */

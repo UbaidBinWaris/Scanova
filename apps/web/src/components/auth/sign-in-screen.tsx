@@ -71,7 +71,7 @@ export async function SignInScreen({
                 No account yet?{' '}
                 <Link
                   className="font-medium text-primary underline-offset-4 hover:underline"
-                  href={SIGN_UP_PATH}
+                  href={`${SIGN_UP_PATH}${next === null ? '' : `?next=${encodeURIComponent(next)}`}`}
                 >
                   Create an account
                 </Link>{' '}

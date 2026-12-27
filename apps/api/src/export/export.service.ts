@@ -199,7 +199,7 @@ export class ExportService {
         continue;
       }
       try {
-        const opened = await this.documents.openObject(auth, document.publicId, {
+        const opened = await this.documents.openObject(auth.userPublicId, document.publicId, {
           objectId: file.publicId,
           objectKey: file.objectKey,
           sizeBytes: file.sizeBytes,

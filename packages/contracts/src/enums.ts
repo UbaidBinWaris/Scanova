@@ -27,6 +27,10 @@ export type TextSource = z.infer<typeof TextSourceSchema>;
 export const FileVariantSchema = z.enum(['ORIGINAL', 'SEARCHABLE']);
 export type FileVariant = z.infer<typeof FileVariantSchema>;
 
+/** What a member may do in someone else's shared folder: look, or also add documents of their own. */
+export const SharedFolderRoleSchema = z.enum(['VIEWER', 'CONTRIBUTOR']);
+export type SharedFolderRole = z.infer<typeof SharedFolderRoleSchema>;
+
 export const RotationScopeSchema = z.enum(['USER_TYPE_MASTER', 'USER_KEY', 'JWT_SIGNING']);
 export type RotationScope = z.infer<typeof RotationScopeSchema>;
 

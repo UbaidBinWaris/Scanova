@@ -203,16 +203,22 @@ export class AdminUsersService {
   ): Promise<{ temporaryPassword: string }> {
     const user = await this.users.getByPublicId(userPublicId);
     const temporaryPassword = generateTemporaryPassword();
-    await this.database.user.update({
-      where: { id: user.id },
-      data: {
-        passwordHash: await this.passwords.hash(temporaryPassword),
-        mustChangePassword: true,
-        // An administrator resets an account to take it back, so an older code must not open it.
-        recoveryCodeHash: null,
-        recoveryCodeCreatedAt: null,
-      },
-    });
+    const passwordHash = await this.passwords.hash(temporaryPassword);
+    // An administrator resets an account to take it back from someone. So whatever that
+    // person may have prepared to stay in goes: the recovery code, links and invitations.
+    await this.database.$transaction([
+      this.database.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash,
+          mustChangePassword: true,
+          recoveryCodeHash: null,
+          recoveryCodeCreatedAt: null,
+        },
+      }),
+      this.database.shareLink.deleteMany({ where: { userId: user.id } }),
+      this.database.sharedFolderInvitation.deleteMany({ where: { folder: { ownerId: user.id } } }),
+    ]);
     await this.sessions.revokeAll(user.id);
     const run = await this.keyring.rotation.request({
       scope: 'USER_KEY',

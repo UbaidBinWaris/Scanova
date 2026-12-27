@@ -43,6 +43,29 @@ import {
   type RecoveryCode,
   type Session,
 } from '@scanova/contracts/me';
+import {
+  CreatedInvitationSchema,
+  FolderDocumentListSchema,
+  InvitationPreviewSchema,
+  LinkVisitSchema,
+  OpenedLinkSchema,
+  SharedFolderListSchema,
+  SharedFolderPeopleSchema,
+  SharedFolderSchema,
+  ShareLinkListSchema,
+  ShareLinkSchema,
+  type CreatedInvitation,
+  type CreateInvitationRequest,
+  type CreateLinkRequest,
+  type FolderDocument,
+  type InvitationPreview,
+  type LinkVisit,
+  type OpenedLink,
+  type OpenLinkRequest,
+  type SharedFolder,
+  type SharedFolderPeople,
+  type ShareLink,
+} from '@scanova/contracts/sharing';
 import { ServerInfoSchema, type ServerInfo } from '@scanova/contracts/system';
 import type { ApiClient, ApiFailure, ApiResult, CallContext, FileUpload } from './client';
 
@@ -281,6 +304,230 @@ export function scanovaApi(client: ApiClient) {
       ): Promise<Response | ApiFailure> {
         return client.stream(context, `${CLIENT}/documents/${id}/pages/${pageId}/original`, {
           ...(signal === undefined ? {} : { signal }),
+        });
+      },
+    },
+
+    links: {
+      /** The caller's links that still work, or have stopped because of wrong passwords. */
+      list(context: CallContext): Promise<ApiResult<ShareLink[]>> {
+        return client.request(context, { path: `${CLIENT}/links`, schema: ShareLinkListSchema });
+      },
+      create(context: CallContext, body: CreateLinkRequest): Promise<ApiResult<ShareLink>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${CLIENT}/links`,
+          body,
+          schema: ShareLinkSchema,
+        });
+      },
+      end(context: CallContext, id: string): Promise<ApiResult<Success>> {
+        return client.request(context, {
+          method: 'DELETE',
+          path: `${CLIENT}/links/${id}`,
+          schema: SuccessSchema,
+        });
+      },
+    },
+
+    /** A link from the other side: for a visitor without an account. Only the web app can call these. */
+    visits: {
+      open(context: CallContext, id: string, body: OpenLinkRequest): Promise<ApiResult<LinkVisit>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${WEB}/links/${id}/open`,
+          body,
+          schema: LinkVisitSchema,
+        });
+      },
+      /** `context` carries the visit's token, here and below. */
+      view(context: CallContext, id: string): Promise<ApiResult<OpenedLink>> {
+        return client.request(context, { path: `${WEB}/links/${id}`, schema: OpenedLinkSchema });
+      },
+      file(
+        context: CallContext,
+        id: string,
+        documentId: string,
+        variant: 'original' | 'searchable',
+        signal?: AbortSignal,
+      ): Promise<Response | ApiFailure> {
+        return client.stream(context, `${WEB}/links/${id}/documents/${documentId}/file`, {
+          query: { variant },
+          ...(signal === undefined ? {} : { signal }),
+        });
+      },
+      preview(
+        context: CallContext,
+        id: string,
+        documentId: string,
+        signal?: AbortSignal,
+      ): Promise<Response | ApiFailure> {
+        return client.stream(context, `${WEB}/links/${id}/documents/${documentId}/preview`, {
+          ...(signal === undefined ? {} : { signal }),
+        });
+      },
+    },
+
+    sharedFolders: {
+      list(context: CallContext): Promise<ApiResult<SharedFolder[]>> {
+        return client.request(context, {
+          path: `${CLIENT}/shared-folders`,
+          schema: SharedFolderListSchema,
+        });
+      },
+      get(context: CallContext, id: string): Promise<ApiResult<SharedFolder>> {
+        return client.request(context, {
+          path: `${CLIENT}/shared-folders/${id}`,
+          schema: SharedFolderSchema,
+        });
+      },
+      create(context: CallContext, name: string): Promise<ApiResult<SharedFolder>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${CLIENT}/shared-folders`,
+          body: { name },
+          schema: SharedFolderSchema,
+        });
+      },
+      rename(context: CallContext, id: string, name: string): Promise<ApiResult<SharedFolder>> {
+        return client.request(context, {
+          method: 'PATCH',
+          path: `${CLIENT}/shared-folders/${id}`,
+          body: { name },
+          schema: SharedFolderSchema,
+        });
+      },
+      remove(context: CallContext, id: string): Promise<ApiResult<Success>> {
+        return client.request(context, {
+          method: 'DELETE',
+          path: `${CLIENT}/shared-folders/${id}`,
+          schema: SuccessSchema,
+        });
+      },
+      people(context: CallContext, id: string): Promise<ApiResult<SharedFolderPeople>> {
+        return client.request(context, {
+          path: `${CLIENT}/shared-folders/${id}/people`,
+          schema: SharedFolderPeopleSchema,
+        });
+      },
+      leave(context: CallContext, id: string): Promise<ApiResult<Success>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${CLIENT}/shared-folders/${id}/leave`,
+          schema: SuccessSchema,
+        });
+      },
+      removeMember(
+        context: CallContext,
+        id: string,
+        memberId: string,
+      ): Promise<ApiResult<Success>> {
+        return client.request(context, {
+          method: 'DELETE',
+          path: `${CLIENT}/shared-folders/${id}/members/${memberId}`,
+          schema: SuccessSchema,
+        });
+      },
+      /** The answer holds the invitation's address, which cannot be shown again. */
+      invite(
+        context: CallContext,
+        id: string,
+        body: CreateInvitationRequest,
+      ): Promise<ApiResult<CreatedInvitation>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${CLIENT}/shared-folders/${id}/invitations`,
+          body,
+          schema: CreatedInvitationSchema,
+        });
+      },
+      withdrawInvitation(
+        context: CallContext,
+        id: string,
+        invitationId: string,
+      ): Promise<ApiResult<Success>> {
+        return client.request(context, {
+          method: 'DELETE',
+          path: `${CLIENT}/shared-folders/${id}/invitations/${invitationId}`,
+          schema: SuccessSchema,
+        });
+      },
+      documents(context: CallContext, id: string): Promise<ApiResult<FolderDocument[]>> {
+        return client.request(context, {
+          path: `${CLIENT}/shared-folders/${id}/documents`,
+          schema: FolderDocumentListSchema,
+        });
+      },
+      addDocuments(
+        context: CallContext,
+        id: string,
+        documentIds: string[],
+      ): Promise<ApiResult<Success>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${CLIENT}/shared-folders/${id}/documents`,
+          body: { documentIds },
+          schema: SuccessSchema,
+        });
+      },
+      removeDocument(
+        context: CallContext,
+        id: string,
+        documentId: string,
+      ): Promise<ApiResult<Success>> {
+        return client.request(context, {
+          method: 'DELETE',
+          path: `${CLIENT}/shared-folders/${id}/documents/${documentId}`,
+          schema: SuccessSchema,
+        });
+      },
+      file(
+        context: CallContext,
+        id: string,
+        documentId: string,
+        variant: 'original' | 'searchable',
+        signal?: AbortSignal,
+      ): Promise<Response | ApiFailure> {
+        return client.stream(
+          context,
+          `${CLIENT}/shared-folders/${id}/documents/${documentId}/file`,
+          { query: { variant }, ...(signal === undefined ? {} : { signal }) },
+        );
+      },
+      preview(
+        context: CallContext,
+        id: string,
+        documentId: string,
+        signal?: AbortSignal,
+      ): Promise<Response | ApiFailure> {
+        return client.stream(
+          context,
+          `${CLIENT}/shared-folders/${id}/documents/${documentId}/preview`,
+          { ...(signal === undefined ? {} : { signal }) },
+        );
+      },
+    },
+
+    invitations: {
+      /** Which folder an invitation is for. Does not use it up. */
+      look(
+        context: CallContext,
+        id: string,
+        secret: string,
+      ): Promise<ApiResult<InvitationPreview>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${CLIENT}/invitations/${id}/look`,
+          body: { secret },
+          schema: InvitationPreviewSchema,
+        });
+      },
+      accept(context: CallContext, id: string, secret: string): Promise<ApiResult<SharedFolder>> {
+        return client.request(context, {
+          method: 'POST',
+          path: `${CLIENT}/invitations/${id}/accept`,
+          body: { secret },
+          schema: SharedFolderSchema,
         });
       },
     },

@@ -19,6 +19,8 @@ import app.scanova.core.data.export.ExportSource
 import app.scanova.core.data.export.ExportSummary
 import app.scanova.core.data.export.ImageQuality
 import app.scanova.core.data.export.PdfOptions
+import app.scanova.core.data.sharing.SharingRepository
+import app.scanova.core.data.sharing.SharingState
 import app.scanova.feature.tools.R
 import app.scanova.feature.tools.common.WorkProgress
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -30,6 +32,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,6 +67,8 @@ internal data class ShareUiState(
     val readyToPrint: ExportBundle? = null,
     /** How many files were just saved to the device. */
     val savedCount: Int? = null,
+    /** The server has links and shared folders. */
+    val hasSharing: Boolean = false,
     /** The share is over: the sheet closes. */
     val closed: Boolean = false,
 ) {
@@ -102,6 +107,7 @@ internal class ShareViewModel @Inject constructor(
     private val exporter: DocumentExporter,
     private val dispatchers: AppDispatchers,
     @ApplicationScope private val applicationScope: CoroutineScope,
+    sharing: SharingRepository,
 ) : ViewModel() {
 
     private val mutableState = MutableStateFlow(ShareUiState())
@@ -116,6 +122,14 @@ internal class ShareViewModel @Inject constructor(
 
     /** Where [pending] is being saved, while the system asks the user. */
     private var pendingTarget: SaveTarget? = null
+
+    init {
+        viewModelScope.launch {
+            sharing.state
+                .catch { error -> ScanovaLog.warn(TAG, "sharing_failed", error) }
+                .collect { access -> mutableState.update { it.copy(hasSharing = access != SharingState.UNSUPPORTED) } }
+        }
+    }
 
     /** Loads the documents once; later calls (recomposition, rotation) do nothing. */
     fun start(ids: List<String>, format: ExportFormat?) {

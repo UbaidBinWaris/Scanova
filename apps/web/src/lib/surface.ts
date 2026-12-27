@@ -1,3 +1,5 @@
+import { INVITATION_PATH, SHARE_LINK_PATH } from '@scanova/contracts/sharing';
+
 /**
  * The web app serves two surfaces from one server, told apart by the Host
  * header: the member portal (on the download site's host, under /app) and the
@@ -41,8 +43,25 @@ export const PATHS: Readonly<Record<Surface, SurfacePaths>> = {
 export const RECOVER_PATH = '/app/forgot-password';
 /** Open sign-up, members only: administrators are created in the console. */
 export const SIGN_UP_PATH = '/app/sign-up';
+/** Links and shared folders (§5.6). */
+export const SHARED_PATH = '/app/shared';
 /** Everything in the account as one ZIP. Not a page: the answer is a download. */
 export const EXPORT_PATH = '/app/export';
+
+/** A shared folder's page. */
+export function sharedFolderPath(folderId: string): string {
+  return `${SHARED_PATH}/${folderId}`;
+}
+
+/** Where an invitation to a shared folder leads; open without a session. */
+export function invitationPath(invitationId: string): string {
+  return `${INVITATION_PATH}/${invitationId}`;
+}
+
+/** The page of a link, for people without an account. The visit's cookie is sent only below it. */
+export function linkPath(linkId: string): string {
+  return `${SHARE_LINK_PATH}/${linkId}`;
+}
 
 /** The admin host is recognised exactly; every other host is the member portal. */
 export function surfaceForHost(host: string | null, origins: Origins): Surface {

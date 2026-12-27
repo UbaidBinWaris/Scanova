@@ -102,6 +102,7 @@ describe('health and server info', () => {
         signup: true,
         recovery: true,
         accountDeletion: true,
+        sharing: true,
       },
     });
   });

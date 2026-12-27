@@ -10,7 +10,7 @@ import {
   Query,
   Req,
   Res,
-  StreamableFile,
+  type StreamableFile,
 } from '@nestjs/common';
 import { IdParamSchema, type IdParam, type Success } from '@scanova/contracts/common';
 import {
@@ -37,6 +37,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AuthContext } from '../common/auth-context.js';
 import { CurrentAuth, ValidatedHeaders } from '../common/decorators.js';
 import type { Page } from '../common/page.js';
+import { sendFile, sendPdf, sendPreview } from '../common/send-file.js';
 import { body, params, query } from '../common/zod.pipe.js';
 import { DocumentsService } from './documents.service.js';
 import { PagesService } from './pages.service.js';
@@ -126,10 +127,7 @@ export class DocumentsController {
       path.id,
       request.variant === 'searchable' ? 'SEARCHABLE' : 'ORIGINAL',
     );
-    void reply.header('cache-control', 'private, no-store');
-    void reply.header('etag', `"${file.sha256Hex}"`);
-    void reply.header('x-content-sha256', file.sha256Hex);
-    return new StreamableFile(file.stream, { type: 'application/pdf', length: file.sizeBytes });
+    return sendPdf(reply, file);
   }
 
   /** A small JPEG of the first page, for lists. Not enveloped. */
@@ -139,9 +137,7 @@ export class DocumentsController {
     @Param(params(IdParamSchema)) path: IdParam,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<StreamableFile> {
-    const file = await this.documents.openPreview(auth, path.id);
-    void reply.header('cache-control', 'private, no-store');
-    return new StreamableFile(file.stream, { type: 'image/jpeg', length: file.sizeBytes });
+    return sendPreview(reply, await this.documents.openPreview(auth, path.id));
   }
 
   @Get(':id/text')
@@ -197,9 +193,6 @@ export class DocumentsController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<StreamableFile> {
     const file = await this.pageList.openOriginal(auth, path.id, path.pageId);
-    void reply.header('cache-control', 'private, no-store');
-    void reply.header('etag', `"${file.sha256Hex}"`);
-    void reply.header('x-content-sha256', file.sha256Hex);
-    return new StreamableFile(file.stream, { type: 'image/jpeg', length: file.sizeBytes });
+    return sendFile(reply, file, 'image/jpeg');
   }
 }

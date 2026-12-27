@@ -1,12 +1,10 @@
 import { z } from 'zod';
 import { readEnvSource, type EnvSource, type EnvSourceOptions } from './env-source.js';
-import { ConfigError } from './errors.js';
+import { ConfigError, type ConfigIssue } from './errors.js';
 import { runtimeShape, toRuntime } from './fragments.js';
 import { envInt, envSecret, envString, parseEnvWith } from './parse.js';
+import { hostOrigin, parseOrigin, portalAddress, portalShape } from './portal-origin.js';
 import type { WebConfig } from './sections.js';
-
-/** Host names that may be served over plain HTTP: a development machine only. */
-const LOOPBACK_HOST = /^(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+\.localhost)$/u;
 
 const optionalString = envString.optional();
 
@@ -19,12 +17,9 @@ const webShape = {
   WEB_COOKIE_SECRET: envSecret(32),
   /** The API's own limit, so the browser can refuse a larger file before sending it. */
   MAX_UPLOAD_BYTES: envInt(1).default(104_857_600),
-  /** Explicit origins (development). Empty: derived from the edge settings below. */
-  WEB_SITE_ORIGIN: optionalString,
+  ...portalShape,
+  /** Explicit origin (development). Empty: derived from SCANOVA_ADMIN_HOST. */
   WEB_ADMIN_ORIGIN: optionalString,
-  SCANOVA_TLS_MODE: z.enum(['internal', 'acme', 'public']).default('internal'),
-  SCANOVA_PUBLIC_URL: optionalString,
-  SCANOVA_SITE_HOST: optionalString,
   SCANOVA_ADMIN_HOST: optionalString,
 };
 
@@ -37,16 +32,9 @@ const webShape = {
  */
 export function parseWebConfig(source: EnvSource): WebConfig {
   const env = parseEnvWith('web', webShape, source);
-  const issues: { variable: string; message: string }[] = [];
+  const issues: ConfigIssue[] = [];
 
-  const siteOrigin = resolveOrigin(
-    'WEB_SITE_ORIGIN',
-    env.WEB_SITE_ORIGIN ??
-      (env.SCANOVA_TLS_MODE === 'public'
-        ? hostOrigin(env.SCANOVA_SITE_HOST)
-        : env.SCANOVA_PUBLIC_URL),
-    issues,
-  );
+  const siteOrigin = resolveOrigin('WEB_SITE_ORIGIN', portalAddress(env), issues);
   const adminOrigin =
     env.WEB_ADMIN_ORIGIN !== undefined || env.SCANOVA_TLS_MODE === 'public'
       ? resolveOrigin(
@@ -81,15 +69,10 @@ export function loadWebConfig(options?: EnvSourceOptions): WebConfig {
   return parseWebConfig(readEnvSource(options));
 }
 
-function hostOrigin(host: string | undefined): string | undefined {
-  return host === undefined ? undefined : `https://${host}`;
-}
-
-/** An `http(s)://host[:port]` origin; plain HTTP only for loopback development hosts. */
 function resolveOrigin(
   variable: string,
   value: string | undefined,
-  issues: { variable: string; message: string }[],
+  issues: ConfigIssue[],
 ): string | null {
   if (value === undefined) {
     issues.push({
@@ -101,17 +84,5 @@ function resolveOrigin(
     });
     return null;
   }
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    issues.push({ variable, message: 'must be an absolute URL such as https://host' });
-    return null;
-  }
-  const secure = url.protocol === 'https:';
-  if (!secure && !(url.protocol === 'http:' && LOOPBACK_HOST.test(url.hostname))) {
-    issues.push({ variable, message: 'must use https (plain http only for localhost)' });
-    return null;
-  }
-  return url.origin;
+  return parseOrigin(variable, value, issues);
 }

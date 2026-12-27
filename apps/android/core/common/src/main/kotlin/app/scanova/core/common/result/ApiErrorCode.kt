@@ -30,6 +30,9 @@ enum class ApiErrorCode {
 
     /** That server AI is not switched on (or not set up on this server). */
     AI_NOT_READY,
+
+    /** As many links, folders, people or documents in a folder as the server allows. */
+    LIMIT_REACHED,
     UNKNOWN,
     ;
 

@@ -79,6 +79,9 @@
     <string name="feature_tools_share_subtitle_single">%1$s · %2$s</string>
     <!-- %1$s is a document count ("2 documents"), %2$s a page count ("7 pages"). -->
     <string name="feature_tools_share_subtitle_many">%1$s · %2$s</string>
+    <!-- Goes on to links and shared folders, instead of sending a file. -->
+    <string name="feature_tools_share_people">Share with people</string>
+    <string name="feature_tools_share_people_body">With a link, or in a shared folder</string>
     <string name="feature_tools_share_format">Format</string>
     <string name="feature_tools_format_pdf">PDF</string>
     <string name="feature_tools_format_pdf_body">One file per document</string>

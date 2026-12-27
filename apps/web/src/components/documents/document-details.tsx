@@ -12,6 +12,7 @@ import { LocalTime } from '@/components/ui/local-time';
 import { fetchEnvelope } from '@/lib/client-api';
 import { cn } from '@/lib/cn';
 import { formatBytes, pluralize } from '@/lib/format';
+import { documentHref } from '@/lib/library';
 import { DocumentActions } from './document-actions';
 import { DocumentExtras } from './document-extras';
 import { DocumentViewer } from './document-viewer';
@@ -109,7 +110,7 @@ export function DocumentDetails({
 
       <div id="panel-pages" role="tabpanel" aria-labelledby="tab-pages" hidden={tab !== 'pages'}>
         <DocumentViewer
-          documentId={document.id}
+          filesUrl={documentHref(document.id)}
           title={document.title}
           pages={pages}
           hasSearchablePdf={document.hasSearchablePdf}

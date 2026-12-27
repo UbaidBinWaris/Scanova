@@ -1,9 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { Readable } from 'node:stream';
 import type { Document, DocumentText } from '@scanova/contracts/documents';
-import { deriveObjectKey } from '@scanova/crypto/hierarchy';
-import { EncryptedObjectStore } from '@scanova/storage/encrypted';
-import { objectKeyFor } from '@scanova/storage/object-keys';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   bucket,
@@ -17,7 +13,7 @@ import {
   pdf,
   sha256,
   startApp,
-  workerKeyring,
+  storePreview,
   type ApiResponse,
   type TestApp,
   type TestUser,
@@ -305,37 +301,6 @@ describe('upload and download', () => {
 });
 
 describe('previews', () => {
-  /** What the worker does after an upload: an encrypted picture made from the current file. */
-  async function storePreview(
-    user: TestUser,
-    documentId: string,
-    picture: Buffer,
-  ): Promise<string> {
-    const document = await mainDb().document.findUniqueOrThrow({
-      where: { publicId: documentId },
-      include: { files: true },
-    });
-    const objectId = randomUUID();
-    const objectKey = objectKeyFor({ userId: user.id, documentId, objectId });
-    await workerKeyring().useDocumentKey(user.id, documentId, async (key) => {
-      await new EncryptedObjectStore(bucket()).put(
-        { objectKey, objectId, streamKey: deriveObjectKey(key, objectId) },
-        Readable.from([picture]),
-      );
-    });
-    await mainDb().documentPreview.create({
-      data: {
-        documentId: document.id,
-        sourceObjectId: document.files[0]!.publicId,
-        objectId,
-        objectKey,
-        sizeBytes: picture.length,
-        sha256: createHash('sha256').update(picture).digest(),
-      },
-    });
-    return objectKey;
-  }
-
   it('asks the worker for one after an upload, and serves it to its owner only', async () => {
     const { id, document } = await createDocument(alice);
     expect(document.hasPreview).toBe(false);

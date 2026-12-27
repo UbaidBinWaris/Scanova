@@ -23,6 +23,7 @@ export class ServerInfoController {
         signup: this.config.features.signup,
         recovery: true,
         accountDeletion: true,
+        sharing: this.config.features.sharing,
       },
     };
   }

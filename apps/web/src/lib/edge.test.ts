@@ -40,6 +40,10 @@ describe('surfaces', () => {
       '/app/documents/6f1d7c1e-2f3a-4b5c-8d9e-0a1b2c3d4e5f',
     );
     expect(safeReturnPath('/admin/keys', 'admin')).toBe('/admin/keys');
+    // Someone who was invited comes back to the invitation after signing in.
+    expect(safeReturnPath('/app/join/6f1d7c1e-2f3a-4b5c-8d9e-0a1b2c3d4e5f', 'site')).toBe(
+      '/app/join/6f1d7c1e-2f3a-4b5c-8d9e-0a1b2c3d4e5f',
+    );
     for (const value of [
       'https://evil.test/app',
       '//evil.test/app',
@@ -78,6 +82,17 @@ describe('request routing', () => {
     expect(classifyRequest('site', '/app/documents/x/pages/y/original')).toEqual({
       kind: 'protected-data',
     });
+    expect(classifyRequest('site', '/app/shared')).toEqual({ kind: 'protected-page' });
+    expect(classifyRequest('site', '/app/shared/x/documents/y')).toEqual({
+      kind: 'protected-page',
+    });
+    for (const file of ['file', 'preview']) {
+      expect(classifyRequest('site', `/app/shared/x/documents/y/${file}`)).toEqual({
+        kind: 'protected-data',
+      });
+    }
+    // Whoever gets an invitation may not have an account yet.
+    expect(classifyRequest('site', '/app/join/x')).toEqual({ kind: 'public-page' });
     expect(classifyRequest('site', '/admin')).toEqual({ kind: 'not-found' });
     expect(classifyRequest('site', '/admin/users')).toEqual({ kind: 'not-found' });
     expect(classifyRequest('site', '/')).toEqual({ kind: 'not-found' });
@@ -95,6 +110,27 @@ describe('request routing', () => {
     expect(classifyRequest('admin', '/app')).toEqual({ kind: 'not-found' });
     expect(classifyRequest('admin', '/app/documents/x/file')).toEqual({ kind: 'not-found' });
     expect(classifyRequest('admin', '/healthz')).toEqual({ kind: 'health' });
+  });
+});
+
+describe('links for people without an account', () => {
+  it('opens exactly the page of a link and its files, on the member host only', () => {
+    for (const path of ['/s/x', '/s/x/documents/y/file', '/s/x/documents/y/preview']) {
+      expect(classifyRequest('site', path)).toEqual({ kind: 'link' });
+      expect(classifyRequest('admin', path)).toEqual({ kind: 'not-found' });
+    }
+    for (const path of [
+      '/s',
+      '/s/',
+      '/s/x/',
+      '/s/x/documents',
+      '/s/x/documents/y',
+      '/s/x/documents/y/original',
+      '/s/x/y/documents/z/file',
+      '/sx/y',
+    ]) {
+      expect(classifyRequest('site', path)).toEqual({ kind: 'not-found' });
+    }
   });
 });
 

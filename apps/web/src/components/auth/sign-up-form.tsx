@@ -23,7 +23,12 @@ const PASSWORD_HINT = `At least ${MIN_PASSWORD_LENGTH} characters. A few unrelat
 const FIELDS = ['name', 'email', 'password', 'confirmPassword'] as const;
 
 /** Creates an account, then shows its first recovery code (null: it could not be made). */
-export function SignUpForm(): ReactNode {
+export function SignUpForm({
+  next,
+}: {
+  /** Where to go afterwards, e.g. the invitation that led here. */
+  next: string | null;
+}): ReactNode {
   const router = useRouter();
   const [created, setCreated] = useState<{ recoveryCode: string | null } | null>(null);
   const {
@@ -59,6 +64,7 @@ export function SignUpForm(): ReactNode {
 
   if (created !== null) {
     const { recoveryCode } = created;
+    const goOn = next === null ? 'Open my documents' : 'Go on';
     return (
       <div className="flex flex-col gap-6">
         <p role="status" className="text-sm">
@@ -70,10 +76,10 @@ export function SignUpForm(): ReactNode {
         <Button
           className="w-full"
           onClick={() => {
-            router.replace(PATHS.site.home);
+            router.replace(next ?? PATHS.site.home);
           }}
         >
-          {recoveryCode === null ? 'Open my documents' : 'I have saved it, open my documents'}
+          {recoveryCode === null ? goOn : `I have saved it, ${goOn.toLowerCase()}`}
         </Button>
       </div>
     );
@@ -127,7 +133,7 @@ export function SignUpForm(): ReactNode {
         Already have an account?
         <Link
           className="inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline sm:min-h-0"
-          href={PATHS.site.signIn}
+          href={`${PATHS.site.signIn}${next === null ? '' : `?next=${encodeURIComponent(next)}`}`}
         >
           Sign in
         </Link>

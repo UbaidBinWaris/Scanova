@@ -140,6 +140,99 @@ internal interface ScanovaApi {
         @Path("pageId") pageId: String,
     ): Response<ResponseBody>
 
+    // ── Links and shared folders (§5.6) ─────────────────────────────────────
+
+    @GET("links")
+    suspend fun links(): Response<Envelope<List<ShareLinkDto>>>
+
+    @POST("links")
+    suspend fun createLink(@Body body: CreateLinkRequest): Response<Envelope<ShareLinkDto>>
+
+    @DELETE("links/{id}")
+    suspend fun endLink(@Path("id") id: String): Response<Envelope<SuccessDto>>
+
+    @GET("shared-folders")
+    suspend fun sharedFolders(): Response<Envelope<List<SharedFolderDto>>>
+
+    @POST("shared-folders")
+    suspend fun createSharedFolder(@Body body: SharedFolderNameRequest): Response<Envelope<SharedFolderDto>>
+
+    @GET("shared-folders/{id}")
+    suspend fun sharedFolder(@Path("id") id: String): Response<Envelope<SharedFolderDto>>
+
+    @PATCH("shared-folders/{id}")
+    suspend fun renameSharedFolder(
+        @Path("id") id: String,
+        @Body body: SharedFolderNameRequest,
+    ): Response<Envelope<SharedFolderDto>>
+
+    @DELETE("shared-folders/{id}")
+    suspend fun deleteSharedFolder(@Path("id") id: String): Response<Envelope<SuccessDto>>
+
+    @POST("shared-folders/{id}/leave")
+    suspend fun leaveSharedFolder(@Path("id") id: String): Response<Envelope<SuccessDto>>
+
+    @GET("shared-folders/{id}/people")
+    suspend fun sharedFolderPeople(@Path("id") id: String): Response<Envelope<SharedFolderPeopleDto>>
+
+    @DELETE("shared-folders/{id}/members/{memberId}")
+    suspend fun removeFolderMember(
+        @Path("id") id: String,
+        @Path("memberId") memberId: String,
+    ): Response<Envelope<SuccessDto>>
+
+    @POST("shared-folders/{id}/invitations")
+    suspend fun inviteToFolder(
+        @Path("id") id: String,
+        @Body body: CreateInvitationRequest,
+    ): Response<Envelope<CreatedInvitationDto>>
+
+    @DELETE("shared-folders/{id}/invitations/{invitationId}")
+    suspend fun withdrawInvitation(
+        @Path("id") id: String,
+        @Path("invitationId") invitationId: String,
+    ): Response<Envelope<SuccessDto>>
+
+    @GET("shared-folders/{id}/documents")
+    suspend fun folderDocuments(@Path("id") id: String): Response<Envelope<List<FolderDocumentDto>>>
+
+    @POST("shared-folders/{id}/documents")
+    suspend fun addFolderDocuments(
+        @Path("id") id: String,
+        @Body body: AddFolderDocumentsRequest,
+    ): Response<Envelope<SuccessDto>>
+
+    @DELETE("shared-folders/{id}/documents/{documentId}")
+    suspend fun removeFolderDocument(
+        @Path("id") id: String,
+        @Path("documentId") documentId: String,
+    ): Response<Envelope<SuccessDto>>
+
+    @Streaming
+    @GET("shared-folders/{id}/documents/{documentId}/file")
+    suspend fun folderDocumentFile(
+        @Path("id") id: String,
+        @Path("documentId") documentId: String,
+    ): Response<ResponseBody>
+
+    @GET("shared-folders/{id}/documents/{documentId}/preview")
+    suspend fun folderDocumentPreview(
+        @Path("id") id: String,
+        @Path("documentId") documentId: String,
+    ): Response<ResponseBody>
+
+    @POST("invitations/{id}/look")
+    suspend fun lookAtInvitation(
+        @Path("id") id: String,
+        @Body body: InvitationSecretRequest,
+    ): Response<Envelope<InvitationPreviewDto>>
+
+    @POST("invitations/{id}/accept")
+    suspend fun acceptInvitation(
+        @Path("id") id: String,
+        @Body body: InvitationSecretRequest,
+    ): Response<Envelope<SharedFolderDto>>
+
     // ── App updates: static files served by the edge next to the API (not enveloped) ──
 
     /** The newest published Android build. 404 while none has been published. */

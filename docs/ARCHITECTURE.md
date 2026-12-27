@@ -32,7 +32,8 @@ and this document disagree, fix one of them in the same change.
 
 **User types:** `ADMIN` and `MEMBER`. Members can create their own account in the app
 (open sign-up, when the server enables it, with a 2 GB quota each); admins manage
-accounts and keys; members own documents. The app itself works fully without any account. Admins never use the Android app and have no
+accounts and keys; members own documents, and can show them to each other in shared folders.
+People without an account see only what a member sent them a link to (§5.6). The app itself works fully without any account. Admins never use the Android app and have no
 API that returns another user's document content.
 
 **Target server:** Intel Core i5-1235U (12th gen laptop, 10 cores / 12 threads,
@@ -44,7 +45,7 @@ It is shared with other services. Everything is sized for CPU-only work on that 
 ## 2. System overview
 
 ```
- Android app (Members)                        Browser (Members + Admins, §12)
+ Android app (Members)                Browser (Members + Admins, §12; visitors with a link, §5.6)
         │ HTTPS, pinned internal CA                    │ HTTPS
         ▼                                              ▼
  ┌──────────────────────────── edge (Caddy) ───────────────────────────┐
@@ -53,6 +54,7 @@ It is shared with other services. Everything is sized for CPU-only work on that 
  │  /.well-known/scanova/ca.crt → internal CA certificate (pairing)    │
  │  /internal/*                 → 404, never proxied                   │
  │  /app, /_next/static/*       → web: member portal (site host)       │
+ │  /s/*                        → web: links people were sent (site)   │
  │  admin host: /admin …        → web: admin console (admin host only) │
  │  everything else             → 404 (site host: the download page)   │
  └───────────────┬─────────────────────────────────────┬───────────────┘
@@ -174,11 +176,12 @@ the config schema, and (if a container needs it) in `infra/compose.yaml`.
 | Data | At rest | In transit |
 |---|---|---|
 | Scanned files (PDF, searchable PDF, page originals, preview pictures) | AES-256-GCM, unique key per object, in Garage | TLS phone↔edge |
-| Titles, tags, folder names, notes, reminders, OCR text, page edit recipes, e-mail, names, device names, audit payloads | AES-256-GCM per field, in PostgreSQL | TLS api↔postgres |
+| Titles, tags, folder names (shared folders too), notes, reminders, the secrets of links (§5.6), OCR text, page edit recipes, e-mail, names, device names, audit payloads | AES-256-GCM per field, in PostgreSQL | TLS api↔postgres |
 | Search index | keyed HMAC tokens (blind index), per user | — |
 | Passwords | Argon2id hashes | TLS |
 | Refresh tokens | SHA-256 hashes | TLS |
 | Recovery codes | SHA-256 hash bound to the user id; the code has 100 random bits (§5.5) | TLS |
+| Secrets of links, visits and invitations | SHA-256 hashes; each has at least 128 random bits. Link passwords: Argon2id (§5.6) | TLS |
 | User keys and data keys | wrapped, and stored in a separate key database with its own roles (§5.2) | TLS |
 | Master keys, token-signing key | inside OpenBao, non-exportable | never leave |
 | Phone: database, files, tokens | SQLCipher + Tink, keys in Android Keystore | — |
@@ -186,7 +189,8 @@ the config schema, and (if a container needs it) in `infra/compose.yaml`.
 Deliberately **not** encrypted in the database, because the system needs to query
 them and they reveal no content: random IDs, timestamps, sizes, page counts, page
 order and pixel dimensions, status enums, key versions, whether a document is a
-favourite and when it went to the trash. Run the server's data disk on LUKS to cover residue
+favourite and when it went to the trash, which documents are in which link or shared folder,
+who is in it, and when and how often a link was opened. Run the server's data disk on LUKS to cover residue
 such as WAL, indexes and Garage metadata.
 
 Plaintext exists only in process memory, and on a tmpfs mount for the duration of
@@ -367,6 +371,62 @@ policy can change without touching the engine.
   ends the session.
 - Every security-relevant event is audited.
 
+### 5.6 Sharing
+
+Two ways to show documents to other people. Why it is built like this, and what was decided
+against: [sharing-design.md](sharing-design.md).
+
+**What holds for both.** A shared document stays its owner's: under the owner's key, in the
+owner's storage, and nobody else can change it. Others see its title, pages and page count, never
+the note, tags, reminder, folder or original photos (`VisibleDocument`, §7.2). Access is looked up
+again for every request, so whatever ends it (the owner, the end date, the document in the trash,
+the owner's account disabled) ends it at once.
+
+**Links** are for people without an account.
+
+- The address is `https://<site>/s/<link id>#<secret>`. The secret has 128 random bits. Browsers
+  never send what follows the `#`, so it reaches no log and no chat app's preview robot. The page
+  hands it over in a `POST`, together with the password if there is one.
+- That gives a *visit*: a token of 256 random bits in a cookie for this link's path only, valid for
+  12 hours at most. At most 200 visits per link; the oldest gives way.
+- Every link has an end date (1 to 365 days; the apps offer 1, 7, 30 and 90).
+- A password (6 to 128 characters) may be wrong 20 times in the link's whole life; then the link has
+  stopped for good. A try is counted before it is checked, and only with the right secret.
+- Unknown, wrong secret, over, ended, owner disabled: always the same `NOT_FOUND`.
+- Only the web app can open a link (`/internal/web/v1/links`, §7.4). The public API answers nobody
+  without an account.
+- The owner can copy the address again: the secret is also kept encrypted under the owner's profile key.
+
+**Shared folders** are for members of the same server. A shared folder is a list of documents, not
+a place they move to.
+
+| | Owner | `CONTRIBUTOR` | `VIEWER` |
+|---|---|---|---|
+| See and save the documents, see who is in the folder | ✓ | ✓ | ✓ |
+| Add own documents, take them out again | ✓ | ✓ | |
+| Take out anybody's document; rename; invite; remove people; delete the folder | ✓ | | |
+
+- Whoever leaves or is removed takes their documents out of the folder; they stay in their library.
+  Deleting a folder deletes no document.
+- **Invitations** are addresses as well (`https://<site>/app/join/<id>#<secret>`), for one person and
+  seven days. Scanova never checked whose an e-mail address is, so inviting by address could let a
+  stranger in. The secret is shown once and only its hash is stored. Accepting needs an account and
+  uses the invitation up; of two people at the same time, one gets in.
+- The folder's owner sees the members' e-mail addresses, the members see each other's names. Whoever
+  is invited is told so before joining.
+- The apps keep nothing of other people's documents: phone and browser hold them in memory while they
+  are open. Whoever wants to keep one saves a copy, which is a document of their own.
+
+**When an account is in trouble.** A password reset by an administrator deletes that person's links and
+open invitations, because someone else may have made them. Disabling an account hides everything it shares,
+until it is enabled again. Deleting it deletes them.
+
+Limits: 100 links per person and 50 documents per link; 50 shared folders per owner, each with 50 people, 500
+documents and 20 open invitations (`LIMIT_REACHED`). Rate limits per minute: 30 openings per address, 20 new
+links per person. Downloads through links: 4 at the same time per link, 16 in total. Audited:
+links made, opened, stopped and ended; folders created and deleted; invitations; and everybody who joins, leaves
+or is removed.
+
 ---
 
 ## 6. Data model
@@ -393,6 +453,13 @@ There are two databases. They share nothing but public UUIDs.
 | `document_previews` | a small picture of the first page, for lists | `document_id` (unique), `source_object_id` (the PDF it was drawn from), `object_id`, `object_key`, `size_bytes`, `sha256` (all four null: that PDF has no page that can be drawn) |
 | `document_pages` | one per page: its original photo and edit recipe | `public_id` (phone-generated, unique within the document), `document_id`, `position`, `width`, `height`, `edit_enc` (nullable), `original_object_id`, `original_object_key`, `original_size_bytes`, `original_sha256` (all four set together or none), `updated_at` |
 | `search_tokens` | blind index | `document_id`, `token` |
+| `share_links` | links (§5.6) | `user_id`, `secret_hash`, `secret_enc` (to show the address again), `password_hash` (null = none), `failed_attempts`, `open_count`, `last_opened_at`, `expires_at` |
+| `share_link_documents` | what a link shows, in order | `link_id`, `document_id`, `position` |
+| `share_link_visits` | who has opened a link and may load from it | `link_id`, `token_hash`, `expires_at` |
+| `shared_folders` | shared folders | `owner_id`, `name_enc` |
+| `shared_folder_members` | who is in one, besides its owner | `folder_id`, `user_id`, `role` (`VIEWER` \| `CONTRIBUTOR`) |
+| `shared_folder_documents` | which documents are in one | `folder_id`, `document_id` |
+| `shared_folder_invitations` | invitations nobody has used yet | `folder_id`, `secret_hash`, `role`, `expires_at` |
 | `audit_events` | security log | `actor_id`, `action`, `payload_enc`, `created_at` |
 
 The job queue (pg-boss) also lives here, in its own schema.
@@ -447,6 +514,11 @@ after new uploads (`background` jobs). A preview names the PDF it was
 drawn from and is served only for that one, so a replaced PDF never shows the old picture.
 Previews do not count towards the owner's storage, and drawing one does not move
 `updatedAt`: no phone syncs because of it.
+
+**Shared folders are not folders.** A folder (`folder_enc`) is how one person sorts their own papers, and
+nobody else ever learns its name. A shared folder is its own row, and a document can be in several. Links, visits
+and invitations that are over are removed by the daily clean-up; until then their date keeps them shut. All of
+these rows go with the document, the folder or the person they belong to (`ON DELETE CASCADE`).
 
 **Key database `scanova_keys`** (`@scanova/keystore`) — wrapped keys only:
 
@@ -524,6 +596,22 @@ PageEdit { v: number, sourceRotation?, crop?: [{x,y}×4]|null, rotation?, filter
 DocumentPage  { id, position, width, height, edit: PageEdit|null, hasOriginal: boolean,
                 originalSha256: string|null, originalSizeBytes: number|null, createdAt, updatedAt }
 DocumentPages { pagesUpdatedAt: string|null, pages: DocumentPage[] }   // pages in order
+
+// Sharing (§5.6)
+VisibleDocument { id, title, pageCount, sizeBytes, hasSearchablePdf: boolean, hasPreview: boolean }
+ShareLink { id, url,                 // the complete address, secret included
+            documents: { id, title }[],   // without those in the trash
+            hasPassword: boolean, stopped: boolean,   // stopped: too many wrong passwords
+            openCount: number, lastOpenedAt: string|null, expiresAt, createdAt }
+SharedFolder { id, name, access: "OWNER"|"CONTRIBUTOR"|"VIEWER", ownerName,
+               peopleCount: number,       // the owner included
+               documentCount: number, createdAt }
+SharedFolderPeople { ownerName,
+                     members: { id, name, email: string|null, role, isYou: boolean, joinedAt }[],
+                     invitations: { id, role, expiresAt, createdAt }[] }
+                     // e-mail addresses and invitations: for the owner only
+FolderDocument = VisibleDocument + { sharedBy, isYours: boolean, capturedAt, addedAt, contentSha256 }
+InvitationPreview { folderName, ownerName, role, alreadyIn: boolean, expiresAt }
 ```
 
 ### 7.3 Client API (`/api/v1`)
@@ -532,7 +620,7 @@ DocumentPages { pagesUpdatedAt: string|null, pages: DocumentPage[] }   // pages 
 |---|---|---|---|
 | `GET /health` | – | | `{ status: "ok" }` |
 | `GET /health/ready` | – | | `{ status, checks: { database, storage, kms } }` |
-| `GET /server-info` | – | | `{ name, apiVersion: "1", serverVersion, features: { serverOcr, ai, signup, recovery, accountDeletion } }` |
+| `GET /server-info` | – | | `{ name, apiVersion: "1", serverVersion, features: { serverOcr, ai, signup, recovery, accountDeletion, sharing } }` |
 | `POST /auth/login` | – | `{ email, password, client: "mobile", device: { name, platform: "android", model, appVersion } }` | `Tokens` |
 | `POST /auth/register` | – | `{ email, name, password, client: "mobile", device }` | `Tokens` (201). Open sign-up: only when `SIGNUP_ENABLED`; a Member with `SIGNUP_QUOTA_BYTES`; 3 per IP and 20 in total per hour; an e-mail already registered answers `ID_CONFLICT`, closed sign-up `FORBIDDEN` |
 | `POST /auth/recover` | – | `{ email, recoveryCode, newPassword, client: "mobile", device }` | `Recovered` (§5.5); every refusal is `INVALID_CREDENTIALS` |
@@ -563,6 +651,26 @@ DocumentPages { pagesUpdatedAt: string|null, pages: DocumentPage[] }   // pages 
 | `PUT /documents/:id/pages` | ✓ | `{ pages: [{ id, position, width, height, edit?: PageEdit\|null }] }` (1–10 000 pages, body ≤ 8 MiB) | `DocumentPages` |
 | `PUT /documents/:id/pages/:pageId/original` | ✓ | raw `image/jpeg` body; headers `Content-Length`, `X-Content-SHA256` (hex) | `DocumentPage` |
 | `GET /documents/:id/pages/:pageId/original` | ✓ | | JPEG bytes (not enveloped) |
+| `GET /links` | ✓ | | `ShareLink[]`: the own ones that are not over, newest first |
+| `POST /links` | ✓ | `{ documentIds: string[], days, password? }` | `ShareLink` (201) |
+| `DELETE /links/:id` | ✓ | | `{ success: true }`; ends it at once |
+| `GET /shared-folders` | ✓ | | `SharedFolder[]`: own ones and those one is in |
+| `POST /shared-folders` | ✓ | `{ name }` | `SharedFolder` (201) |
+| `GET /shared-folders/:id` | in it | | `SharedFolder` |
+| `PATCH /shared-folders/:id` | its owner | `{ name }` | `SharedFolder` |
+| `DELETE /shared-folders/:id` | its owner | | `{ success: true }`; no document is deleted |
+| `GET /shared-folders/:id/people` | in it | | `SharedFolderPeople` |
+| `POST /shared-folders/:id/leave` | a member of it | | `{ success: true }` |
+| `DELETE /shared-folders/:id/members/:memberId` | its owner | | `{ success: true }` |
+| `POST /shared-folders/:id/invitations` | its owner | `{ role }` | `{ id, role, expiresAt, createdAt, url }` (201); the address is shown only here |
+| `DELETE /shared-folders/:id/invitations/:invitationId` | its owner | | `{ success: true }` |
+| `GET /shared-folders/:id/documents` | in it | | `FolderDocument[]`, the last added first |
+| `POST /shared-folders/:id/documents` | may add | `{ documentIds: string[] }` (up to 100, own ones) | `{ success: true }`; those already there are fine |
+| `DELETE /shared-folders/:id/documents/:documentId` | its owner, or the document's | | `{ success: true }` |
+| `GET /shared-folders/:id/documents/:documentId/file` | in it | `?variant=original\|searchable` | PDF bytes (not enveloped) |
+| `GET /shared-folders/:id/documents/:documentId/preview` | in it | | JPEG bytes, like `GET /documents/:id/preview` |
+| `POST /invitations/:id/look` | ✓ | `{ secret }` | `InvitationPreview`; does not use it up |
+| `POST /invitations/:id/accept` | ✓ | `{ secret }` | `SharedFolder` |
 
 Behaviour:
 
@@ -580,6 +688,11 @@ Behaviour:
   404; the apps then point to the person who runs the server instead of offering a code.
 - A server from before `POST /me/delete` has no `features.accountDeletion`; the phone then does
   not offer it.
+- A server from before links and shared folders has no `features.sharing`; the phone then does not
+  offer them. It is false when the API does not know the member portal's address, because links lead there.
+- Only documents that are on the server (`READY`, not in the trash) can be shared. A folder, link or
+  invitation that is not the caller's, and one that does not exist, are the same `NOT_FOUND`; a
+  member who may not do something in a folder they are in gets `FORBIDDEN`.
 - `GET /me/export` makes the archive while it is sent, one document at a time, so nothing is
   buffered or stored and its size does not matter. Each PDF (the searchable copy when there is
   one) lies in its folder under its title; names are made safe for Windows, macOS and Linux and
@@ -634,10 +747,14 @@ Never routed by the edge. Every request carries `X-Scanova-Service-Token`.
 | `POST /internal/web/v1/auth/login` | – | Web sign-in for members and admins → `Tokens` with `cli: "web"` |
 | `POST /internal/web/v1/auth/register` | – | The same as `POST /auth/register`, from the web app: `{ email, name, password, device? }` → `Tokens` with `cli: "web"` (201). Same switch, quota and limits |
 | `POST /internal/web/v1/auth/recover` | – | The same as `POST /auth/recover`, from the web app: `{ email, recoveryCode, newPassword, device? }` → `Recovered` |
+| `POST /internal/web/v1/links/:id/open` | – | Someone without an account opens a link: `{ secret, password? }` → `{ token, expiresAt }`, the visit (§5.6) |
+| `GET /internal/web/v1/links/:id` | visit | → `{ sharedBy, expiresAt, documents: VisibleDocument[] }` |
+| `GET /internal/web/v1/links/:id/documents/:documentId/file` | visit | `?variant=`; PDF bytes |
+| `GET /internal/web/v1/links/:id/documents/:documentId/preview` | visit | JPEG bytes |
 | `GET /internal/admin/v1/users` | admin | List users |
 | `POST /internal/admin/v1/users` | admin | Create `{ email, name, userType }` → `{ user, temporaryPassword }` (shown once) |
 | `PATCH /internal/admin/v1/users/:id` | admin | `{ name?, status?, userType?, storageQuotaBytes?: number\|null, isOwner? }` (null = no limit; usage above a lowered quota is kept, new uploads are refused; `isOwner`: §11.8) |
-| `POST /internal/admin/v1/users/:id/reset-password` | admin | → `{ temporaryPassword }`; revokes sessions, ends the recovery code, rotates the user key |
+| `POST /internal/admin/v1/users/:id/reset-password` | admin | → `{ temporaryPassword }`; revokes sessions, ends the recovery code, links and open invitations, rotates the user key |
 | `POST /internal/admin/v1/users/:id/revoke-sessions` | admin | |
 | `DELETE /internal/admin/v1/users/:id` | admin | Crypto-shred and purge |
 | `GET /internal/admin/v1/keys` | admin | Versions, ages, rows pending re-wrap |
@@ -645,7 +762,8 @@ Never routed by the edge. Every request carries `X-Scanova-Service-Token`.
 | `GET /internal/admin/v1/keys/rotations` | admin | History and progress |
 | `GET /internal/admin/v1/audit-events` | admin | Audit log, newest first; `?action=LOGIN_FAILED` and/or `?actorId=<user id>` filter it |
 
-"admin" = access token with `typ = ADMIN` and `cli = web`.
+"admin" = access token with `typ = ADMIN` and `cli = web`. "visit" = the token from opening the
+link, in `X-Scanova-Visit`.
 
 ### 7.5 Error codes
 
@@ -660,8 +778,11 @@ Never routed by the edge. Every request carries `X-Scanova-Service-Token`.
 | 403 | `ADMIN_WEB_ONLY` | Admin account tried the mobile login |
 | 403 | `PASSWORD_CHANGE_REQUIRED` | Temporary password must be changed first |
 | 403 | `FORBIDDEN` | Authenticated but not allowed |
+| 403 | `LINK_PASSWORD_REQUIRED` | The link asks for a password (only said to someone with its complete address) |
+| 403 | `LINK_PASSWORD_WRONG` | Not its password. After 20 of these the link is `NOT_FOUND` |
 | 404 | `NOT_FOUND` | No such resource for this user |
 | 409 | `ID_CONFLICT` | Client-generated id already used, or e-mail already registered |
+| 409 | `LIMIT_REACHED` | As many links, folders, people, documents or invitations as there can be (§5.6); the message says which |
 | 409 | `AI_NOT_READY` | Page clean-up is not switched on and ready, or not set up on this server (§11.8) |
 | 413 | `FILE_TOO_LARGE` | Over `MAX_UPLOAD_BYTES` (or a page list over 8 MiB) |
 | 413 | `QUOTA_EXCEEDED` | Would exceed the user's storage quota |
@@ -769,7 +890,7 @@ apps/android/
     ├── pairing/            # connect to another server (QR or manual)
     ├── auth/               # welcome, sign in, sign up, password change, recovery code, delete account
     ├── scan/               # camera, ID card, book, whiteboard, edge detection, filters, review, page editor
-    ├── documents/          # Home, Files, search, filter, viewer, find in a document, notes, reminders
+    ├── documents/          # Home, Files, search, filter, viewer, find in a document, notes, reminders, links and shared folders
     ├── tools/              # Tools tab, share sheet, print, extract text, read aloud, code reader, import, merge, split
     └── settings/           # Me tab, settings, save everything, sessions, server, app lock
 ```
@@ -948,6 +1069,21 @@ another only through callbacks the app module wires (and the shared `AppTool` li
   until handed over, and deleted right after. Tools: import photos, import files,
   merge, split (pages, ranges, or every page), sign, protect, print, extract text, read
   aloud, read codes.
+- **Links and shared folders** (§5.6; `core/data/sharing`, `feature/documents/sharing`). Shown when the
+  server has them (`features.sharing`), and asking for an account when there is none yet. They are under
+  "Shared" (the people icon in Files, a row under Me); "Share with people" in the share sheet makes a link
+  or puts documents in a shared folder.
+  - Others see what is on the server, so sharing waits until the documents are backed up, says so, and
+    goes on by itself.
+  - *Nothing of other people's documents is stored on the phone.* Lists, previews and PDFs of a shared
+    folder are fetched when they are looked at and kept in memory only. That is what makes "removed from
+    the folder" true here as well, and why shared folders need a connection.
+  - "Save a copy" sends the PDF to the server as a new document of one's own, which then comes back with
+    the sync. It finishes even if the screen is left meanwhile.
+  - An invitation opens the app through `scanova://join?address=<url-encoded address>`, which the invitation's
+    web page offers, or is pasted under "Join with an invitation" (the whole message will do). Nothing
+    is joined without a yes. Without an account it waits until there is one. Only the id and the secret are
+    taken from the address: the app always asks its own server, never the one in the link.
 - **Photo import.** Photos from the gallery (photo picker; the documents picker on
   phones without it) go through the scan pipeline like camera captures, one at a
   time: the picked JPEG is kept byte for byte as the original (EXIF orientation
@@ -1516,6 +1652,19 @@ stay on the site host, served by the edge as before.
   device; "Download everything" (`/app/export` streams `GET /me/export` through, never holding it);
   and "Delete account", with the password and a tick, which ends on the sign-in page.
 
+- **Shared** (`/app/shared`): the shared folders and the links one has made; a folder with its documents
+  and people; and in the viewer and for selected documents "Share", with a link or in a folder. A document of
+  someone else opens in the same viewer without anything that changes it; "Save a copy" streams it from the API
+  into a new document of one's own.
+- **Joining** (`/app/join/<id>#<secret>`): the page says whose folder it is and what one may do there, then
+  asks. Whoever is not signed in signs in or signs up first and comes back to it; the secret stays in the
+  tab and is never sent before the page asks for the folder. On a phone it offers to open the app.
+- **Links for people without an account** (`/s/<id>#<secret>`, site host): the only pages that show a document
+  without a session. The visit (§5.6) is in the cookie `__Secure-scanova-link` (`HttpOnly`, `Secure`,
+  `SameSite=Strict`, `Path=/s/<id>`), so it is never sent to the member portal or for another link. Files stream
+  through `/s/<id>/documents/<documentId>/file`. The page does not say what it shows until it is opened:
+  its title is the same for every link, and it is not indexed.
+
 ### 12.4 Admin console
 
 Everything goes through `/internal/admin/v1` with the service token and the
@@ -1545,7 +1694,9 @@ admin's `cli = web` token; nothing returns a member's document content.
   origins, derived from `SCANOVA_TLS_MODE`, `SCANOVA_SITE_HOST`,
   `SCANOVA_ADMIN_HOST` and `SCANOVA_PUBLIC_URL` (`WEB_SITE_ORIGIN` /
   `WEB_ADMIN_ORIGIN` override them for development), and `MAX_UPLOAD_BYTES`.
-- Edge: on the site host `/app`, `/app/*` and `/_next/static/*` go to `web:3000`,
+- The API makes the addresses of links and invitations, so it gets the same origins (`portal-origin.ts`
+  in `@scanova/config`, used by both).
+- Edge: on the site host `/app`, `/app/*`, `/s/*` and `/_next/static/*` go to `web:3000`,
   everything else stays the static site; on the admin host `/`, `/admin*`,
   `/_next/static/*` and `/favicon.svg` go to `web:3000`, `robots.txt` disallows
   everything, the rest is a 404, and `SCANOVA_ADMIN_ALLOWED_IPS` (default: everyone)

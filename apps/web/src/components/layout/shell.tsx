@@ -1,13 +1,14 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { BrandMark } from '@/components/ui/icons';
-import { PATHS, type Surface } from '@/lib/surface';
+import { PATHS, SHARED_PATH, type Surface } from '@/lib/surface';
 import { NavLinks, type NavItem } from './nav-links';
 import { SignOutButton } from './sign-out-button';
 
 const NAV: Readonly<Record<Surface, readonly NavItem[]>> = {
   site: [
     { href: '/app', label: 'Documents', match: ['/app/documents'] },
+    { href: SHARED_PATH, label: 'Shared', match: [`${SHARED_PATH}/`] },
     { href: '/app/account', label: 'Account' },
   ],
   admin: [

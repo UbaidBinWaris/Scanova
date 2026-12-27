@@ -84,6 +84,7 @@ fun NavController.navigateToExtractText(documentId: String) = navigate(ExtractTe
  *   [AppTool.SCAN_BOOK], [AppTool.SCAN_WHITEBOARD]) scans.
  * @param onOpenDocument shows a document (e.g. the one a tool just made).
  * @param onSignDocument opens a document's page editor at the signature and pens.
+ * @param onShareWithPeople goes on from the share sheet to links and shared folders.
  * @param onImportPhotos starts the scanner's photo import: picked pictures ([pictureUris], or
  *   the photo picker when empty) are trimmed, straightened and enhanced like camera photos.
  */
@@ -92,6 +93,7 @@ fun NavGraphBuilder.toolsScreens(
     onScan: (tool: AppTool?) -> Unit,
     onOpenDocument: (documentId: String) -> Unit,
     onSignDocument: (documentId: String) -> Unit,
+    onShareWithPeople: (documentIds: List<String>) -> Unit,
     onImportPhotos: (pictureUris: List<String>) -> Unit = {},
 ) {
     composable<ToolsDestination> {
@@ -196,10 +198,12 @@ fun NavGraphBuilder.toolsScreens(
     }
 
     dialog<ShareDestination>(dialogProperties = SheetDialogProperties) { entry ->
+        val documentIds = entry.toRoute<ShareDestination>().documentIds
         ShareSheetRoute(
-            documentIds = entry.toRoute<ShareDestination>().documentIds,
+            documentIds = documentIds,
             initialFormat = null,
             onClose = { navController.popIfCurrent(entry) },
+            onShareWithPeople = { onShareWithPeople(documentIds) },
         )
     }
 

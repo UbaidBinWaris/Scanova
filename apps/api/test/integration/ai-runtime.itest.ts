@@ -158,7 +158,7 @@ beforeAll(async () => {
     image.start(),
   ]);
   api = await startApp({
-    features: { serverOcr: true, ai: true, signup: true },
+    features: { serverOcr: true, ai: true, signup: true, sharing: true },
     ai: {
       provider: 'openai-compatible',
       chat: { baseUrl: chatUrl, model: 'chat-model' },

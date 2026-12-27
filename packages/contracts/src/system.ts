@@ -36,6 +36,8 @@ export const ServerInfoSchema = z.object({
     recovery: z.boolean(),
     /** Members can delete their own account (`POST /api/v1/me/delete`). */
     accountDeletion: z.boolean(),
+    /** Links and shared folders (`/api/v1/links`, `/api/v1/shared-folders`). */
+    sharing: z.boolean(),
   }),
 });
 export type ServerInfo = z.infer<typeof ServerInfoSchema>;

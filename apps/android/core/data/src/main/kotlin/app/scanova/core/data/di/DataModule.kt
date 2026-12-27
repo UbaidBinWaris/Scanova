@@ -28,6 +28,8 @@ import app.scanova.core.data.reminders.Reminders
 import app.scanova.core.data.reminders.WorkManagerReminderAlarm
 import app.scanova.core.data.settings.SettingsRepository
 import app.scanova.core.data.settings.SettingsRepositoryImpl
+import app.scanova.core.data.sharing.SharingRepository
+import app.scanova.core.data.sharing.SharingRepositoryImpl
 import app.scanova.core.data.signature.EncryptedSignatureStore
 import app.scanova.core.data.signature.SignatureStore
 import app.scanova.core.data.storage.DocumentFiles
@@ -269,6 +271,18 @@ internal object DataModule {
         sessionEvents = sessionEvents,
         scope = scope,
     )
+
+    /** Links and shared folders (§5.6). */
+    @Provides
+    @Singleton
+    fun provideSharingRepository(
+        remote: ScanovaRemote,
+        documents: DocumentRepository,
+        auth: AuthRepository,
+        pairing: PairingRepository,
+        dispatchers: AppDispatchers,
+        @ApplicationScope scope: CoroutineScope,
+    ): SharingRepository = SharingRepositoryImpl(remote, documents, auth, pairing, dispatchers, scope)
 
     /** The owner's server AI switch (§11.8). */
     @Provides

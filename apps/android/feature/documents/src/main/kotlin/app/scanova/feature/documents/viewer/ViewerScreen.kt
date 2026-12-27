@@ -324,7 +324,7 @@ internal typealias PageLoader = suspend (index: Int, widthPx: Int) -> Bitmap?
 
 /** Hides the clock and the navigation buttons while it is on screen; a swipe from the edge shows them for a moment. */
 @Composable
-private fun HideSystemBars() {
+internal fun HideSystemBars() {
     val window = LocalActivity.current?.window ?: return
     DisposableEffect(window) {
         val bars = WindowCompat.getInsetsController(window, window.decorView)

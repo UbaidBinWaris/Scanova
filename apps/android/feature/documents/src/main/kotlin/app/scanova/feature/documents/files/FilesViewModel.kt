@@ -13,6 +13,8 @@ import app.scanova.core.data.documents.isSameFolder
 import app.scanova.core.data.model.Document
 import app.scanova.core.data.settings.LibraryLayout
 import app.scanova.core.data.settings.SettingsRepository
+import app.scanova.core.data.sharing.SharingRepository
+import app.scanova.core.data.sharing.SharingState
 import app.scanova.feature.documents.common.DocumentThumbnails
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -79,6 +81,8 @@ internal data class FilesUiState(
     /** An account is signed in, so documents have a backup state and refreshing means something. */
     val signedIn: Boolean = false,
     val isRefreshing: Boolean = false,
+    /** The server has links and shared folders. */
+    val hasSharing: Boolean = false,
     /** The documents the user is asked about before they are deleted for good; empty when not asking. */
     val confirmingDelete: List<String> = emptyList(),
     val dialog: SelectionDialog? = null,
@@ -111,6 +115,7 @@ internal class FilesViewModel @Inject constructor(
     private val backupRepository: BackupRepository,
     private val thumbnails: DocumentThumbnails,
     private val libraryRequests: LibraryRequests,
+    sharing: SharingRepository,
 ) : ViewModel() {
 
     private val query = MutableStateFlow("")
@@ -146,6 +151,13 @@ internal class FilesViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .catch { emit(false) }
                 .collect { signedIn -> mutableState.update { it.copy(signedIn = signedIn) } }
+        }
+        viewModelScope.launch {
+            sharing.state
+                .map { it != SharingState.UNSUPPORTED }
+                .distinctUntilChanged()
+                .catch { error -> ScanovaLog.warn(TAG, "sharing_failed", error) }
+                .collect { has -> mutableState.update { it.copy(hasSharing = has) } }
         }
         viewModelScope.launch {
             combine(documentRepository.observeFolders(), documentRepository.observeTrash(), ::Pair)

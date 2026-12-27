@@ -50,10 +50,21 @@ class MeStateTest {
         assertFalse(suggested(AuthState.SignedOut, server(recovery = true)))
     }
 
-    private fun server(recovery: Boolean) = PairedServer(
+    @Test
+    fun `sharing is offered on a server that has it, signed in or not`() {
+        val backup = BackupStatus(enabled = false, pendingCount = 0, lastBackupAt = null)
+        fun offered(server: PairedServer?) = meUiState(AuthState.SignedOut, backup, settings, server).hasSharing
+
+        assertTrue(offered(server(sharing = true)))
+        assertFalse(offered(server(sharing = false)))
+        assertFalse(offered(null))
+    }
+
+    private fun server(recovery: Boolean = false, sharing: Boolean = false) = PairedServer(
         url = "https://api.example.com",
         isDefault = true,
         recovery = recovery,
+        sharing = sharing,
         caFingerprint = null,
         name = null,
         serverVersion = null,

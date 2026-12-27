@@ -1,14 +1,18 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { buildPostgresConfig } from '@scanova/config/postgres';
 import type { ApiConfig, PostgresConfig } from '@scanova/config/sections';
 import type { Tokens } from '@scanova/contracts/auth';
 import type { Document, DocumentPage } from '@scanova/contracts/documents';
+import { deriveObjectKey } from '@scanova/crypto/hierarchy';
 import { createDatabaseClient, type DatabaseClient } from '@scanova/database/client';
 import { Keyring } from '@scanova/keyring/keyring';
 import { createKeystoreClient, type KeystoreClient } from '@scanova/keystore/client';
 import { OpenBaoKms } from '@scanova/kms/openbao';
+import { EncryptedObjectStore } from '@scanova/storage/encrypted';
+import { objectKeyFor } from '@scanova/storage/object-keys';
 import { S3ObjectStore } from '@scanova/storage/s3';
 import { readIntegrationState } from '@scanova/tooling/integration/state';
 import { createApp } from '../../src/bootstrap.js';
@@ -17,6 +21,9 @@ import { AdminUsersService } from '../../src/internal/admin/admin-users.service.
 import { AppLogger } from '@scanova/config/logger';
 
 export const state = readIntegrationState();
+
+/** Where links and invitations lead. Nothing listens there. */
+export const PORTAL = 'https://portal.example.test';
 
 export const SERVICE_TOKEN = 'integration-test-web-service-token-0123456789abcdef';
 export const SERVICE_HEADER = { 'x-scanova-service-token': SERVICE_TOKEN };
@@ -47,7 +54,8 @@ export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
       webServiceToken: SERVICE_TOKEN,
     },
     limits: { userDefaultQuotaBytes: 256 * 1024 * 1024, trashRetentionDays: 30 },
-    features: { serverOcr: true, ai: false, signup: true },
+    features: { serverOcr: true, ai: false, signup: true, sharing: true },
+    sharing: { portalOrigin: PORTAL },
     ai: { provider: 'none' },
     aiImage: { provider: 'none' },
     aiControl: { keepFreeBytes: 2048 * 1024 * 1024 },
@@ -445,4 +453,35 @@ export async function createDocument(
     );
   }
   return { id, file, document: uploaded.body.data };
+}
+
+/** What the worker does after an upload: an encrypted picture made from the current file. */
+export async function storePreview(
+  user: TestUser,
+  documentId: string,
+  picture: Buffer,
+): Promise<string> {
+  const document = await mainDb().document.findUniqueOrThrow({
+    where: { publicId: documentId },
+    include: { files: true },
+  });
+  const objectId = randomUUID();
+  const objectKey = objectKeyFor({ userId: user.id, documentId, objectId });
+  await workerKeyring().useDocumentKey(user.id, documentId, async (key) => {
+    await new EncryptedObjectStore(bucket()).put(
+      { objectKey, objectId, streamKey: deriveObjectKey(key, objectId) },
+      Readable.from([picture]),
+    );
+  });
+  await mainDb().documentPreview.create({
+    data: {
+      documentId: document.id,
+      sourceObjectId: document.files[0]!.publicId,
+      objectId,
+      objectKey,
+      sizeBytes: picture.length,
+      sha256: createHash('sha256').update(picture).digest(),
+    },
+  });
+  return objectKey;
 }

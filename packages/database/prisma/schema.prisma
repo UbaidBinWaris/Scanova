@@ -84,6 +84,15 @@ enum FileVariant {
   @@map("file_variant")
 }
 
+/// What a member may do in someone else's shared folder. VIEWER sees and downloads.
+/// CONTRIBUTOR also puts in documents of their own. (The owner is not a member row.)
+enum SharedFolderRole {
+  VIEWER
+  CONTRIBUTOR
+
+  @@map("shared_folder_role")
+}
+
 model User {
   id                 Int        @id @default(autoincrement())
   publicId           String     @unique @default(uuid()) @map("public_id") @db.Uuid
@@ -112,9 +121,12 @@ model User {
   createdAt          DateTime   @default(now()) @map("created_at")
   updatedAt          DateTime   @updatedAt @map("updated_at")
 
-  sessions    Session[]
-  documents   Document[]
-  auditEvents AuditEvent[]
+  sessions          Session[]
+  documents         Document[]
+  auditEvents       AuditEvent[]
+  shareLinks        ShareLink[]
+  sharedFolders     SharedFolder[]
+  folderMemberships SharedFolderMember[]
 
   @@index([createdAt, publicId])
   @@index([userType, status])
@@ -201,6 +213,8 @@ model Document {
   preview      DocumentPreview?
   pages        DocumentPage[]
   searchTokens SearchToken[]
+  shareLinks    ShareLinkDocument[]
+  sharedFolders SharedFolderDocument[]
 
   @@index([userId, updatedAt, publicId])
   @@index([userId, deletedAt])
@@ -309,6 +323,133 @@ model SearchToken {
   @@unique([documentId, token])
   @@index([token, documentId])
   @@map("search_tokens")
+}
+
+/// A link that shows some documents to whoever has it, without an account (§5.6).
+/// The row exists as long as the link does: ending a link deletes it.
+model ShareLink {
+  id             Int       @id @default(autoincrement())
+  publicId       String    @unique @default(uuid()) @map("public_id") @db.Uuid
+  userId         Int       @map("user_id")
+  /// SHA-256 over the link's id and its secret: what an opening is checked against.
+  secretHash     Bytes     @map("secret_hash")
+  /// The secret once more, under the owner's PROFILE key, so they can copy the address again.
+  secretEnc      Bytes     @map("secret_enc")
+  /// Argon2id PHC string. Null: no password.
+  passwordHash   String?   @map("password_hash")
+  /// Wrong passwords in the link's whole life. At the limit the link has stopped for good.
+  failedAttempts Int       @default(0) @map("failed_attempts")
+  openCount      Int       @default(0) @map("open_count")
+  lastOpenedAt   DateTime? @map("last_opened_at")
+  expiresAt      DateTime  @map("expires_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents ShareLinkDocument[]
+  visits    ShareLinkVisit[]
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+  @@map("share_links")
+}
+
+model ShareLinkDocument {
+  id         Int @id @default(autoincrement())
+  linkId     Int @map("link_id")
+  documentId Int @map("document_id")
+  /// The order the owner picked them in.
+  position   Int
+
+  link     ShareLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  document Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([linkId, documentId])
+  @@index([documentId])
+  @@map("share_link_documents")
+}
+
+/// One opening of a link in one browser: the hash of the token its cookie holds.
+model ShareLinkVisit {
+  id        Int      @id @default(autoincrement())
+  linkId    Int      @map("link_id")
+  tokenHash Bytes    @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  link ShareLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@index([linkId])
+  @@index([expiresAt])
+  @@map("share_link_visits")
+}
+
+/// A list of documents several members see (§5.6). The documents stay their owners':
+/// under their keys, in their libraries, on their quotas.
+model SharedFolder {
+  id        Int      @id @default(autoincrement())
+  publicId  String   @unique @default(uuid()) @map("public_id") @db.Uuid
+  ownerId   Int      @map("owner_id")
+  /// Encrypted under the owner's PROFILE key.
+  nameEnc   Bytes    @map("name_enc")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  owner       User                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  members     SharedFolderMember[]
+  documents   SharedFolderDocument[]
+  invitations SharedFolderInvitation[]
+
+  @@index([ownerId, createdAt])
+  @@map("shared_folders")
+}
+
+/// Everyone in a shared folder except its owner.
+model SharedFolderMember {
+  id        Int              @id @default(autoincrement())
+  publicId  String           @unique @default(uuid()) @map("public_id") @db.Uuid
+  folderId  Int              @map("folder_id")
+  userId    Int              @map("user_id")
+  role      SharedFolderRole
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  folder SharedFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([folderId, userId])
+  @@index([userId])
+  @@map("shared_folder_members")
+}
+
+model SharedFolderDocument {
+  id         Int      @id @default(autoincrement())
+  folderId   Int      @map("folder_id")
+  documentId Int      @map("document_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  folder   SharedFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  document Document     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([folderId, documentId])
+  @@index([documentId])
+  @@map("shared_folder_documents")
+}
+
+/// An invitation for one person. Accepting or withdrawing it deletes the row.
+model SharedFolderInvitation {
+  id         Int              @id @default(autoincrement())
+  publicId   String           @unique @default(uuid()) @map("public_id") @db.Uuid
+  folderId   Int              @map("folder_id")
+  /// SHA-256 over the invitation's id and its secret. The secret itself is shown once.
+  secretHash Bytes            @map("secret_hash")
+  role       SharedFolderRole
+  expiresAt  DateTime         @map("expires_at")
+  createdAt  DateTime         @default(now()) @map("created_at")
+
+  folder SharedFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  @@index([folderId])
+  @@index([expiresAt])
+  @@map("shared_folder_invitations")
 }
 
 model AuditEvent {

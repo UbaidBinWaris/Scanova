@@ -245,7 +245,7 @@ export class PagesService {
     ) {
       throw new AppError('NOT_FOUND');
     }
-    return this.documents.openObject(auth, documentId, {
+    return this.documents.openObject(auth.userPublicId, documentId, {
       objectId: page.originalObjectId,
       objectKey: page.originalObjectKey,
       sizeBytes: page.originalSizeBytes,

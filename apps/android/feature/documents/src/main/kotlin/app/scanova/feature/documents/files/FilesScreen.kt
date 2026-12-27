@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FilterListOff
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
@@ -119,6 +120,7 @@ internal fun FilesRoute(
     beside: BesideList,
     onEmptyLibraryChange: (Boolean) -> Unit,
     onShareDocuments: (List<String>) -> Unit,
+    onShowShared: () -> Unit,
     onSaveDocuments: (List<String>) -> Unit = {},
     viewModel: FilesViewModel = hiltViewModel(),
 ) {
@@ -206,6 +208,7 @@ internal fun FilesRoute(
                         layout = state.layout,
                         onOpenSearch = { searchOpen = true },
                         onToggleLayout = viewModel::onToggleLayout,
+                        onShowShared = onShowShared.takeIf { state.hasSharing },
                     )
                     FilesBar.SEARCH -> SearchTopBar(
                         query = state.query,
@@ -529,10 +532,17 @@ private fun FilesTitleBar(
     layout: LibraryLayout,
     onOpenSearch: () -> Unit,
     onToggleLayout: () -> Unit,
+    onShowShared: (() -> Unit)?,
 ) {
     ScanovaTopBar(
         title = stringResource(R.string.feature_documents_files_title),
         actions = {
+            // Also with an empty library: other people's folders are not in it.
+            if (onShowShared != null) {
+                IconButton(onClick = onShowShared) {
+                    Icon(Icons.Rounded.Group, contentDescription = stringResource(R.string.feature_documents_shared))
+                }
+            }
             // Search and layout only mean something once there is a document.
             if (showDocumentActions) {
                 if (showSearch) {

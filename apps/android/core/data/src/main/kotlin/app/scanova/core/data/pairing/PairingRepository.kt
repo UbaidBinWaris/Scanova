@@ -141,6 +141,7 @@ internal class PairingRepositoryImpl(
             stored[KEY_SIGNUP] = info.features.signup.toString()
             stored[KEY_RECOVERY] = info.features.recovery.toString()
             stored[KEY_ACCOUNT_DELETION] = info.features.accountDeletion.toString()
+            stored[KEY_SHARING] = info.features.sharing.toString()
         }
     }
 
@@ -153,6 +154,7 @@ internal class PairingRepositoryImpl(
         signup = stored[KEY_SIGNUP].toBoolean(),
         recovery = stored[KEY_RECOVERY].toBoolean(),
         accountDeletion = stored[KEY_ACCOUNT_DELETION].toBoolean(),
+        sharing = stored[KEY_SHARING].toBoolean(),
         caFingerprint = caFingerprint,
         name = stored[KEY_NAME],
         serverVersion = stored[KEY_VERSION],
@@ -169,7 +171,8 @@ internal class PairingRepositoryImpl(
         const val KEY_SIGNUP = "server.feature.signup"
         const val KEY_RECOVERY = "server.feature.recovery"
         const val KEY_ACCOUNT_DELETION = "server.feature.account_deletion"
+        const val KEY_SHARING = "server.feature.sharing"
         val SERVER_INFO_KEYS =
-            listOf(KEY_NAME, KEY_VERSION, KEY_OCR, KEY_AI, KEY_SIGNUP, KEY_RECOVERY, KEY_ACCOUNT_DELETION)
+            listOf(KEY_NAME, KEY_VERSION, KEY_OCR, KEY_AI, KEY_SIGNUP, KEY_RECOVERY, KEY_ACCOUNT_DELETION, KEY_SHARING)
     }
 }

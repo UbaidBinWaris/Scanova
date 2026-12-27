@@ -65,6 +65,13 @@ describe('main database: migrations and grants', () => {
       'file_objects',
       'search_tokens',
       'sessions',
+      'share_link_documents',
+      'share_link_visits',
+      'share_links',
+      'shared_folder_documents',
+      'shared_folder_invitations',
+      'shared_folder_members',
+      'shared_folders',
       'spent_refresh_tokens',
       'users',
     ]);
@@ -81,6 +88,7 @@ describe('main database: migrations and grants', () => {
       { migration_name: '20261226020000_recovery_code' },
       { migration_name: '20261226030000_document_previews' },
       { migration_name: '20261226040000_notes_and_reminders' },
+      { migration_name: '20261227010000_sharing' },
     ]);
   });
 

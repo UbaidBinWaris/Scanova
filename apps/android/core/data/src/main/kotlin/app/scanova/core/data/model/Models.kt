@@ -114,6 +114,8 @@ data class PairedServer(
     val recovery: Boolean = false,
     /** The server lets people delete their own account. */
     val accountDeletion: Boolean = false,
+    /** The server has links and shared folders. */
+    val sharing: Boolean = false,
     /** SHA-256 of the pinned CA certificate; null when the system trust store is used. */
     val caFingerprint: String?,
     val name: String?,

@@ -41,6 +41,10 @@
       "types": "./dist/recovery-code.d.ts",
       "default": "./dist/recovery-code.js"
     },
+    "./share-secret": {
+      "types": "./dist/share-secret.d.ts",
+      "default": "./dist/share-secret.js"
+    },
     "./random": {
       "types": "./dist/random.d.ts",
       "default": "./dist/random.js"

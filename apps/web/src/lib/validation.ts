@@ -16,6 +16,18 @@ import {
 } from '@scanova/contracts/documents';
 import { UserStatusSchema, UserTypeSchema } from '@scanova/contracts/enums';
 import { DisplayNameSchema } from '@scanova/contracts/me';
+import {
+  AddFolderDocumentsRequestSchema,
+  CreateInvitationRequestSchema,
+  CreateLinkRequestSchema,
+  FolderInvitationParamSchema,
+  FolderMemberParamSchema,
+  LinkPasswordSchema,
+  OpenLinkRequestSchema,
+  SharedDocumentParamSchema,
+  SharedFolderNameSchema,
+  ShareSecretSchema,
+} from '@scanova/contracts/sharing';
 import { z } from 'zod';
 
 /** What the shared rules say when they are not met, in words for the person filling in the form. */
@@ -152,6 +164,37 @@ export type DocumentChange = z.input<typeof DocumentChangeSchema>;
 
 export const DocumentChangesSchema = z.array(DocumentChangeSchema).min(1).max(DOCUMENTS_PER_CHANGE);
 export const DocumentIdsSchema = z.array(UuidSchema).min(1).max(DOCUMENTS_PER_CHANGE);
+
+// ── Sharing (§5.6) ───────────────────────────────────────────────────
+
+export const OpenLinkInputSchema = OpenLinkRequestSchema.extend({ id: UuidSchema });
+export const CreateLinkInputSchema = CreateLinkRequestSchema;
+
+/** The form; a password only counts when its box is ticked. */
+export const LinkFormSchema = z
+  .object({ days: z.string(), withPassword: z.boolean(), password: z.string() })
+  .superRefine(({ withPassword, password }, context) => {
+    const checked = LinkPasswordSchema.safeParse(password);
+    if (withPassword && !checked.success) {
+      context.addIssue({
+        code: 'custom',
+        path: ['password'],
+        message: checked.error.issues[0]?.message ?? 'Choose another password.',
+      });
+    }
+  });
+export type LinkFormValues = z.input<typeof LinkFormSchema>;
+
+export const FolderNameInputSchema = z.object({ name: SharedFolderNameSchema });
+export const RenameFolderInputSchema = FolderNameInputSchema.extend({ id: UuidSchema });
+export const FolderMemberInputSchema = FolderMemberParamSchema;
+export const FolderInvitationInputSchema = FolderInvitationParamSchema;
+export const FolderDocumentInputSchema = SharedDocumentParamSchema;
+export const FolderDocumentsInputSchema = AddFolderDocumentsRequestSchema.extend({
+  id: UuidSchema,
+});
+export const InviteInputSchema = CreateInvitationRequestSchema.extend({ id: UuidSchema });
+export const InvitationInputSchema = z.object({ id: UuidSchema, secret: ShareSecretSchema });
 
 /** Tags typed by a person: trimmed, case-insensitively unique, within the API's limits. */
 export function normaliseTags(tags: readonly string[]): string[] {

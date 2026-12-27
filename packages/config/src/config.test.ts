@@ -61,7 +61,12 @@ describe('per-process loaders', () => {
     expect(config.kms.caCertPath).toBe('/srv/scanova/infra/.state/pki/ca.crt');
     expect(config.kms.roleId).toBe('api-role');
     expect(config.keys.userTypeMember).toBe('scanova-utk-member');
-    expect(config.features).toEqual({ serverOcr: true, ai: false, signup: false });
+    expect(config.features).toEqual({
+      serverOcr: true,
+      ai: false,
+      signup: false,
+      sharing: false,
+    });
     // Open sign-up is off unless asked for, and has a quota and limits when on.
     expect(config.signup).toEqual({
       enabled: false,
@@ -69,6 +74,30 @@ describe('per-process loaders', () => {
       maxPerIpPerHour: 3,
       maxPerHour: 20,
     });
+  });
+
+  it('makes links to the member portal, wherever that is', () => {
+    const portalOf = (values: Record<string, string>): string | null =>
+      parseApiConfig(source({ ...SHARED, ...API_ONLY, ...values })).sharing.portalOrigin;
+    expect(
+      portalOf({
+        SCANOVA_TLS_MODE: 'public',
+        SCANOVA_PUBLIC_URL: 'https://api.scanova.example.org',
+        SCANOVA_SITE_HOST: 'scanova.example.org',
+      }),
+    ).toBe('https://scanova.example.org');
+    expect(portalOf({ SCANOVA_PUBLIC_URL: 'https://192.168.1.100:8443/' })).toBe(
+      'https://192.168.1.100:8443',
+    );
+    expect(portalOf({ WEB_SITE_ORIGIN: 'http://localhost:3001' })).toBe('http://localhost:3001');
+    // No portal, no sharing: the API's own address is not one in public mode.
+    expect(
+      portalOf({
+        SCANOVA_TLS_MODE: 'public',
+        SCANOVA_PUBLIC_URL: 'https://api.scanova.example.org',
+      }),
+    ).toBeNull();
+    expect(() => portalOf({ WEB_SITE_ORIGIN: 'http://scanova.example.org' })).toThrow(ConfigError);
   });
 
   it('keeps the key database connection independent of the main one', () => {

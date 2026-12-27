@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Links and shared folders (docs/ARCHITECTURE.md §5.6). -->
+<resources>
+    <string name="feature_documents_shared">Shared</string>
+    <string name="feature_documents_shared_loading">Loading what is shared</string>
+    <string name="feature_documents_sharing_unsupported">This server does not have links and shared folders. The person who runs it can update it.</string>
+    <string name="feature_documents_sharing_account_title">Sharing needs an account</string>
+    <string name="feature_documents_sharing_account_body">Links and shared folders live on the server, next to your backup. Your documents stay encrypted, and nobody sees them unless you share them.</string>
+    <string name="feature_documents_sharing_sign_in">Sign in</string>
+    <string name="feature_documents_sharing_create_account">Create an account</string>
+
+    <!-- Shared folders -->
+    <string name="feature_documents_shared_folders">Shared folders</string>
+    <string name="feature_documents_shared_folders_empty_title">No shared folders yet</string>
+    <string name="feature_documents_shared_folders_empty_body">Put documents where your family or flatmates find them too. Everyone keeps their own, and you decide who gets in.</string>
+    <string name="feature_documents_shared_folder_new">New shared folder</string>
+    <string name="feature_documents_shared_folder_new_hint">For people with an account on this server. You decide who gets in.</string>
+    <string name="feature_documents_shared_folder_name">Name</string>
+    <string name="feature_documents_shared_folder_create">Create folder</string>
+    <string name="feature_documents_shared_folder_rename">Rename folder</string>
+    <string name="feature_documents_shared_folder_rename_save">Save name</string>
+    <!-- Folder on the "Shared" screen: whose it is, "3 people", "4 documents". -->
+    <string name="feature_documents_shared_folder_details">%1$s · %2$s · %3$s</string>
+    <string name="feature_documents_shared_folder_yours">Your folder</string>
+    <string name="feature_documents_shared_folder_from">From %1$s</string>
+    <string name="feature_documents_shared_folder_can_add">You can add documents</string>
+    <string name="feature_documents_shared_folder_can_look">You can look at documents</string>
+    <!-- "From Sara · You can add documents". -->
+    <string name="feature_documents_two_facts">%1$s · %2$s</string>
+    <plurals name="feature_documents_people_count">
+        <item quantity="one">%1$d\u00A0person</item>
+        <item quantity="other">%1$d\u00A0people</item>
+    </plurals>
+    <plurals name="feature_documents_document_count">
+        <item quantity="one">%1$d\u00A0document</item>
+        <item quantity="other">%1$d\u00A0documents</item>
+    </plurals>
+
+    <!-- Joining a folder -->
+    <string name="feature_documents_join_open">Join with an invitation</string>
+    <string name="feature_documents_join_paste_title">Join a shared folder</string>
+    <string name="feature_documents_join_paste_label">Invitation</string>
+    <string name="feature_documents_join_paste_hint">Paste the address you were sent, or the whole message.</string>
+    <string name="feature_documents_join_paste_invalid">There is no complete invitation in this. Copy the whole address, up to its last character.</string>
+    <string name="feature_documents_join_paste_next">Open invitation</string>
+    <string name="feature_documents_join_title">Invitation</string>
+    <string name="feature_documents_join_loading">Opening the invitation</string>
+    <string name="feature_documents_join_signed_out_title">You are invited to a shared folder</string>
+    <string name="feature_documents_join_signed_out_body">Sign in or create an account to see which one. The invitation waits here.</string>
+    <string name="feature_documents_join_incomplete_title">This invitation is not complete</string>
+    <string name="feature_documents_join_incomplete_body">Its last part is missing. Open the whole address you were sent, or copy it and use “Join with an invitation”.</string>
+    <string name="feature_documents_join_dead_title">This invitation does not work any more</string>
+    <string name="feature_documents_join_dead_body">It was used already, withdrawn, is too old, or belongs to another server. Ask for a new one.</string>
+    <string name="feature_documents_join_visible">Everyone in it will see your name, and its owner your e-mail address.</string>
+    <string name="feature_documents_join_until">Works until %1$s.</string>
+    <string name="feature_documents_join_already">You are in this folder already.</string>
+    <string name="feature_documents_join_action">Join folder</string>
+    <string name="feature_documents_join_open_folder">Open folder</string>
+    <string name="feature_documents_join_later">Not now</string>
+    <string name="feature_documents_join_show_folders">Show shared folders</string>
+
+    <!-- One shared folder -->
+    <string name="feature_documents_shared_folder_gone_title">This is not shared with you, or not any more</string>
+    <string name="feature_documents_shared_folder_gone_body">The folder was deleted, or its owner took you out of it. Copies you saved are still in your documents.</string>
+    <string name="feature_documents_shared_folder_more">More about this folder</string>
+    <string name="feature_documents_shared_folder_documents">Documents</string>
+    <string name="feature_documents_shared_folder_empty_title">Nothing in this folder yet</string>
+    <string name="feature_documents_shared_folder_empty_add">Put your own documents here for everyone in the folder. They stay in your documents too.</string>
+    <string name="feature_documents_shared_folder_empty_look">When someone puts a document here, you find it on this screen.</string>
+    <string name="feature_documents_shared_folder_look_again">Look again</string>
+    <string name="feature_documents_shared_add">Add documents</string>
+    <plurals name="feature_documents_shared_add_count">
+        <item quantity="one">Add %1$d document</item>
+        <item quantity="other">Add %1$d documents</item>
+    </plurals>
+    <string name="feature_documents_shared_add_hint">Everyone in “%1$s” will see them. They stay in your documents too.</string>
+    <string name="feature_documents_shared_add_empty_title">Nothing to add</string>
+    <string name="feature_documents_shared_add_empty_body">All your documents are in this folder already, or you have none yet.</string>
+    <plurals name="feature_documents_shared_add_waiting">
+        <item quantity="one">%1$d document is missing here: it is not backed up yet.</item>
+        <item quantity="other">%1$d documents are missing here: they are not backed up yet.</item>
+    </plurals>
+    <string name="feature_documents_shared_by_you">From you</string>
+    <string name="feature_documents_shared_document_more">More about %1$s</string>
+    <string name="feature_documents_save_copy">Save a copy</string>
+    <string name="feature_documents_save_copy_done">Saved in your documents</string>
+    <string name="feature_documents_save_copy_open">Open</string>
+    <string name="feature_documents_save_copy_working">Saving a copy</string>
+    <string name="feature_documents_shared_take_out">Take out of the folder</string>
+    <string name="feature_documents_shared_taken_out">Taken out of the folder. Its owner keeps it.</string>
+    <string name="feature_documents_shared_document_gone">This document is not in the folder any more.</string>
+    <string name="feature_documents_shared_preview_unsupported">Android 11 or newer is needed to read this here. Save a copy, then open it with another app.</string>
+    <string name="feature_documents_shared_folder_delete">Delete folder</string>
+    <string name="feature_documents_shared_folder_delete_title">Delete “%1$s”?</string>
+    <string name="feature_documents_shared_folder_delete_body">The folder is gone for everyone in it. No document is deleted: each one stays with the person who added it.</string>
+    <string name="feature_documents_shared_folder_leave">Leave folder</string>
+    <string name="feature_documents_shared_folder_leave_title">Leave “%1$s”?</string>
+    <string name="feature_documents_shared_folder_leave_body">You no longer see it, and the documents you put in it leave with you. You need a new invitation to come back.</string>
+
+    <!-- People in a shared folder -->
+    <string name="feature_documents_people">People</string>
+    <!-- After someone's own name: "Sara Ahmed (you)". -->
+    <string name="feature_documents_people_you">%1$s (you)</string>
+    <string name="feature_documents_people_owner">Owner</string>
+    <string name="feature_documents_people_can_add">Can add documents</string>
+    <string name="feature_documents_people_can_add_hint">Also puts their own documents in the folder.</string>
+    <string name="feature_documents_people_can_look">Can look</string>
+    <string name="feature_documents_people_can_look_hint">Sees and saves the documents.</string>
+    <string name="feature_documents_people_remove">Remove</string>
+    <string name="feature_documents_people_remove_name">Remove %1$s</string>
+    <string name="feature_documents_people_remove_title">Remove %1$s?</string>
+    <string name="feature_documents_people_remove_body">They no longer see this folder, at once. The documents they put in it leave with them; copies they saved stay theirs.</string>
+    <string name="feature_documents_people_remove_confirm">Remove from folder</string>
+    <string name="feature_documents_people_removed">%1$s is no longer in this folder</string>
+    <string name="feature_documents_invite">Invite</string>
+    <string name="feature_documents_invite_title">Invite someone</string>
+    <string name="feature_documents_invite_hint">They need an account on this server, or make one when they open the invitation.</string>
+    <string name="feature_documents_invite_create">Create invitation</string>
+    <string name="feature_documents_invite_ready_title">The invitation is ready</string>
+    <string name="feature_documents_invite_ready_body">Send it to one person. It lets in the first one who uses it, until %1$s.</string>
+    <string name="feature_documents_invite_ready_once">Shown only now. If it gets lost, withdraw it and make another.</string>
+    <string name="feature_documents_invite_open">Open invitation</string>
+    <string name="feature_documents_invite_open_until">For one person, until %1$s</string>
+    <string name="feature_documents_invite_withdraw">Withdraw</string>
+    <string name="feature_documents_invite_withdrawn">Invitation withdrawn</string>
+    <string name="feature_documents_invite_send_subject">Invitation to a shared folder</string>
+
+    <!-- Links -->
+    <string name="feature_documents_links">Links</string>
+    <string name="feature_documents_links_hint">For people without an account. A link stops by itself, or as soon as you end it.</string>
+    <string name="feature_documents_links_empty">There are no links right now. Open a document and choose Share to make one.</string>
+    <string name="feature_documents_link_no_documents">No documents left</string>
+    <!-- Titles of the documents behind a link: "Lease and Receipt", "Lease and 3 more". -->
+    <string name="feature_documents_link_two">%1$s and %2$s</string>
+    <plurals name="feature_documents_link_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
+    <string name="feature_documents_link_until">Works until %1$s</string>
+    <string name="feature_documents_link_not_opened">Not opened yet</string>
+    <plurals name="feature_documents_link_opened">
+        <item quantity="one">Opened %1$d\u00A0time</item>
+        <item quantity="other">Opened %1$d\u00A0times</item>
+    </plurals>
+    <string name="feature_documents_link_password">Password</string>
+    <string name="feature_documents_link_stopped">Stopped</string>
+    <string name="feature_documents_link_stopped_body">Too many wrong passwords. Nobody can open it any more: end it and make a new one.</string>
+    <string name="feature_documents_link_copy">Copy</string>
+    <string name="feature_documents_link_send">Send</string>
+    <string name="feature_documents_link_copied">Address copied</string>
+    <string name="feature_documents_link_end">End link</string>
+    <string name="feature_documents_link_end_title">End this link?</string>
+    <string name="feature_documents_link_end_body">Nobody can open it any more, at once. The documents stay as they are.</string>
+    <string name="feature_documents_link_ended">The link has ended</string>
+    <string name="feature_documents_link_send_subject">Shared with Scanova</string>
+    <string name="feature_documents_send_title">Send with</string>
+
+    <!-- Sharing documents: with a link, or in a shared folder -->
+    <string name="feature_documents_share_people">Share with people</string>
+    <string name="feature_documents_share_way">How to share</string>
+    <string name="feature_documents_share_way_link">With a link</string>
+    <string name="feature_documents_share_way_folder">In a shared folder</string>
+    <string name="feature_documents_share_link_body">For someone without an account. They see the pages and the title, never your notes, tags or original photos.</string>
+    <string name="feature_documents_share_link_days">Works for</string>
+    <plurals name="feature_documents_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="feature_documents_share_link_password">Ask for a password</string>
+    <string name="feature_documents_share_link_password_body">Tell it to them another way, for example by phone.</string>
+    <plurals name="feature_documents_share_link_password_short">
+        <item quantity="one">Use at least %1$d character.</item>
+        <item quantity="other">Use at least %1$d characters.</item>
+    </plurals>
+    <string name="feature_documents_share_link_create">Create link</string>
+    <string name="feature_documents_share_link_too_many">A link holds up to %1$d documents. Select fewer, or use a shared folder.</string>
+    <string name="feature_documents_share_link_ready">The link is ready</string>
+    <string name="feature_documents_share_link_ready_body">Anyone with this address can see what you shared, until %1$s. You can end it sooner under Shared.</string>
+    <string name="feature_documents_share_link_ready_body_password">Anyone with this address and the password can see what you shared, until %1$s. You can end it sooner under Shared.</string>
+    <string name="feature_documents_share_link_existing">Links to this document</string>
+    <string name="feature_documents_share_folder_body">Everyone in the folder sees what you put there. It stays in your documents too.</string>
+    <string name="feature_documents_share_folder_none">A shared folder is for people with an account on this server: everyone in it sees the documents you put there. You have none yet.</string>
+    <string name="feature_documents_share_waiting_title">Backing up first</string>
+    <string name="feature_documents_share_waiting_body">Others can only see what is on the server. This goes on by itself as soon as the backup is done.</string>
+    <string name="feature_documents_share_waiting_count">%1$d of %2$d backed up</string>
+    <string name="feature_documents_share_backup_failed">“%1$s” could not be backed up.</string>
+    <string name="feature_documents_share_gone">These documents are no longer in your library.</string>
+</resources>

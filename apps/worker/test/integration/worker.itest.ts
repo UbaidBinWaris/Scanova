@@ -800,6 +800,60 @@ describe('accounts whose purge job was lost', () => {
   });
 });
 
+describe('links and shared folders', () => {
+  it('that are over are removed with their visits, the others stay', async () => {
+    const user = await seedUser();
+    const document = await seedDocument(user);
+    const row = await database.document.findUniqueOrThrow({ where: { publicId: document.id } });
+    const past = new Date(Date.now() - 1000);
+    const future = new Date(Date.now() + 60_000);
+    const link = (expiresAt: Date): Promise<{ id: number }> =>
+      database.shareLink.create({
+        data: {
+          userId: user.dbId,
+          secretHash: Buffer.alloc(32),
+          secretEnc: Buffer.alloc(1),
+          expiresAt,
+          documents: { create: { documentId: row.id, position: 0 } },
+          visits: { create: { tokenHash: randomBytes(32), expiresAt: future } },
+        },
+      });
+    const [over, open] = [await link(past), await link(future)];
+    await database.shareLinkVisit.create({
+      data: { linkId: open.id, tokenHash: randomBytes(32), expiresAt: past },
+    });
+    const folder = await database.sharedFolder.create({
+      data: {
+        ownerId: user.dbId,
+        nameEnc: Buffer.alloc(1),
+        documents: { create: { documentId: row.id } },
+        invitations: {
+          create: [past, future].map((expiresAt) => ({
+            role: 'VIEWER' as const,
+            secretHash: Buffer.alloc(32),
+            expiresAt,
+          })),
+        },
+      },
+    });
+
+    // At least the link, the visit of the other link and the invitation; other suites leave some too.
+    expect(await worker.get(PurgeService).removeEndedShares()).toBeGreaterThanOrEqual(3);
+    expect(await database.shareLink.findUnique({ where: { id: over.id } })).toBeNull();
+    expect(await database.shareLinkVisit.count({ where: { linkId: over.id } })).toBe(0);
+    expect(await database.shareLinkVisit.count({ where: { linkId: open.id } })).toBe(1);
+    expect(await database.sharedFolderInvitation.count({ where: { folderId: folder.id } })).toBe(1);
+    expect(await database.document.count({ where: { id: row.id } })).toBe(1);
+
+    // Everything of an account goes with the account.
+    await apiKeyring.destroyUser(user.id);
+    await database.user.update({ where: { id: user.dbId }, data: { deletedAt: new Date() } });
+    expect(await worker.get(PurgeService).purgeUser(user.id)).toBe(true);
+    expect(await database.shareLink.count({ where: { id: open.id } })).toBe(0);
+    expect(await database.sharedFolder.count({ where: { id: folder.id } })).toBe(0);
+  });
+});
+
 describe('jobs through the queue', () => {
   it('runs OCR, a requested key rotation and a user purge when their jobs arrive', async () => {
     // First the start, which queues a preview for every document the other tests left behind:

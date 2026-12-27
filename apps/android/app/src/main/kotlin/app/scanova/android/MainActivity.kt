@@ -19,6 +19,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.scanova.android.entry.EntryIntents
 import app.scanova.core.data.serverai.ServerAiRepository
 import app.scanova.core.data.settings.ThemeMode
+import app.scanova.core.data.sharing.Invitation
 import app.scanova.core.designsystem.theme.ScanovaTheme
 import app.scanova.feature.settings.lock.AppLockGate
 import dagger.hilt.android.AndroidEntryPoint
@@ -90,12 +91,15 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         EntryIntents.request(this, intent)?.let(rootViewModel::onEntryRequest)
-        handlePairingLink(intent)
+        handleAppLink(intent)
     }
 
-    private fun handlePairingLink(intent: Intent?) {
+    private fun handleAppLink(intent: Intent?) {
         val link = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
-        if (link.startsWith(PAIRING_LINK_PREFIX, ignoreCase = true)) rootViewModel.onPairingLink(link)
+        when {
+            link.startsWith(PAIRING_LINK_PREFIX, ignoreCase = true) -> rootViewModel.onPairingLink(link)
+            link.startsWith(Invitation.APP_LINK, ignoreCase = true) -> rootViewModel.onInvitationLink(link)
+        }
     }
 
     private companion object {

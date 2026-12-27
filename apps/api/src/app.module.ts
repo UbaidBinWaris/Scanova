@@ -15,6 +15,7 @@ import { MeModule } from './me/me.module.js';
 import { AppLogger } from '@scanova/config/logger';
 import { PlatformModule, type PlatformOverrides } from './platform/platform.module.js';
 import { ServerInfoModule } from './server-info/server-info.module.js';
+import { SharingModule } from './sharing/sharing.module.js';
 
 /** Feature modules, one per area of the API contract (§7). */
 @Module({})
@@ -29,6 +30,7 @@ export class AppModule {
         MeModule,
         DocumentsModule,
         ExportModule,
+        SharingModule,
         HealthModule,
         ServerInfoModule,
         AiRuntimeModule,

@@ -45,14 +45,15 @@ export interface Find {
  * otherwise from the PDF on screen. Both have the same pages.
  */
 export function useFind({
-  documentId,
+  filesUrl,
   pdf,
   hasSearchablePdf,
   initialQuery,
   page,
   onShowPage,
 }: {
-  documentId: string;
+  /** Where the document's files are, as for the viewer. */
+  filesUrl: string;
   pdf: PDFDocumentProxy;
   hasSearchablePdf: boolean;
   /** Words to look for right away; dropped without a word when they are not in the text. */
@@ -76,7 +77,7 @@ export function useFind({
     return () => {
       textRef.current = null;
     };
-  }, [documentId, pdf]);
+  }, [filesUrl, pdf]);
 
   useEffect(() => {
     if (foldQuery(query) === '') {
@@ -86,7 +87,7 @@ export function useFind({
     const search = async (): Promise<void> => {
       let state: FindState;
       try {
-        textRef.current ??= readText(documentId, pdf, hasSearchablePdf);
+        textRef.current ??= readText(filesUrl, pdf, hasSearchablePdf);
         const pages = await textRef.current;
         const matches = findText(pages, query);
         state = pages.every((entry) => entry.text.trim() === '')
@@ -118,7 +119,7 @@ export function useFind({
       superseded = true;
       window.clearTimeout(timer);
     };
-  }, [documentId, pdf, hasSearchablePdf, query, attempt]);
+  }, [filesUrl, pdf, hasSearchablePdf, query, attempt]);
 
   const state: FindState =
     foldQuery(query) === ''
@@ -153,14 +154,14 @@ export function useFind({
 }
 
 async function readText(
-  documentId: string,
+  filesUrl: string,
   pdf: PDFDocumentProxy,
   hasSearchablePdf: boolean,
 ): Promise<SearchablePage[]> {
   if (!hasSearchablePdf) {
     return readPdfText(pdf);
   }
-  const response = await fetch(`/app/documents/${documentId}/file?variant=searchable`, {
+  const response = await fetch(`${filesUrl}/file?variant=searchable`, {
     credentials: 'same-origin',
     cache: 'no-store',
   });

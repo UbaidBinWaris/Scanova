@@ -153,6 +153,8 @@ data class ServerFeaturesDto(
     val recovery: Boolean = false,
     /** People can delete their own account: `POST me/delete`. */
     val accountDeletion: Boolean = false,
+    /** Links and shared folders: `links`, `shared-folders` and `invitations`. */
+    val sharing: Boolean = false,
 )
 
 @Serializable

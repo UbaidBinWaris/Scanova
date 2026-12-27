@@ -14,6 +14,10 @@
     <string name="feature_settings_open_body">Server, updates and about</string>
     <string name="feature_settings_open_body_signed_in">Your name and password, signed-in devices, server, updates and about</string>
 
+    <!-- Links and shared folders -->
+    <string name="feature_settings_shared">Shared</string>
+    <string name="feature_settings_shared_body">Folders you have with other people, and links you have sent</string>
+
     <!-- Appearance -->
     <string name="feature_settings_section_appearance">Appearance</string>
     <string name="feature_settings_theme_light">Light</string>

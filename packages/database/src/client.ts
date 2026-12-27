@@ -9,6 +9,7 @@ export {
   FileVariant,
   OcrStatus,
   SessionClient,
+  SharedFolderRole,
   TextSource,
   UserStatus,
   UserType,
@@ -22,6 +23,10 @@ export type {
   FileObject,
   SearchToken,
   Session,
+  ShareLink,
+  SharedFolder,
+  SharedFolderInvitation,
+  SharedFolderMember,
   SpentRefreshToken,
   User,
 } from './generated/prisma/client.js';

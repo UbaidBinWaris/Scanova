@@ -7,9 +7,13 @@ import { ExportController } from './export/export.controller.js';
 import { HealthController } from './health/health.controller.js';
 import { AdminController } from './internal/admin/admin.controller.js';
 import { WebAuthController } from './internal/web/web-auth.controller.js';
+import { WebLinksController } from './internal/web/web-links.controller.js';
 import { MeController } from './me/me.controller.js';
 import { OPERATIONS, buildOpenApiDocument } from './openapi.js';
 import { ServerInfoController } from './server-info/server-info.controller.js';
+import { InvitationsController } from './sharing/invitations.controller.js';
+import { LinksController } from './sharing/links.controller.js';
+import { SharedFoldersController } from './sharing/shared-folders.controller.js';
 
 // NestJS `RequestMethod` values, as stored in route metadata.
 const METHODS: Readonly<Record<number, string>> = {
@@ -27,7 +31,11 @@ const CONTROLLERS = [
   DocumentsController,
   HealthController,
   ServerInfoController,
+  LinksController,
+  SharedFoldersController,
+  InvitationsController,
   WebAuthController,
+  WebLinksController,
   AdminController,
 ];
 
@@ -59,7 +67,7 @@ describe('OpenAPI document', () => {
     expect(OPERATIONS.map((operation) => `${operation.method} ${operation.path}`).sort()).toEqual(
       registeredRoutes(),
     );
-    expect(OPERATIONS).toHaveLength(46);
+    expect(OPERATIONS).toHaveLength(70);
   });
 
   it('keeps every client path within what the edge proxy forwards', () => {

@@ -45,7 +45,8 @@ private fun NavController.showFilesTab() = navigate(FilesDestination) {
 }
 
 /**
- * The documents feature: Home, Files and the document viewer. Everything that
+ * The documents feature: Home, Files, the document viewer and what is shared
+ * with other people ([sharingScreens]). Everything that
  * belongs to another feature is reached through a callback; the app module
  * decides where each one goes.
  *
@@ -55,10 +56,11 @@ private fun NavController.showFilesTab() = navigate(FilesDestination) {
  * @param onShareDocuments opens the share sheet (PDF, images, long image) for one or more documents.
  * @param onExtractText shows a document's text to copy or share.
  * @param onSaveDocuments opens "Save to device" (PDF, JPEG, long JPEG or text) for one or more documents.
- * @param onSignIn opens sign-in (Home's "Back up" chip).
+ * @param onSignIn opens sign-in (Home's "Back up" chip, sharing).
+ * @param onCreateAccount opens sign-up (sharing).
  * @param onFullScreenChange a document beside its list was given the whole window, or gave it back.
- * @param onOpenSettings, onCreateAccount are kept for the app's wiring; the Me tab now
- *   offers both, so these screens no longer need them.
+ * @param onOpenSettings is kept for the app's wiring; the Me tab now offers it, so these
+ *   screens no longer need it.
  */
 @Suppress("UNUSED_PARAMETER")
 fun NavGraphBuilder.documentsScreens(
@@ -131,10 +133,12 @@ fun NavGraphBuilder.documentsScreens(
                 beside = beside,
                 onEmptyLibraryChange = { emptyLibrary = it },
                 onShareDocuments = { ids -> if (ids.isNotEmpty()) onShareDocuments(ids) },
+                onShowShared = navController::navigateToShared,
                 onSaveDocuments = { ids -> if (ids.isNotEmpty()) onSaveDocuments(ids) },
             )
         }
     }
+    sharingScreens(navController = navController, onSignIn = onSignIn, onCreateAccount = onCreateAccount)
     composable<ViewerDestination> { entry ->
         val destination = entry.toRoute<ViewerDestination>()
         val list = remember(entry) { navController.listUnder(entry) }

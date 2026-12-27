@@ -14,6 +14,11 @@ export function fromApiFailure(
   action: string,
 ): ActionResult<never> {
   handleSessionFailure(failure, surface);
+  return describeFailure(failure, action);
+}
+
+/** The same for someone who has no session, such as the visitor of a link. */
+export function describeFailure(failure: ApiFailure, action: string): ActionResult<never> {
   if (failure.status >= 500 || failure.code === 'BAD_RESPONSE') {
     getLogger().event('warn', 'action.api_failed', {
       action,

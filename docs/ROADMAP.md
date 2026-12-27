@@ -97,11 +97,17 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 
 | Item | Status |
 |---|---|
-| Links with an end date and a password | planned: needs a design for access without an account (stopping guesses, ending a link early) |
-| Shared folders between members | planned, after links |
+| Links with an end date and a password, for people without an account; on phone and web ([design](sharing-design.md)) | **done** |
+| Shared folders between members, with invitations; on phone and web | **done** |
+| Tell people when something new is in a shared folder | planned |
 
 ## Order of the next rounds
 
-Finished last: **Bigger screens and capture** (tablet layout, book mode, whiteboard, widget; nightly backup).
+Finished last: **Together** (links for people without an account, shared folders between members).
 
-1. **Together (next):** links, then shared folders. Starts with the design for access without an account.
+1. **Paperwork (next):** fill in forms, open PDFs that are locked with a password, receipts to a
+   spreadsheet, business card to contact.
+2. **Finishing touches:** calmer page editor, accessibility pass, private folder, find duplicates, read aloud
+   with the screen off.
+3. **The web, complete:** edit pages, install as an app, two-step sign-in for administrators, when the last
+   backup ran.

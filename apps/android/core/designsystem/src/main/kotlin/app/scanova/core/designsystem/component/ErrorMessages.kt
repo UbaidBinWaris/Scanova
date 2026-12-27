@@ -47,6 +47,7 @@ fun AppError.messageRes(): Int = when (this) {
         ApiErrorCode.SERVICE_UNAVAILABLE -> R.string.core_designsystem_error_service_unavailable
         ApiErrorCode.NOT_ENOUGH_MEMORY -> R.string.core_designsystem_error_not_enough_memory
         ApiErrorCode.AI_NOT_READY -> R.string.core_designsystem_error_ai_not_ready
+        ApiErrorCode.LIMIT_REACHED -> R.string.core_designsystem_error_limit_reached
         ApiErrorCode.INTERNAL_ERROR,
         ApiErrorCode.UNKNOWN,
         -> R.string.core_designsystem_error_server

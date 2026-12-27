@@ -2,6 +2,7 @@
 
 import type { DocumentPage } from '@scanova/contracts/documents';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { Alert, Skeleton } from '@/components/ui/feedback';
@@ -28,7 +29,7 @@ import { useFind } from './use-find';
 type LoadState =
   | { readonly status: 'loading' }
   | { readonly status: 'ready'; readonly pdf: PDFDocumentProxy }
-  | { readonly status: 'error'; readonly message: string };
+  | { readonly status: 'error'; readonly gone: boolean };
 
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
 const FIT = 2; // index of 1 (fit width)
@@ -39,33 +40,41 @@ const FIT = 2; // index of 1 (fit width)
  * and never stored by the browser beyond this page's memory.
  */
 export function DocumentViewer({
-  documentId,
+  filesUrl,
   title,
   pages,
   hasSearchablePdf,
 }: {
-  documentId: string;
+  /** Where the document's files are: `<filesUrl>/file`, in the library, a shared folder or a link. */
+  filesUrl: string;
   title: string;
-  /** The server's page list (originals and recipes), when the phone backed it up. */
+  /** The server's page list (originals and recipes), when the phone backed it up. Own documents only. */
   pages: readonly DocumentPage[] | null;
   /** The server has a copy of the PDF with its recognised text: what "Find" searches. */
   hasSearchablePdf: boolean;
 }): ReactNode {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const router = useRouter();
 
   useEffect(() => {
     const controller = new AbortController();
     let opened: PDFDocumentProxy | null = null;
     void (async () => {
       try {
-        const response = await fetch(`/app/documents/${documentId}/file`, {
+        const response = await fetch(`${filesUrl}/file`, {
           credentials: 'same-origin',
           cache: 'no-store',
           signal: controller.signal,
         });
         if (response.status === 401) {
           window.location.assign(PATHS.site.expired);
+          return;
+        }
+        if (response.status === 404) {
+          // Deleted, or not shared any more, since the page was opened: it shows what is left.
+          setState({ status: 'error', gone: true });
+          router.refresh();
           return;
         }
         if (!response.ok) {
@@ -80,7 +89,7 @@ export function DocumentViewer({
         setState({ status: 'ready', pdf });
       } catch {
         if (!controller.signal.aborted) {
-          setState({ status: 'error', message: 'The PDF could not be opened.' });
+          setState({ status: 'error', gone: false });
         }
       }
     })();
@@ -88,7 +97,7 @@ export function DocumentViewer({
       controller.abort();
       void opened?.loadingTask.destroy();
     };
-  }, [documentId, attempt]);
+  }, [filesUrl, attempt, router]);
 
   if (state.status === 'loading') {
     return (
@@ -102,10 +111,13 @@ export function DocumentViewer({
       </div>
     );
   }
+  if (state.status === 'error' && state.gone) {
+    return <Alert tone="info">This document is not available any more.</Alert>;
+  }
   if (state.status === 'error') {
     return (
       <div className="flex flex-col items-start gap-4">
-        <Alert title={state.message}>Check your connection and try again.</Alert>
+        <Alert title="The PDF could not be opened">Check your connection and try again.</Alert>
         <Button
           variant="secondary"
           onClick={() => {
@@ -121,7 +133,7 @@ export function DocumentViewer({
   return (
     <ReadyViewer
       pdf={state.pdf}
-      documentId={documentId}
+      filesUrl={filesUrl}
       title={title}
       pages={pages}
       hasSearchablePdf={hasSearchablePdf}
@@ -131,13 +143,13 @@ export function DocumentViewer({
 
 function ReadyViewer({
   pdf,
-  documentId,
+  filesUrl,
   title,
   pages,
   hasSearchablePdf,
 }: {
   pdf: PDFDocumentProxy;
-  documentId: string;
+  filesUrl: string;
   title: string;
   pages: readonly DocumentPage[] | null;
   hasSearchablePdf: boolean;
@@ -159,7 +171,7 @@ function ReadyViewer({
   // This part is only ever drawn in the browser, once the PDF is there.
   const [openedWith] = useState(() => searchFromHash(window.location.hash));
   const find = useFind({
-    documentId,
+    filesUrl,
     pdf,
     hasSearchablePdf,
     initialQuery: openedWith,
@@ -305,7 +317,7 @@ function ReadyViewer({
             {pageInfo?.hasOriginal === true ? (
               <a
                 className={buttonClasses('secondary', 'sm')}
-                href={`/app/documents/${documentId}/pages/${pageInfo.id}/original?n=${current}`}
+                href={`${filesUrl}/pages/${pageInfo.id}/original?n=${current}`}
                 download
               >
                 <ImageIcon width={16} height={16} />
@@ -353,7 +365,10 @@ function ReadyViewer({
         </div>
         <p className="text-xs text-muted-foreground">
           JPEG downloads are drawn from the PDF at up to 300 dpi: the page as it was finished on the
-          phone. “Original photo” is the untouched camera image, when the phone backed it up.
+          phone.
+          {pages === null
+            ? null
+            : ' “Original photo” is the untouched camera image, when the phone backed it up.'}
         </p>
       </section>
     </div>

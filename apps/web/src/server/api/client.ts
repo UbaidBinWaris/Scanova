@@ -1,5 +1,6 @@
 import { ErrorEnvelopeSchema, MetaSchema } from '@scanova/contracts/envelope';
 import { ERROR_DEFINITIONS, type ErrorCode } from '@scanova/contracts/errors';
+import { VISIT_HEADER } from '@scanova/contracts/sharing';
 import { z } from 'zod';
 
 /** API error codes (§7.5) plus the two the web server itself can observe. */
@@ -29,6 +30,8 @@ export interface CallContext {
   readonly accessToken?: string | null;
   /** The browser's address, forwarded so the API's rate limits and audit log see it. */
   readonly clientIp?: string | null;
+  /** For someone without an account who has opened a link (§5.6): their visit to it. */
+  readonly visitToken?: string | null;
 }
 
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
@@ -200,6 +203,9 @@ export class ApiClient {
     }
     if (context.accessToken !== undefined && context.accessToken !== null) {
       headers.set('authorization', `Bearer ${context.accessToken}`);
+    }
+    if (context.visitToken !== undefined && context.visitToken !== null) {
+      headers.set(VISIT_HEADER, context.visitToken);
     }
     if (path.startsWith('/internal/')) {
       headers.set(SERVICE_TOKEN_HEADER, this.options.serviceToken);

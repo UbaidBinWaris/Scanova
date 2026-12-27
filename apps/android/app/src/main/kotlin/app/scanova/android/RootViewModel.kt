@@ -57,6 +57,8 @@ data class RootUiState(
     val openSignInOnStart: Boolean = false,
     /** A `scanova://pair?…` link the app was opened with and has not used yet. */
     val pendingPairingCode: String? = null,
+    /** A `scanova://join?…` link the app was opened with and has not used yet. */
+    val pendingInvitationLink: String? = null,
     /** Asked for from outside (share menu, shortcut, tile, reminder) and not started yet: it waits for the welcome screen and the app lock. */
     val pendingRequest: EntryRequest? = null,
 )
@@ -165,6 +167,15 @@ class RootViewModel @Inject constructor(
 
     fun onPairingLinkConsumed() {
         mutableState.update { it.copy(pendingPairingCode = null) }
+    }
+
+    /** The activity was started or re-used with an invitation to a shared folder. */
+    fun onInvitationLink(link: String) {
+        mutableState.update { it.copy(pendingInvitationLink = link) }
+    }
+
+    fun onInvitationLinkConsumed() {
+        mutableState.update { it.copy(pendingInvitationLink = null) }
     }
 
     /** The activity was started or re-used to do something specific. The latest request wins. */

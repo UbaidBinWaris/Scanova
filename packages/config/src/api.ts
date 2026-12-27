@@ -15,7 +15,9 @@ import {
   toStorage,
 } from './fragments.js';
 import { parseKeystoreConfig } from './keystore.js';
+import { ConfigError, type ConfigIssue } from './errors.js';
 import { envBoolean, envInt, envPort, envSecret, envString, parseEnvWith } from './parse.js';
+import { parseOrigin, portalAddress, portalShape } from './portal-origin.js';
 import type { ApiConfig } from './sections.js';
 
 const apiShape = {
@@ -25,6 +27,7 @@ const apiShape = {
   ...kmsShape,
   ...keyNamesShape,
   ...rotationShape,
+  ...portalShape,
   API_PORT: envPort.default(3000),
   MAX_UPLOAD_BYTES: envInt(1).default(104_857_600),
   USER_DEFAULT_QUOTA_BYTES: envInt(1).default(10_737_418_240),
@@ -53,6 +56,13 @@ export function parseApiConfig(source: EnvSource): ApiConfig {
   const env = parseEnvWith('api', apiShape, source);
   // The API loads and unloads the models for an owner (§11.8), so it needs the runtime too.
   const ai = parseAiConfig('api', source);
+  // Links and invitations lead to the member portal (§5.6). Without one there is no sharing.
+  const portal = portalAddress(env);
+  const issues: ConfigIssue[] = [];
+  const portalOrigin = portal === undefined ? null : parseOrigin('WEB_SITE_ORIGIN', portal, issues);
+  if (issues.length > 0) {
+    throw new ConfigError('api', issues);
+  }
   return {
     runtime: toRuntime(env),
     http: { port: env.API_PORT, maxUploadBytes: env.MAX_UPLOAD_BYTES },
@@ -72,7 +82,13 @@ export function parseApiConfig(source: EnvSource): ApiConfig {
       userDefaultQuotaBytes: env.USER_DEFAULT_QUOTA_BYTES,
       trashRetentionDays: env.TRASH_RETENTION_DAYS,
     },
-    features: { serverOcr: true, ai: ai.provider !== 'none', signup: env.SIGNUP_ENABLED },
+    features: {
+      serverOcr: true,
+      ai: ai.provider !== 'none',
+      signup: env.SIGNUP_ENABLED,
+      sharing: portalOrigin !== null,
+    },
+    sharing: { portalOrigin },
     signup: {
       enabled: env.SIGNUP_ENABLED,
       quotaBytes: env.SIGNUP_QUOTA_BYTES,

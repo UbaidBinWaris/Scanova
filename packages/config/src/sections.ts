@@ -89,6 +89,8 @@ export interface FeaturesConfig {
   readonly ai: boolean;
   /** Open sign-up from the app (see SignupConfig). */
   readonly signup: boolean;
+  /** Links and shared folders (see SharingConfig). */
+  readonly sharing: boolean;
 }
 
 export interface OcrConfig {
@@ -110,6 +112,12 @@ export interface SignupConfig {
   readonly maxPerHour: number;
 }
 
+/** Links and shared folders (§5.6). */
+export interface SharingConfig {
+  /** Origin of the member portal, where links and invitations lead; null: there is no portal. */
+  readonly portalOrigin: string | null;
+}
+
 export interface ApiConfig {
   readonly runtime: RuntimeConfig;
   readonly http: HttpConfig;
@@ -117,6 +125,7 @@ export interface ApiConfig {
   readonly limits: LimitsConfig;
   readonly features: FeaturesConfig;
   readonly signup: SignupConfig;
+  readonly sharing: SharingConfig;
   readonly database: PostgresConfig;
   readonly keystore: PostgresConfig;
   readonly storage: StorageConfig;

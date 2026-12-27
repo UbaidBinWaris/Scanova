@@ -53,6 +53,25 @@ import {
   SessionListSchema,
   UpdateMeRequestSchema,
 } from '@scanova/contracts/me';
+import {
+  AddFolderDocumentsRequestSchema,
+  CreateInvitationRequestSchema,
+  CreateLinkRequestSchema,
+  CreatedInvitationSchema,
+  FolderDocumentListSchema,
+  InvitationPreviewSchema,
+  InvitationSecretRequestSchema,
+  LinkVisitSchema,
+  OpenLinkRequestSchema,
+  OpenedLinkSchema,
+  ShareLinkListSchema,
+  ShareLinkSchema,
+  SharedFolderListSchema,
+  SharedFolderNameRequestSchema,
+  SharedFolderPeopleSchema,
+  SharedFolderSchema,
+  VisitHeadersSchema,
+} from '@scanova/contracts/sharing';
 import { HealthSchema, ReadinessSchema, ServerInfoSchema } from '@scanova/contracts/system';
 import { z } from 'zod';
 import { SERVER_VERSION } from './version.js';
@@ -74,6 +93,8 @@ interface Operation {
   readonly auth: Auth;
   readonly body?: z.ZodType;
   readonly query?: z.ZodType;
+  /** Headers the route needs besides the ones for signing in and uploading. */
+  readonly headers?: z.ZodType;
   /** Schema of `data` in the envelope. Omitted for the file download. */
   readonly data?: z.ZodType;
   readonly status?: number;
@@ -447,6 +468,197 @@ export const OPERATIONS: readonly Operation[] = [
     errors: ['VALIDATION_FAILED', 'NOT_FOUND'],
   },
   {
+    method: 'get',
+    path: `${CLIENT}/links`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'Own links that are not over, newest first. Members only',
+    data: ShareLinkListSchema,
+    errors: ['FORBIDDEN'],
+  },
+  {
+    method: 'post',
+    path: `${CLIENT}/links`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'Make a link that shows some of the own documents to whoever has it',
+    body: CreateLinkRequestSchema,
+    data: ShareLinkSchema,
+    status: 201,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND', 'LIMIT_REACHED', 'RATE_LIMITED'],
+  },
+  {
+    method: 'delete',
+    path: `${CLIENT}/links/{id}`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'End a link at once',
+    data: SuccessSchema,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND'],
+  },
+  {
+    method: 'get',
+    path: `${CLIENT}/shared-folders`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'Shared folders the caller owns or is in',
+    data: SharedFolderListSchema,
+    errors: ['FORBIDDEN'],
+  },
+  {
+    method: 'post',
+    path: `${CLIENT}/shared-folders`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'Create a shared folder',
+    body: SharedFolderNameRequestSchema,
+    data: SharedFolderSchema,
+    status: 201,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'LIMIT_REACHED'],
+  },
+  {
+    method: 'get',
+    path: `${CLIENT}/shared-folders/{id}`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'One shared folder',
+    data: SharedFolderSchema,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND'],
+  },
+  {
+    method: 'patch',
+    path: `${CLIENT}/shared-folders/{id}`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'Rename it (its owner)',
+    body: SharedFolderNameRequestSchema,
+    data: SharedFolderSchema,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND'],
+  },
+  {
+    method: 'delete',
+    path: `${CLIENT}/shared-folders/{id}`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'Delete it (its owner); every document stays with its owner',
+    data: SuccessSchema,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND'],
+  },
+  {
+    method: 'get',
+    path: `${CLIENT}/shared-folders/{id}/people`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'Who is in it; addresses and open invitations for its owner only',
+    data: SharedFolderPeopleSchema,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND'],
+  },
+  {
+    method: 'post',
+    path: `${CLIENT}/shared-folders/{id}/leave`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'Leave it, with the own documents',
+    data: SuccessSchema,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND'],
+  },
+  {
+    method: 'delete',
+    path: `${CLIENT}/shared-folders/{id}/members/{memberId}`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'Remove someone, with their documents (its owner)',
+    data: SuccessSchema,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND'],
+  },
+  {
+    method: 'post',
+    path: `${CLIENT}/shared-folders/{id}/invitations`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'Invite one person (its owner); the address is shown once',
+    body: CreateInvitationRequestSchema,
+    data: CreatedInvitationSchema,
+    status: 201,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND', 'LIMIT_REACHED'],
+  },
+  {
+    method: 'delete',
+    path: `${CLIENT}/shared-folders/{id}/invitations/{invitationId}`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'Withdraw an invitation (its owner)',
+    data: SuccessSchema,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND'],
+  },
+  {
+    method: 'get',
+    path: `${CLIENT}/shared-folders/{id}/documents`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'The documents in it, added last first',
+    data: FolderDocumentListSchema,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND'],
+  },
+  {
+    method: 'post',
+    path: `${CLIENT}/shared-folders/{id}/documents`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'Put own documents in (its owner, and members who may add; idempotent)',
+    body: AddFolderDocumentsRequestSchema,
+    data: SuccessSchema,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND', 'LIMIT_REACHED'],
+  },
+  {
+    method: 'delete',
+    path: `${CLIENT}/shared-folders/{id}/documents/{documentId}`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: "Take a document out (the document's owner or the folder's)",
+    data: SuccessSchema,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND'],
+  },
+  {
+    method: 'get',
+    path: `${CLIENT}/shared-folders/{id}/documents/{documentId}/file`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'Download the PDF (not enveloped)',
+    query: FileVariantQuerySchema,
+    rawResponse: 'application/pdf',
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND'],
+  },
+  {
+    method: 'get',
+    path: `${CLIENT}/shared-folders/{id}/documents/{documentId}/preview`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'A small JPEG of the first page (not enveloped)',
+    rawResponse: 'image/jpeg',
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND'],
+  },
+  {
+    method: 'post',
+    path: `${CLIENT}/invitations/{id}/look`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'What an invitation is for; does not use it up',
+    body: InvitationSecretRequestSchema,
+    data: InvitationPreviewSchema,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND'],
+  },
+  {
+    method: 'post',
+    path: `${CLIENT}/invitations/{id}/accept`,
+    tag: 'sharing',
+    auth: 'user',
+    summary: 'Join the folder; uses the invitation up',
+    body: InvitationSecretRequestSchema,
+    data: SharedFolderSchema,
+    errors: ['VALIDATION_FAILED', 'FORBIDDEN', 'NOT_FOUND', 'LIMIT_REACHED'],
+  },
+  {
     method: 'post',
     path: '/internal/web/v1/auth/login',
     tag: 'internal-web',
@@ -488,6 +700,54 @@ export const OPERATIONS: readonly Operation[] = [
       'ACCOUNT_DISABLED',
       'RATE_LIMITED',
     ],
+  },
+  {
+    method: 'post',
+    path: '/internal/web/v1/links/{id}/open',
+    tag: 'internal-web',
+    auth: 'service',
+    summary: "Open a link for a visitor's browser: its secret, and password if any, for a visit",
+    body: OpenLinkRequestSchema,
+    data: LinkVisitSchema,
+    errors: [
+      'VALIDATION_FAILED',
+      'UNAUTHENTICATED',
+      'LINK_PASSWORD_REQUIRED',
+      'LINK_PASSWORD_WRONG',
+      'NOT_FOUND',
+      'RATE_LIMITED',
+    ],
+  },
+  {
+    method: 'get',
+    path: '/internal/web/v1/links/{id}',
+    tag: 'internal-web',
+    auth: 'service',
+    summary: 'What an opened link shows',
+    headers: VisitHeadersSchema,
+    data: OpenedLinkSchema,
+    errors: ['VALIDATION_FAILED', 'UNAUTHENTICATED', 'NOT_FOUND'],
+  },
+  {
+    method: 'get',
+    path: '/internal/web/v1/links/{id}/documents/{documentId}/file',
+    tag: 'internal-web',
+    auth: 'service',
+    summary: 'Download a PDF through an opened link (not enveloped)',
+    query: FileVariantQuerySchema,
+    headers: VisitHeadersSchema,
+    rawResponse: 'application/pdf',
+    errors: ['VALIDATION_FAILED', 'UNAUTHENTICATED', 'NOT_FOUND', 'RATE_LIMITED'],
+  },
+  {
+    method: 'get',
+    path: '/internal/web/v1/links/{id}/documents/{documentId}/preview',
+    tag: 'internal-web',
+    auth: 'service',
+    summary: 'A small JPEG of a first page through an opened link (not enveloped)',
+    headers: VisitHeadersSchema,
+    rawResponse: 'image/jpeg',
+    errors: ['VALIDATION_FAILED', 'UNAUTHENTICATED', 'NOT_FOUND'],
   },
   {
     method: 'get',
@@ -656,15 +916,21 @@ function parametersOf(operation: Operation): Json[] {
       schema: { type: 'string', format: 'uuid' },
     });
   }
-  if (operation.query !== undefined) {
-    const schema = jsonSchema(operation.query) as {
+  for (const [place, source] of [
+    ['query', operation.query],
+    ['header', operation.headers],
+  ] as const) {
+    if (source === undefined) {
+      continue;
+    }
+    const schema = jsonSchema(source) as {
       properties?: Record<string, Json>;
       required?: string[];
     };
     for (const [name, property] of Object.entries(schema.properties ?? {})) {
       parameters.push({
         name,
-        in: 'query',
+        in: place,
         required: schema.required?.includes(name) ?? false,
         schema: property,
       });
