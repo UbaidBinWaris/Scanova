@@ -1,9 +1,12 @@
 # Policy `scanova-worker` — the background worker (docs/ARCHITECTURE.md §8).
 #
-# Everything `scanova-api` may do, plus: rotate a key and raise its minimum
-# decryption/encryption version. The `config` endpoint could also make a key
-# exportable or deletable, so only the two version parameters are allowed.
-# May not: create, export, back up, trim or delete a key.
+# Everything `scanova-api` may do, plus: rotate a key, raise its minimum
+# decryption/encryption version, and delete versions that are already refused
+# (`trim`; the vault itself refuses to trim a version that still decrypts). The
+# `config` endpoint could also make a key exportable or deletable, so only the
+# two version parameters are allowed. The system key is never rotated by the
+# worker, so it may not be trimmed either.
+# May not: create, export, back up or delete a key.
 #
 # Rendered by infra/scripts/bootstrap.sh; @NAME@ markers come from .env.
 
@@ -22,6 +25,10 @@ path "@TRANSIT@/keys/@KEY_UTK_ADMIN@/config" {
     "min_encryption_version" = []
   }
 }
+path "@TRANSIT@/keys/@KEY_UTK_ADMIN@/trim" {
+  capabilities = ["update"]
+  allowed_parameters = { "min_available_version" = [] }
+}
 
 path "@TRANSIT@/encrypt/@KEY_UTK_MEMBER@" { capabilities = ["update"] }
 path "@TRANSIT@/decrypt/@KEY_UTK_MEMBER@" { capabilities = ["update"] }
@@ -36,6 +43,10 @@ path "@TRANSIT@/keys/@KEY_UTK_MEMBER@/config" {
     "min_decryption_version" = []
     "min_encryption_version" = []
   }
+}
+path "@TRANSIT@/keys/@KEY_UTK_MEMBER@/trim" {
+  capabilities = ["update"]
+  allowed_parameters = { "min_available_version" = [] }
 }
 
 # ── System key ────────────────────────────────────────────────────────────────
@@ -64,6 +75,10 @@ path "@TRANSIT@/keys/@KEY_JWT@/config" {
     "min_decryption_version" = []
     "min_encryption_version" = []
   }
+}
+path "@TRANSIT@/keys/@KEY_JWT@/trim" {
+  capabilities = ["update"]
+  allowed_parameters = { "min_available_version" = [] }
 }
 
 # ── Own token only (the `default` policy is not attached) ─────────────────────

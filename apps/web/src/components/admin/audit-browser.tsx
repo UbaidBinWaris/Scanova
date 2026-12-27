@@ -70,7 +70,12 @@ function auditUrl(filter: Filter, cursor: string | null): string {
   return `/admin/api/audit-events?${params.toString()}`;
 }
 
-export function AuditBrowser(): ReactNode {
+interface AuditBrowserProps {
+  /** Older entries are removed by the server every night. */
+  readonly retentionDays: number;
+}
+
+export function AuditBrowser({ retentionDays }: AuditBrowserProps): ReactNode {
   const [filter, setFilter] = useState<Filter>({ action: '', actorId: '' });
   const [draftAction, setDraftAction] = useState('');
   const [draftActor, setDraftActor] = useState('');
@@ -111,7 +116,7 @@ export function AuditBrowser(): ReactNode {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Audit log"
-        description="Security events, newest first. Payloads hold ids and addresses, never content or e-mail addresses."
+        description={`Security events of the last ${retentionDays.toLocaleString('en-US')} days, newest first. Payloads hold ids and addresses, never content or e-mail addresses.`}
       />
 
       <form

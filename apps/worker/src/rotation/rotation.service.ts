@@ -4,7 +4,7 @@ import { JOB_NAMES } from '@scanova/contracts/jobs';
 import type { JobContext, JobProducer } from '@scanova/jobs/queue';
 import { KeyringError } from '@scanova/keyring/errors';
 import type { Keyring } from '@scanova/keyring/keyring';
-import type { RotationProgress } from '@scanova/keyring/types';
+import type { KeyTrimRecord, RotationProgress } from '@scanova/keyring/types';
 import { JOBS, KEYRING } from '../platform/tokens.js';
 
 /**
@@ -28,6 +28,20 @@ export class RotationService {
     }
     this.logger.info('rotation.sweep', { unfinishedRuns: runIds.length, skippedUsers });
     return runIds;
+  }
+
+  /** Daily: deletes master-key versions from the vault that a rotation replaced long enough ago. */
+  public async trimOldVersions(): Promise<KeyTrimRecord[]> {
+    const records = await this.keyring.rotation.trim();
+    for (const { keyName, version, outcome } of records) {
+      if (outcome === 'TRIMMED') {
+        this.logger.info('rotation.trimmed', { keyName, keptFromVersion: version });
+      } else {
+        // Nothing is lost by waiting: the old versions are refused already, only not deleted.
+        this.logger.event('warn', 'rotation.trim_skipped', { keyName, version, reason: outcome });
+      }
+    }
+    return records;
   }
 
   /** Executes (or resumes) one run. A run that has to wait is queued again for later. */

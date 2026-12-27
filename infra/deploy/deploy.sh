@@ -183,6 +183,13 @@ check_nightly_backup() {
 	elif systemctl is-failed --quiet scanova-backup.service 2>/dev/null; then
 		log "WARNING: the last nightly backup FAILED. On the server: systemctl status scanova-backup.service"
 	fi
+	if ! grep -qE '^SECOND_COPY_KIND=(folder|s3)$' "$SHARED/.env"; then
+		log "note: no second copy; everything is on the server's one disk (infra/README.md, chapter 4)"
+	elif systemctl is-failed --quiet scanova-second-copy.service 2>/dev/null; then
+		log "WARNING: the last second copy FAILED. On the server: systemctl status scanova-second-copy.service"
+	elif [[ -z "$(find "$SHARED/backups/.second-copy.json" -mtime -3 2>/dev/null)" ]]; then
+		log "WARNING: no second copy in the last three days. On the server: systemctl status scanova-second-copy.service"
+	fi
 }
 
 free_mb() { df -Pm "$BASE" | awk 'NR == 2 { print $4 }'; }

@@ -218,6 +218,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
             key.name.padEnd(22),
             `v${key.latestVersion}`,
             `min v${key.minDecryptionVersion}`,
+            `kept from v${key.minAvailableVersion}`,
             `${key.ageDays} d old`,
             key.rotationDue ? 'DUE' : 'ok',
             `${key.pendingRewrap} pending re-wrap`,

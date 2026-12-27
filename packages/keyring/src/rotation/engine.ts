@@ -3,10 +3,17 @@ import { unwrapDataKey, wrapDataKey } from '@scanova/crypto/key-wrap';
 import { randomKey } from '@scanova/crypto/random';
 import { zeroize } from '@scanova/crypto/zeroize';
 import type { KeyRotationRun, KeystoreClient } from '@scanova/keystore/client';
+import { KmsError } from '@scanova/kms/errors';
 import { ciphertextKeyVersion, type Kms } from '@scanova/kms/kms';
 import { KeyringError } from '../errors.js';
 import { isRotationDue } from '../rotation-policy.js';
-import type { RotationProgress, RotationRunRecord, RotationTrigger, UserKind } from '../types.js';
+import type {
+  KeyTrimRecord,
+  RotationProgress,
+  RotationRunRecord,
+  RotationTrigger,
+  UserKind,
+} from '../types.js';
 import type { UserKeys } from '../user-keys.js';
 import {
   findUnfinishedRun,
@@ -47,6 +54,7 @@ export interface RotationEngineSettings {
 
 /** Upper bound of user keys looked at per sweep, oldest first. The rest follow next sweep. */
 const SWEEP_USER_KEY_LIMIT = 500;
+const DAY_MS = 86_400_000;
 
 /**
  * The rotation engine (§5.4). Every rotation is a row in `key_rotation_runs`,
@@ -244,6 +252,63 @@ export class RotationEngine {
       select: { publicId: true },
     });
     return { runIds: unfinished.map((run) => run.publicId), skippedUsers };
+  }
+
+  /**
+   * Deletes master-key versions from the vault that a finished rotation replaced
+   * at least `trimAfterDays` ago. Until then a stopped version is only refused;
+   * from here on it does not exist, so a stolen old copy of the key database
+   * cannot be opened with today's vault either.
+   *
+   * Cannot be undone, so three things must agree: a completed run that old names
+   * the version, the vault already refuses everything below it, and no user key
+   * is still wrapped under anything older.
+   */
+  public async trim(): Promise<KeyTrimRecord[]> {
+    const cutoff = new Date(
+      this.settings.now().getTime() - this.settings.rotation.trimAfterDays * DAY_MS,
+    );
+    const records: KeyTrimRecord[] = [];
+    for (const keyName of [
+      this.userKeys.masterKeyFor('ADMIN'),
+      this.userKeys.masterKeyFor('MEMBER'),
+      this.settings.keys.jwt,
+    ]) {
+      const run = await this.keystore.keyRotationRun.findFirst({
+        where: {
+          scope: { in: ['USER_TYPE_MASTER', 'JWT_SIGNING'] },
+          target: keyName,
+          state: 'COMPLETED',
+          finishedAt: { lte: cutoff },
+          toVersion: { not: null },
+        },
+        orderBy: { toVersion: 'desc' },
+        select: { toVersion: true },
+      });
+      if (run === null || run.toVersion === null) {
+        continue;
+      }
+      const info = await this.kms.getKeyInfo(keyName);
+      const version = Math.min(run.toVersion, info.minDecryptionVersion);
+      if (version <= info.minAvailableVersion) {
+        continue;
+      }
+      if ((await this.countUserKeysBelow(keyName, version)) > 0) {
+        records.push({ keyName, version, outcome: 'STILL_IN_USE' });
+        continue;
+      }
+      try {
+        await this.kms.trimKey(keyName, version);
+      } catch (error) {
+        if (error instanceof KmsError && error.code === 'PERMISSION_DENIED') {
+          records.push({ keyName, version, outcome: 'NOT_ALLOWED' });
+          continue;
+        }
+        throw error;
+      }
+      records.push({ keyName, version, outcome: 'TRIMMED' });
+    }
+    return records;
   }
 
   /**

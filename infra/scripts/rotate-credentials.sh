@@ -154,10 +154,11 @@ new_secret_id() {
 	local role="$1" issued accessor other
 	issued="$(bao_root write -f -format=json "auth/approle/role/$role/secret-id")"
 	accessor="$(jq -r .data.secret_id_accessor <<<"$issued")"
-	while IFS= read -r other; do
+	# The list comes in on 3: the `bao` calls in the loop would read it empty on 0.
+	while IFS= read -r other <&3; do
 		[[ -n "$other" && "$other" != "$accessor" ]] || continue
 		bao_root write "auth/approle/role/$role/secret-id-accessor/destroy" "secret_id_accessor=$other" >/dev/null
-	done < <(bao_root list -format=json "auth/approle/role/$role/secret-id" 2>/dev/null | jq -r '.[]')
+	done 3< <(bao_root list -format=json "auth/approle/role/$role/secret-id" 2>/dev/null | jq -r '.[]')
 	jq -r .data.secret_id <<<"$issued"
 }
 

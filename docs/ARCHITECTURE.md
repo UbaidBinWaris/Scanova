@@ -300,18 +300,26 @@ before anything is destroyed, and never destroys its own target version. The
 hourly sweep opens a fresh run for any user left with a retired, undestroyed
 version.
 
-**What crypto-shredding guarantees today.** Destroying a key deletes it from the
-live key database at once. Copies of it can still exist in PostgreSQL WAL, in
-backups of `scanova_keys`, and in OpenBao's retained old master-key versions
-(versions are not trimmed yet). So "deleted" data becomes unrecoverable from
-backups only once (a) those backups have expired and (b) the master-key versions
-that wrapped the deleted keys are trimmed. Planned: an operator trim step after
-the backup retention window. Until then, keep `scanova_keys` backups short-lived
-and stored apart from main-database backups. The server's own backups
-(`infra/scripts/backup.sh`, every night and before each deploy) are such copies. They
-are removed after 7 days, except the newest three. Until then they hold titles, notes
-and recognised text of accounts deleted since, never PDFs or photos, which exist only in
-the object storage and are purged there.
+**Old master-key versions are deleted, not only refused.** A rotation makes the vault
+refuse the old version at once. `KEY_TRIM_AFTER_DAYS` (14) after the run completed, the
+worker's daily `keys.gc` job deletes it from the vault for good (Transit `trim`), for both
+user-type keys and the signing key. Three things must agree first: a completed run that
+old, a vault that already refuses everything below that version, and no user key still
+wrapped under anything older. The vault policy lets the worker trim; the vault itself
+refuses to trim a version that still decrypts. When the policy on a server is older than
+this rule, the job logs `rotation.trim_skipped` and nothing else happens. The delay is
+longer than backups are kept, although a restore does not depend on it: it puts back the
+vault and both databases of the same moment.
+
+**What crypto-shredding guarantees.** Destroying a key deletes it from the live key
+database at once. Copies of it exist for a while in PostgreSQL WAL and in backups
+(`infra/scripts/backup.sh`, every night and before each deploy, and the second copy, §8).
+Both are removed after 7 days, except the newest three. Until then they hold titles, notes
+and recognised text of accounts deleted since; the second copy also holds the deleted PDFs
+and photos for as long as a set that knows them. After that the data is unrecoverable, and
+once the master key has been rotated and trimmed, so is a copy of the key database that
+somebody kept: neither the vault nor any newer backup of it can open it. What nothing here
+can reach is a complete backup, vault included, that was copied away by hand.
 
 Rotation jobs are resumable and idempotent: each wrapped key records the version
 of the key above it, a job processes rows in `KEY_REWRAP_BATCH_SIZE` batches, and a
@@ -463,6 +471,10 @@ There are two databases. They share nothing but public UUIDs.
 | `audit_events` | security log | `actor_id`, `action`, `payload_enc`, `created_at` |
 
 The job queue (pg-boss) also lives here, in its own schema.
+
+**How long the audit log is kept.** `AUDIT_RETENTION_DAYS` (365, at least 30). The worker's
+daily purge removes older entries, a thousand at a time; the admin console says how far back
+the log goes.
 
 **Folders, favourites, trash.** There is one level of folders, and a folder is
 nothing but its name on the documents in it (`folder_enc`; null = none): it exists
@@ -815,9 +827,10 @@ link, in `X-Scanova-Visit`.
 | `ai-fetch` | curl (profile `ai-tools`) | downloads pinned model files (SHA-256 checked); the only AI container with internet, on its own network | 256 MB |
 | `ai-eval` | the worker image (profile `ai-tools`) | runs the evaluation suite (`tools/ai-eval/`, §11.7) | 1 GB |
 
-- Networks: `edge_net` (edge ↔ api, edge ↔ web, web → api) and `data_net` (api/worker ↔ data services,
-  `internal: true`). The web app is on `edge_net` only: it can reach the API and
-  nothing behind it. Data services publish no host ports in production.
+- Networks: `edge_net` (edge ↔ api, edge ↔ web, web → api), `data_net` (api/worker ↔ data services,
+  `internal: true`) and `s3_net` (api, worker and the second copy ↔ the S3 service, `internal: true`).
+  The web app is on `edge_net` only: it can reach the API and nothing behind it. Data services
+  publish no host ports in production.
 - `infra/compose.dev.yaml` publishes them on `127.0.0.1` only — PostgreSQL 55432,
   Garage 53900, OpenBao 58200 — so apps and migrations can run on the host.
 - Containers run as non-root, with `cap_drop: [ALL]`, `no-new-privileges`,
@@ -827,6 +840,21 @@ link, in `X-Scanova-Visit`.
   with an identical first stage, so one deploy compiles the workspace once. The
   `ai-image` Dockerfile (Python) builds from the root too; the deploy builds it only
   when `AI_IMAGE_PROVIDER=gcdrnet`.
+
+**Backups and the second copy** ([infra/README.md](../infra/README.md) §4). `backup.sh` saves both
+databases, the vault and the state every night, on the server's own disk. `second-copy.sh`
+then brings those sets and all stored files to another place, a folder on another disk or an
+S3-compatible bucket, encrypted on the server first (contents and names, rclone `crypt`). The
+place holds the keys next to the data and still cannot read either. Stored objects never
+change under their name, so only new ones travel. Off until the operator chooses a place; the
+password is in `.env` and on paper. rclone runs as a pinned image, unprivileged, on `s3_net` and,
+for a bucket, one network of its own; it never sees the databases or the vault. After each run
+the newest set and a sample of the files are read back and compared.
+
+**Query statistics.** PostgreSQL counts every query with `pg_stat_statements`: text with `$1`, `$2` …
+in place of the values, how often it ran, how long it took. Statements and values are never
+logged. The counts are kept in the maintenance database, where only the superuser gets in and
+no backup looks; `infra/scripts/slow-queries.sh` shows them.
 
 **Production deployment** (the shared home server, GitHub Actions, the
 download site and Android releases) is described in
@@ -851,8 +879,9 @@ through a forced-command deploy key, with automatic rollback.
    `scanova://pair?url=<url-encoded URL>&ca=<sha256 hex of the CA certificate DER>`.
 
 OpenBao policies: `api` may encrypt, decrypt, re-wrap, generate data keys, sign
-and read key metadata. `worker` may additionally rotate keys and change only
-`min_decryption_version` / `min_encryption_version` (`allowed_parameters`).
+and read key metadata. `worker` may additionally rotate keys, change only
+`min_decryption_version` / `min_encryption_version` (`allowed_parameters`), and trim
+versions of the user-type and signing keys that are already refused (§5.4).
 Neither may export or delete a key. Two more AppRoles serve the operator's scripts:
 `scanova-operator` can only submit recovery shares (OpenBao 2.7 disables
 unauthenticated root generation), and `scanova-backup` can only save a snapshot (§5.4).
@@ -1702,12 +1731,12 @@ admin's `cli = web` token; nothing returns a member's document content.
   reset password (new temporary password shown once), sign out everywhere, rotate
   the user key, delete (crypto-shred; confirmed by typing the e-mail address). The
   console disables what the API refuses for one's own account.
-- **Keys:** master key versions, ages, rotations due and rows pending re-wrap;
+- **Keys:** master key versions, ages, which old versions are deleted, rotations due and rows pending re-wrap;
   user- and data-key counts; "Rotate now" for both user-type master keys and the
   signing key; the rotation history with progress, refreshed every 2 s while a run
   is pending or running.
 - **Audit log:** newest first, filtered by event and/or actor (server-side,
-  `?action=` and `?actorId=`); payloads are shown as key/value pairs.
+  `?action=` and `?actorId=`); payloads are shown as key/value pairs. It says how many days it goes back.
 - **Account:** the admin's own password and sessions.
 
 ### 12.5 Deployment

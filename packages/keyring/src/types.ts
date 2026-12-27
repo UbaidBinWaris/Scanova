@@ -55,6 +55,8 @@ export interface MasterKeyStatus {
   readonly purpose: MasterKeyPurpose;
   readonly latestVersion: number;
   readonly minDecryptionVersion: number;
+  /** Versions below this one are deleted from the vault. */
+  readonly minAvailableVersion: number;
   readonly latestVersionCreatedAt: Date;
   readonly ageDays: number;
   readonly rotationDue: boolean;
@@ -73,6 +75,18 @@ export interface KeyStatusReport {
     readonly pendingRewrap: number;
   };
   readonly dataKeys: number;
+}
+
+/** What {@link RotationEngine.trim} did with one master key that had old versions to delete. */
+export interface KeyTrimRecord {
+  readonly keyName: string;
+  /** Versions below this one are gone (`TRIMMED`) or should have been. */
+  readonly version: number;
+  /**
+   * - `STILL_IN_USE`: a user key is still wrapped under an older version; nothing was deleted.
+   * - `NOT_ALLOWED`: the vault policy does not let this process trim.
+   */
+  readonly outcome: 'TRIMMED' | 'STILL_IN_USE' | 'NOT_ALLOWED';
 }
 
 /** Outcome of working on a rotation run. */

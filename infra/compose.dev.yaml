@@ -23,7 +23,7 @@ services:
   garage:
     ports:
       - "127.0.0.1:53900:3900"
-    networks: [data_net, dev_net]
+    networks: [data_net, s3_net, dev_net]
 
   openbao:
     ports:

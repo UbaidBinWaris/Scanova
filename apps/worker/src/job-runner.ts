@@ -52,6 +52,7 @@ export class JobRunner {
     });
     await this.register(JOB_NAMES.keyGarbageCollect, async () => {
       await this.purge.collectOrphanKeys();
+      await this.rotation.trimOldVersions();
     });
     await this.jobs.scheduleRecurring();
     // Catch up at once on what a restart may have missed, instead of waiting for the next cron slot.

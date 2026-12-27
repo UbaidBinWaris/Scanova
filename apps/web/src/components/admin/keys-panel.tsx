@@ -162,7 +162,8 @@ export function KeysPanel(): ReactNode {
                   </div>
                   <span className="text-xs text-muted-foreground">
                     <code className="font-mono">{key.name}</code> · version {key.latestVersion}{' '}
-                    (decrypts from {key.minDecryptionVersion}) · {key.ageDays} days old · since{' '}
+                    (decrypts from {key.minDecryptionVersion}, older than {key.minAvailableVersion}{' '}
+                    deleted) · {key.ageDays} days old · since{' '}
                     <LocalTime iso={key.latestVersionCreatedAt} mode="date" />
                   </span>
                   <span className="text-xs text-muted-foreground">

@@ -28,7 +28,7 @@ export interface InMemoryKmsOptions {
   readonly now?: () => Date;
   /**
    * Mirrors the two vault policies: the API may use keys but not rotate them or
-   * raise `min_decryption_version`; the worker may do both.
+   * raise `min_decryption_version` or trim them; the worker may do all three.
    */
   readonly allowKeyManagement?: boolean;
   /** Share the keys of another instance: the same vault seen through a different policy. */
@@ -52,6 +52,7 @@ interface KeyEntry {
   readonly versions: Map<number, VersionEntry>;
   latestVersion: number;
   minDecryptionVersion: number;
+  minAvailableVersion: number;
 }
 
 const NONCE_BYTES = 12;
@@ -65,6 +66,7 @@ const TAG_BYTES = 16;
  * - derived keys need a context, and the wrong context fails to decrypt;
  * - `rewrap` moves ciphertext to the newest version without exposing plaintext;
  * - versions below `minDecryptionVersion` are refused;
+ * - trimmed versions are gone, and only refused versions can be trimmed;
  * - rotation and configuration can be denied, like the API's policy.
  */
 export class InMemoryKms implements Kms {
@@ -91,6 +93,7 @@ export class InMemoryKms implements Kms {
       versions: new Map(),
       latestVersion: 0,
       minDecryptionVersion: 1,
+      minAvailableVersion: 1,
     };
     this.keys.set(name, entry);
     this.addVersion(entry);
@@ -167,10 +170,35 @@ export class InMemoryKms implements Kms {
     return this.run(() => {
       this.assertManagement();
       const entry = this.key(keyName);
-      if (!Number.isInteger(version) || version < 1 || version > entry.latestVersion) {
+      if (
+        !Number.isInteger(version) ||
+        version < entry.minAvailableVersion ||
+        version > entry.latestVersion
+      ) {
         throw new KmsError('REJECTED', 'min_decryption_version is out of range.');
       }
       entry.minDecryptionVersion = version;
+    });
+  }
+
+  public trimKey(keyName: string, version: number): Promise<void> {
+    return this.run(() => {
+      this.assertManagement();
+      const entry = this.key(keyName);
+      if (
+        !Number.isInteger(version) ||
+        version < entry.minAvailableVersion ||
+        version > entry.minDecryptionVersion
+      ) {
+        throw new KmsError('REJECTED', 'min_available_version is out of range.');
+      }
+      for (const [number, versionEntry] of entry.versions) {
+        if (number < version) {
+          versionEntry.secret?.fill(0);
+          entry.versions.delete(number);
+        }
+      }
+      entry.minAvailableVersion = version;
     });
   }
 
@@ -255,6 +283,7 @@ export class InMemoryKms implements Kms {
       deletionAllowed: false,
       latestVersion: entry.latestVersion,
       minDecryptionVersion: entry.minDecryptionVersion,
+      minAvailableVersion: entry.minAvailableVersion,
       versions,
     };
   }

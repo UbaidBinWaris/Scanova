@@ -23,6 +23,8 @@ const BATCH = 100;
 const STALE_OCR_MS = 15 * 60_000;
 /** Revoked or expired sessions are kept this long for the reuse detection, then removed. */
 const SESSION_RETENTION_MS = 7 * DAY_MS;
+/** Old activity-log entries go in portions, so a long backlog never locks the table for long. */
+const AUDIT_BATCH = 1000;
 /** Keys younger than this are never garbage: their data may still be on its way. */
 const KEY_GC_GRACE_MS = DAY_MS;
 
@@ -163,15 +165,41 @@ export class PurgeService {
   }
 
   /** Housekeeping that rides along with the daily purge. */
-  public async housekeeping(): Promise<{ sessions: number; shares: number; requeued: number }> {
+  public async housekeeping(): Promise<{
+    sessions: number;
+    shares: number;
+    auditEvents: number;
+    requeued: number;
+  }> {
     const now = this.clock().getTime();
     const old = new Date(now - SESSION_RETENTION_MS);
     const sessions = await this.database.session.deleteMany({
       where: { OR: [{ revokedAt: { lt: old } }, { refreshExpiresAt: { lt: old } }] },
     });
     const shares = await this.removeEndedShares();
+    const auditEvents = await this.removeOldAuditEvents();
     const requeued = await this.requeueStaleOcr();
-    return { sessions: sessions.count, shares, requeued };
+    return { sessions: sessions.count, shares, auditEvents, requeued };
+  }
+
+  /** Activity-log entries older than `AUDIT_RETENTION_DAYS`: who did what is not kept forever. */
+  public async removeOldAuditEvents(): Promise<number> {
+    const cutoff = new Date(
+      this.clock().getTime() - this.config.limits.auditRetentionDays * DAY_MS,
+    );
+    let removed = 0;
+    for (;;) {
+      const { count } = await this.database.auditEvent.deleteMany({
+        where: { createdAt: { lt: cutoff } },
+        limit: AUDIT_BATCH,
+      });
+      removed += count;
+      if (count < AUDIT_BATCH) {
+        break;
+      }
+    }
+    this.logger.info('purge.audit_events', { removed });
+    return removed;
   }
 
   /** Links, visits and invitations that are over (§5.6). Nobody gets in with them any more. */

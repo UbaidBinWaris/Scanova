@@ -19,11 +19,11 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 |---|---|---|
 | Known-vulnerable packages replaced, weekly security check green again | The check has failed since late November and hid new findings | **done** |
 | Backup of both databases and the keys, every night | The databases were dumped only at each deploy. The keys were in no backup, and without them the stored files cannot be read | **done**; the server's owner switches it on once with `backup-setup.sh` |
-| A copy of the backups and the stored files in another place | The nightly backup lies on the server's own disk and holds no PDFs or photos: it helps after a mistake or a damaged database, not when the disk breaks | **needs a decision**: where to |
-| Backups encrypted by themselves | The set with the keys is protected only by the server's disk encryption. It must be encrypted before a copy goes anywhere else | planned |
-| Old versions of the vault's keys removed | Until then a deleted document could in theory be read again from an old backup | planned |
-| Old entries of the activity log cleared after a set time | The log grows without end | planned |
-| Slow database queries recorded, without their contents | A slow one would go unnoticed today | planned |
+| A copy of the backups and the stored files in another place | The nightly backup lies on the server's own disk and holds no PDFs or photos: it helps after a mistake or a damaged database, not when the disk breaks | **done**; the server's owner chooses the place (a USB disk or online storage) and switches it on once |
+| Backups encrypted by themselves | The set with the keys is protected only by the server's disk encryption. It must be encrypted before a copy goes anywhere else | **done**: the second copy is, contents and names |
+| Old versions of the vault's keys removed | A deleted document could in theory be read again from an old copy of the key database | **done** |
+| Old entries of the activity log cleared after a set time | The log grew without end | **done**: after a year |
+| Slow database queries recorded, without their contents | A slow one would go unnoticed | **done** |
 | Download page says what the app does today | It asked for a server address and an account made by an administrator | **done** |
 | Password reset with a recovery code | A forgotten password locked a person out; there is no mail server, so a code is shown once at sign-up | **done** |
 | Export everything | Leaving must be as easy as joining: one ZIP with all PDFs, from the app and the web | **done** |
@@ -109,16 +109,14 @@ Status: **done** · **next** (the coming round) · planned · needs a decision
 
 ## Order of the next rounds
 
-Finished last: **Paperwork** (forms, locked PDFs, receipts to a spreadsheet, business card to contact).
+Finished last: **Safe data** (an encrypted second copy in another place, old vault keys and old log entries
+removed, slow queries recorded).
 
 1. **Finishing touches (next):** calmer page editor, accessibility pass, private folder, find duplicates, read
    aloud with the screen off.
-2. **Safe data:** a second copy of everything in another place, backups encrypted by themselves, old vault
-   keys and old log entries removed, slow queries recorded. Nothing here needs the app to change, so it can
-   also go first.
-3. **The web, complete:** edit pages, fill in forms, install as an app, two-step sign-in for administrators,
-   when the last backup ran.
-4. **What was spent:** the overview by month and shop.
+2. **The web, complete:** edit pages, fill in forms, install as an app, two-step sign-in for administrators,
+   when the last backup and the last second copy ran.
+3. **What was spent:** the overview by month and shop.
 
 No data warehouse: it would need a readable copy of everybody's papers in one place, which the encryption
 exists to prevent. Overviews are worked out on the phone, from what its owner can read anyway.

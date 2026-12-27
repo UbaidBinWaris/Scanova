@@ -18,6 +18,8 @@ it implements is in [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) (§2, §4,
 | `scripts/rotate-credentials.sh` | Rotates the S3 key, the database passwords and the AppRole secret-ids. |
 | `scripts/compose.sh` | `docker compose` with the root `.env` and the right files selected. |
 | `scripts/backup.sh`, `scripts/restore.sh` | Databases, vault and keys: save them, and bring them back (§4). |
+| `scripts/second-copy.sh` | The backups and all stored files, encrypted, on another disk or in online storage (§4). |
+| `scripts/slow-queries.sh` | Which database queries take the most time (§7). |
 | `scripts/reset.sh` | Development teardown. Destroys all data and keys. |
 | `.state/` | Created by bootstrap, git-ignored: CA, certificates, unseal key, recovery key shares. |
 
@@ -166,7 +168,9 @@ sets that directory to mode 0750 and the key to 0640 with group id 1000
   and does not read the file again, so the medium can be removed afterwards;
   it must be present again for every restart of the container.
 - **Never** put the unseal key in the same backup, bucket or drive as a copy of
-  the OpenBao volume. Together they are the master keys in plaintext.
+  the OpenBao volume. Together they are the master keys in plaintext. The one
+  exception is the second copy (§4): it is encrypted as a whole with a password
+  that is not in that place.
 
 Rotating the unseal key is a manual procedure (`previous_key` /
 `current_key` in `infra/openbao/openbao.hcl`, described in the OpenBao
@@ -174,7 +178,8 @@ documentation for the static seal). The scripts do not automate it.
 
 ## 4. Backups
 
-Two sets, stored in different places. A set alone must be useless.
+Two sets. A set alone must be useless, so plain copies of them belong in different
+places. The easy way to a safe place is the [second copy](#the-second-copy) below.
 
 | Set | Contents | Without it |
 |---|---|---|
@@ -207,12 +212,13 @@ than 7 days are removed, but never the newest three. On the server a timer runs
 it every night (`deploy/backup-setup.sh`) and each deploy runs it first.
 
 **Not in it: the stored files** (the PDFs and photos, as ciphertext). They are in
-the S3 service, which needs a backup of its own.
+the S3 service. The second copy below has them.
 
 **On the server the backups are on the same disk as the data.** They help after a
 mistake, a bad update or a damaged database. They do not help when the disk
-breaks or the machine is stolen. For that, copy both folders somewhere else, to
-two different places.
+breaks or the machine is stolen. They are not encrypted further, because the same
+disk holds the running databases and their keys anyway; what protects both is the
+disk encryption (§1).
 
 ```sh
 infra/scripts/restore.sh --list             # what is there
@@ -229,6 +235,91 @@ Last tested on 2026-12-26 with a throwaway stack: damaged data, logins rotated
 after the backup, and an empty machine. The schema came back identical, a value
 encrypted before the backup could be decrypted, and `smoke-test.sh` passed.
 
+### The second copy
+
+`scripts/second-copy.sh` keeps everything a second time in another place: both
+backup sets and every stored file. It encrypts on the server, contents and names,
+so the place needs no trust. It can be
+
+- a **folder on another disk**: a USB disk that stays connected, or a network share.
+  Simple and free, and it survives a broken disk. It does not survive a fire or a
+  theft that takes both.
+- a **bucket at an S3-compatible storage service**. It survives those too, and
+  costs a little per month. Make a bucket for this alone and an access key that can
+  only reach that bucket (read, write, list, delete).
+
+On the server, once (the script asks for what it needs, makes the first copy, and
+from then on it runs every night after the backup):
+
+```sh
+sudo bash /opt/scanova/current/infra/deploy/backup-setup.sh --second-copy /mnt/usb/scanova
+sudo bash /opt/scanova/current/infra/deploy/backup-setup.sh --second-copy s3
+```
+
+The disk must be mounted at every start of the server (`/etc/fstab`, with `nofail`),
+formatted with a Linux file system such as ext4. On any other machine:
+`scripts/second-copy.sh set-up folder DIR`, then `scripts/second-copy.sh run` after
+each `scripts/backup.sh`.
+
+**Write down what it shows at the end, above all the password.** It is also in `.env`,
+but `.env` is gone together with the server. Without the password nobody can open the
+copy, and that cannot be repaired afterwards. `scripts/second-copy.sh paper` shows it again.
+
+| In the place (names unreadable) | Holds | Kept |
+|---|---|---|
+| `files/` | every stored file as it is now | as long as on the server |
+| `removed/<time>/` | files deleted since | until no kept set knows them, about 7 days |
+| `main/<time>/`, `keys/<time>/` | the sets of `backup.sh` | 7 days, but never fewer than three |
+
+What it does so that the copy is there when it is needed:
+
+- After every run it reads back the newest set and 20 random files and compares them
+  byte by byte.
+- It recognises its place by a file that only the right password finds. When the disk
+  is not connected it stops, instead of filling the server's own disk.
+- When more than half of the stored files are suddenly gone from the server, it
+  copies what is new, removes nothing and fails, so that somebody looks. If it was
+  meant: `scripts/second-copy.sh run --accept-removals`.
+- A failed or missing copy shows in the log of every deploy, and in
+  `systemctl status scanova-second-copy.service`.
+
+The server can write to the place, so whoever takes over the server can also delete
+the copy. If the storage service offers versions of deleted files, switch them on for
+the bucket, for a few weeks.
+
+### After a disaster
+
+The server is gone; there is a new machine with Docker, and the paper.
+
+```sh
+# 1. The code: the version that ran last, from GitHub.
+git clone <this repository> scanova && cd scanova
+# 2. The backup sets. Asks for the password (and for s3 the address, bucket and key).
+infra/scripts/second-copy.sh fetch --to /srv/scanova-sets folder /mnt/usb/scanova   # or: s3
+# 3. .env, certificates, vault and databases. The command above prints this line.
+infra/scripts/restore.sh --dir /srv/scanova-sets latest
+# 4. The stored files.
+infra/scripts/second-copy.sh fetch-files
+# 5. The apps, when their images are not there yet.
+infra/scripts/compose.sh --profile app up -d --build
+infra/scripts/smoke-test.sh --no-rotate
+```
+
+Step 3 brings back the settings of the old server, also where the files are stored.
+If that was a storage service on the old machine (`SCANOVA_S3_MODE=external`), set it
+up again first (on a server like ours: `deploy/server-setup.sh`), or use the one that
+comes with Scanova: before step 3, put `.env` in place yourself from
+`keys/<time>/env` and change `SCANOVA_S3_MODE=bundled`,
+`S3_ENDPOINT_INTERNAL=http://garage:3900`, `S3_REGION=garage`, and empty
+`S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
+
+Last tried on 2026-12-27 with a throw-away stack: 31 documents, everything deleted
+(containers, volumes, `.env`), then these steps with only the code, the disk and the
+password. Fetching and restoring took about 70 seconds; every document came back byte
+for byte, also those deleted after the last backup, and the certificates were the same,
+so phones stay paired. The way from an external storage service to the bundled one was
+tried the same way. Practise it once a year, on another machine than the server.
+
 ## 5. Rotation
 
 | What | How | Effect |
@@ -237,7 +328,8 @@ encrypted before the backup could be decrypted, and `smoke-test.sh` passed.
 | Database passwords (main and key database, runtime and migrator roles) | `rotate-credentials.sh --db` | Four new passwords in `.env`, api/worker recreated. |
 | AppRole secret-ids (api, worker, operator) | `rotate-credentials.sh --approle` (needs two recovery key shares) | New secret-ids, old ones destroyed, every AppRole token revoked, api/worker recreated. |
 | All of the above | `rotate-credentials.sh --all` | |
-| Transit master keys, user keys, signing key | Not an operator task: OpenBao auto-rotates the user-type keys every `KEY_ROTATION_UTK_DAYS` and the signing key every `KEY_ROTATION_JWT_DAYS`; the worker re-wraps (§5.4). | |
+| Transit master keys, user keys, signing key | Not an operator task: OpenBao auto-rotates the user-type keys every `KEY_ROTATION_UTK_DAYS` and the signing key every `KEY_ROTATION_JWT_DAYS`; the worker re-wraps, and deletes the replaced versions from the vault `KEY_TRIM_AFTER_DAYS` later (§5.4). | Needs the worker's current vault policy. If the worker logs `rotation.trim_skipped` with `NOT_ALLOWED`, run `bootstrap.sh` once with the recovery key shares (§3). |
+| Password of the second copy | `second-copy.sh off`, empty `SECOND_COPY_PASSWORD` in `.env`, then set it up again in an empty folder or bucket. | A new full copy. Delete the old one when the new one has worked. |
 | Service certificates (825 days) | Re-run `bootstrap.sh`; it re-issues any certificate with less than 60 days left and restarts that service. The CA key must be on the server for this. | Phones are not affected. |
 | Internal CA (10 years) | Replace `infra/.state/pki/ca.*`, re-run `bootstrap.sh`. | Every phone must be paired again. |
 | Web service token | Set a new `WEB_SERVICE_TOKEN` in `.env`, recreate the api and the web app. | |
@@ -276,6 +368,11 @@ infra/scripts/compose.sh --profile app up -d --build   # deploy a new version
 infra/scripts/compose.sh --profile app stop       # stop everything, keep all data
 infra/scripts/smoke-test.sh --no-rotate           # health check that changes nothing
 ```
+
+**When something is slow:** `infra/scripts/slow-queries.sh` lists the database queries by
+average time (`--by total`: by the time spent on them altogether). PostgreSQL counts them
+without the values in them, so the list can be shown to anyone. `--reset` starts the counts
+again, for example after a change.
 
 After a reboot Docker restarts the containers and OpenBao unseals itself from
 the unseal key. If the vault stays sealed, the key file is missing or

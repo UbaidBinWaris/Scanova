@@ -41,6 +41,7 @@ describe('web config', () => {
       serviceToken: SECRETS.WEB_SERVICE_TOKEN,
       cookieSecret: SECRETS.WEB_COOKIE_SECRET,
       maxUploadBytes: 5_000_000,
+      auditRetentionDays: 365,
       siteOrigin: 'https://scanova.example.org',
       adminOrigin: 'https://admin.scanova.example.org',
     });

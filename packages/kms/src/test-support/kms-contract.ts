@@ -6,7 +6,7 @@ import { ciphertextKeyVersion, type Kms } from '../kms.js';
 export interface KmsContractHarness {
   /** Client under the API policy: use keys, read metadata. */
   readonly api: Kms;
-  /** Client under the worker policy: additionally rotate and raise `min_decryption_version`. */
+  /** Client under the worker policy: additionally rotate, raise `min_decryption_version`, trim. */
   readonly worker: Kms;
   /** Fresh keys for this run. `derived` is a derived AES key, `plain` a plain one, `signing` Ed25519. */
   readonly keys: { readonly derived: string; readonly plain: string; readonly signing: string };
@@ -118,6 +118,63 @@ export function describeKmsContract(name: string, setup: () => Promise<KmsContra
         expect(
           (await harness.api.decrypt(harness.keys.derived, newA!, USER_A)).equals(secretA),
         ).toBe(true);
+      } finally {
+        await harness.cleanup?.();
+      }
+    });
+
+    it('trims versions that were stopped, and never one that still decrypts', async () => {
+      const harness = await setup();
+      const { api, worker, keys } = harness;
+      try {
+        for (const [key, context] of [
+          [keys.derived, USER_A],
+          [keys.plain, undefined],
+        ] as const) {
+          const secret = randomBytes(32);
+          const old = await api.encrypt(key, secret, context);
+          expect((await api.getKeyInfo(key)).minAvailableVersion).toBe(1);
+
+          await worker.rotateKey(key);
+          const [current] = await api.rewrap(key, [
+            context === undefined ? { ciphertext: old } : { ciphertext: old, context },
+          ]);
+          // Version 1 still decrypts: refused, and nothing is lost.
+          expect(await codeOf(worker.trimKey(key, 2))).toBe('REJECTED');
+          expect((await api.decrypt(key, old, context)).equals(secret)).toBe(true);
+
+          await worker.setMinDecryptionVersion(key, 2);
+          expect(await codeOf(api.trimKey(key, 2))).toBe('PERMISSION_DENIED');
+          await worker.trimKey(key, 2);
+          expect((await api.getKeyInfo(key)).minAvailableVersion).toBe(2);
+          // Gone for good: the limit cannot be lowered to bring version 1 back.
+          expect(await codeOf(worker.setMinDecryptionVersion(key, 1))).toBe('REJECTED');
+          expect(await codeOf(api.decrypt(key, old, context))).toBe('REJECTED');
+          expect((await api.decrypt(key, current!, context)).equals(secret)).toBe(true);
+          // Doing it again changes nothing.
+          await worker.trimKey(key, 2);
+
+          // The key keeps living: the next rotation, stop and trim work the same way.
+          expect((await worker.rotateKey(key)).latestVersion).toBe(3);
+          expect((await api.decrypt(key, current!, context)).equals(secret)).toBe(true);
+          const [next] = await api.rewrap(key, [
+            context === undefined ? { ciphertext: current! } : { ciphertext: current!, context },
+          ]);
+          await worker.setMinDecryptionVersion(key, 3);
+          await worker.trimKey(key, 3);
+          expect((await api.getKeyInfo(key)).minAvailableVersion).toBe(3);
+          expect((await api.decrypt(key, next!, context)).equals(secret)).toBe(true);
+        }
+
+        await worker.rotateKey(keys.signing);
+        await worker.setMinDecryptionVersion(keys.signing, 2);
+        await worker.trimKey(keys.signing, 2);
+        const signed = await api.sign(keys.signing, Buffer.from('header.payload'));
+        expect(signed.keyVersion).toBe(2);
+        // A real vault answers a trimmed signing version with an internal error, not a refusal.
+        expect(['REJECTED', 'UNAVAILABLE']).toContain(
+          await codeOf(api.sign(keys.signing, Buffer.from('header.payload'), 1)),
+        );
       } finally {
         await harness.cleanup?.();
       }

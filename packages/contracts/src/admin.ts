@@ -69,6 +69,8 @@ export const MasterKeyStatusSchema = z.object({
   purpose: MasterKeyPurposeSchema,
   latestVersion: z.number().int(),
   minDecryptionVersion: z.number().int(),
+  /** Versions below this one are deleted from the vault for good. */
+  minAvailableVersion: z.number().int(),
   latestVersionCreatedAt: IsoDateTimeSchema,
   ageDays: z.number().int().nonnegative(),
   rotationDue: z.boolean(),

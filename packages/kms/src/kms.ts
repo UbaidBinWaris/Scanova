@@ -18,6 +18,8 @@ export interface KeyInfo {
   readonly latestVersion: number;
   /** Ciphertexts and signatures below this version are refused. */
   readonly minDecryptionVersion: number;
+  /** Versions below this one no longer exist in the vault ({@link Kms.trimKey}). 1 until then. */
+  readonly minAvailableVersion: number;
   readonly versions: readonly KeyVersionInfo[];
 }
 
@@ -50,8 +52,14 @@ export interface Kms {
   getKeyInfo(keyName: string): Promise<KeyInfo>;
   /** Creates a new key version. Worker policy only. */
   rotateKey(keyName: string): Promise<KeyInfo>;
-  /** Stops older versions from decrypting or verifying. Worker policy only. */
+  /** Stops older versions from decrypting, verifying or signing. Worker policy only. */
   setMinDecryptionVersion(keyName: string, version: number): Promise<void>;
+  /**
+   * Deletes the versions below `version` from the vault, for good. Only versions
+   * that were already stopped by {@link setMinDecryptionVersion} can go: anything
+   * above `minDecryptionVersion` is refused. Worker policy only.
+   */
+  trimKey(keyName: string, version: number): Promise<void>;
   /** Resolves when the vault is initialised, unsealed and reachable. */
   health(): Promise<void>;
   close(): Promise<void>;

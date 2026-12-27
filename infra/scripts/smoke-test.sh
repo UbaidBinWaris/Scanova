@@ -430,9 +430,15 @@ test_openbao() {
 			bao_t "$worker" write "$mount/keys/$name/config" exportable=false
 		expect_refused "worker cannot delete $name" "permission denied" bao_t "$worker" delete "$mount/keys/$name"
 		expect_refused "worker cannot back up $name" "permission denied" bao_t "$worker" read "$mount/backup/$name"
-		expect_refused "worker cannot trim $name" "permission denied" bao_t "$worker" write "$mount/keys/$name/trim" min_available_version=1
 		expect_equal "worker has no capability to soft-delete $name" "deny" bao_capabilities "$worker" "$mount/keys/$name/soft-delete"
 	done
+	for name in "$utk_admin" "$utk_member" "$jwt"; do
+		# Asked with a version that does not exist: the policy lets it through, the vault refuses.
+		expect_refused "worker may trim $name, but not a version that still works" "cannot be set|min_available_version|minimum" \
+			bao_t "$worker" write "$mount/keys/$name/trim" min_available_version=1000000
+		expect_refused "api cannot trim $name" "permission denied" bao_t "$api" write "$mount/keys/$name/trim" min_available_version=1
+	done
+	expect_refused "worker cannot trim $sys" "permission denied" bao_t "$worker" write "$mount/keys/$sys/trim" min_available_version=1
 	for name in "$utk_admin" "$utk_member" "$sys"; do
 		expect_refused "worker cannot export $name" "permission denied" bao_t "$worker" read "$mount/export/encryption-key/$name"
 	done

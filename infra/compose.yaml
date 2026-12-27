@@ -89,6 +89,7 @@ x-kms: &kms
   KEY_ROTATION_UTK_DAYS: ${KEY_ROTATION_UTK_DAYS}
   KEY_ROTATION_USER_KEY_DAYS: ${KEY_ROTATION_USER_KEY_DAYS}
   KEY_ROTATION_JWT_DAYS: ${KEY_ROTATION_JWT_DAYS}
+  KEY_TRIM_AFTER_DAYS: ${KEY_TRIM_AFTER_DAYS}
   KEY_REWRAP_BATCH_SIZE: ${KEY_REWRAP_BATCH_SIZE}
 
 # The AI runtime as the worker and the API see it (§11). Inert while AI_PROVIDER=none, the
@@ -286,7 +287,9 @@ services:
       - garage_meta:/var/lib/garage/meta
       - garage_data:/var/lib/garage/data
     stop_grace_period: 1m
-    networks: [data_net]
+    # s3_net: where infra/scripts/second-copy.sh reads the stored files, without
+    # being on the network of the databases and the vault.
+    networks: [data_net, s3_net]
     mem_limit: 1g
     memswap_limit: 1g
     healthcheck:
@@ -456,6 +459,7 @@ services:
     environment:
       <<: [*runtime, *main_db_address, *key_db_address, *s3, *kms, *ai_client]
       TRASH_RETENTION_DAYS: ${TRASH_RETENTION_DAYS}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS}
       ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS}
       WORKER_OCR_CONCURRENCY: ${WORKER_OCR_CONCURRENCY}
       OCR_LANGUAGES: ${OCR_LANGUAGES}
@@ -510,6 +514,8 @@ services:
       WEB_ADMIN_ORIGIN: ${WEB_ADMIN_ORIGIN:-}
       # The API's limit: the browser refuses a larger file before sending it.
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES}
+      # Shown next to the audit log; the worker does the removing.
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS}
       PORT: "3000"
       HOSTNAME: 0.0.0.0
       NEXT_TELEMETRY_DISABLED: "1"
@@ -818,9 +824,9 @@ networks:
   # api/worker ↔ data services. No route in or out of the host's networks.
   data_net:
     internal: true
-  # api/worker ↔ an external S3 service (SCANOVA_S3_MODE=external). Internal: no
-  # route anywhere; the only thing reachable is the host side of this bridge,
-  # where a relay on the host forwards to the S3 service (infra/deploy).
+  # api/worker/second copy ↔ the S3 service. Internal: no route anywhere. With
+  # SCANOVA_S3_MODE=external the only thing reachable is the host side of this
+  # bridge, where a relay on the host forwards to the S3 service (infra/deploy).
   # Fixed outside Docker's default address pools so the relay can listen on
   # the gateway address before the network exists.
   s3_net:

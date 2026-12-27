@@ -40,6 +40,8 @@ const KeyResponseSchema = z.object({
     deletion_allowed: z.boolean().optional(),
     latest_version: z.number().int(),
     min_decryption_version: z.number().int(),
+    // 0 (or absent) until the key is trimmed for the first time.
+    min_available_version: z.number().int().optional(),
     keys: z.record(z.string(), KeyVersionSchema),
   }),
 });
@@ -154,8 +156,24 @@ export class OpenBaoKms implements Kms {
   }
 
   public async setMinDecryptionVersion(keyName: string, version: number): Promise<void> {
+    // Both limits move together. The vault refuses an encryption limit below the
+    // decryption limit, and trimming needs the encryption limit to be set at all.
     await this.transit('POST', `keys/${encodeURIComponent(keyName)}/config`, {
       min_decryption_version: version,
+      min_encryption_version: version,
+    });
+  }
+
+  public async trimKey(keyName: string, version: number): Promise<void> {
+    const info = await this.getKeyInfo(keyName);
+    if (version > info.minDecryptionVersion) {
+      throw new KmsError('REJECTED', 'Only versions that no longer decrypt can be trimmed.');
+    }
+    // A key whose old versions were stopped before this client set both limits still
+    // has no encryption limit, and the vault does not trim without one.
+    await this.setMinDecryptionVersion(keyName, info.minDecryptionVersion);
+    await this.transit('POST', `keys/${encodeURIComponent(keyName)}/trim`, {
+      min_available_version: version,
     });
   }
 
@@ -340,6 +358,7 @@ function toKeyInfo(name: string, data: z.infer<typeof KeyResponseSchema>['data']
     deletionAllowed: data.deletion_allowed ?? false,
     latestVersion: data.latest_version,
     minDecryptionVersion: data.min_decryption_version,
+    minAvailableVersion: Math.max(1, data.min_available_version ?? 1),
     versions,
   };
 }

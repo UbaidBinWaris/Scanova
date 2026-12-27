@@ -61,13 +61,17 @@ path "transit/keys/+"              { capabilities = ["read"] }
 // ".../config" and, being more specific than "transit/keys/+/rotate", would
 // override the worker's rotate permission with read-only.
 
-// The worker may additionally rotate keys and raise min_decryption_version —
-// and only that parameter, so it cannot make a key exportable or deletable.
+// The worker may additionally rotate keys, stop old versions and delete stopped ones —
+// and set only those parameters, so it cannot make a key exportable or deletable.
 const WORKER_POLICY = `${API_POLICY}
 path "transit/keys/+/rotate" { capabilities = ["update"] }
 path "transit/keys/+/config" {
   capabilities = ["update"]
-  allowed_parameters = { "min_decryption_version" = [] }
+  allowed_parameters = { "min_decryption_version" = [], "min_encryption_version" = [] }
+}
+path "transit/keys/+/trim" {
+  capabilities = ["update"]
+  allowed_parameters = { "min_available_version" = [] }
 }
 `;
 

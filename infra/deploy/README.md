@@ -71,13 +71,19 @@ After a deploy of a release that has it, once:
 ```
 sudo bash /opt/scanova/current/infra/deploy/backup-setup.sh            # set up or repair
 sudo bash /opt/scanova/current/infra/deploy/backup-setup.sh --remove   # undo
+
+# and, with a place for it, everything a second time, encrypted, somewhere else:
+sudo bash /opt/scanova/current/infra/deploy/backup-setup.sh --second-copy /mnt/usb/scanova
+sudo bash /opt/scanova/current/infra/deploy/backup-setup.sh --second-copy s3
+sudo bash /opt/scanova/current/infra/deploy/backup-setup.sh --no-second-copy
 ```
 
 It installs `scanova-backup.timer` (every night at 03:30 server time), which runs
 the live release's `infra/scripts/backup.sh` as `scanova`, and makes the first
-backup right away. Until it is set up, or when the last night failed, every deploy
-says so in its log. What a backup holds and how to restore it:
-[infra/README.md](../README.md) §4.
+backup right away. With `--second-copy` it also installs `scanova-second-copy.service`,
+which starts whenever the backup has worked. Until they are set up, or when the last
+night failed, every deploy says so in its log. What a backup holds, which place to
+choose for the second copy, and how to restore: [infra/README.md](../README.md) §4.
 
 ## The deploy key and the gate
 

@@ -80,10 +80,16 @@ export const keyNamesShape = {
   BAO_KEY_JWT: envString.default('scanova-jwt'),
 };
 
+/** Read by the worker, which removes older entries, and by the web console, which says so. */
+export const auditShape = {
+  AUDIT_RETENTION_DAYS: envInt(30, 3650).default(365),
+};
+
 export const rotationShape = {
   KEY_ROTATION_UTK_DAYS: envInt(1, 3650).default(90),
   KEY_ROTATION_USER_KEY_DAYS: envInt(1, 3650).default(180),
   KEY_ROTATION_JWT_DAYS: envInt(1, 3650).default(30),
+  KEY_TRIM_AFTER_DAYS: envInt(1, 3650).default(14),
   KEY_REWRAP_BATCH_SIZE: envInt(1, 10_000).default(200),
 };
 
@@ -166,12 +172,14 @@ export function toRotation(env: {
   KEY_ROTATION_UTK_DAYS: number;
   KEY_ROTATION_USER_KEY_DAYS: number;
   KEY_ROTATION_JWT_DAYS: number;
+  KEY_TRIM_AFTER_DAYS: number;
   KEY_REWRAP_BATCH_SIZE: number;
 }): RotationConfig {
   return {
     userTypeKeyDays: env.KEY_ROTATION_UTK_DAYS,
     userKeyDays: env.KEY_ROTATION_USER_KEY_DAYS,
     jwtKeyDays: env.KEY_ROTATION_JWT_DAYS,
+    trimAfterDays: env.KEY_TRIM_AFTER_DAYS,
     rewrapBatchSize: env.KEY_REWRAP_BATCH_SIZE,
   };
 }

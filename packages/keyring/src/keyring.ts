@@ -322,6 +322,7 @@ export class Keyring {
         purpose,
         latestVersion: info.latestVersion,
         minDecryptionVersion: info.minDecryptionVersion,
+        minAvailableVersion: info.minAvailableVersion,
         latestVersionCreatedAt: createdAt,
         ageDays: keyAgeDays(createdAt, now),
         rotationDue: isRotationDue({ lastRotatedAt: createdAt, now, intervalDays }),

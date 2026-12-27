@@ -55,6 +55,8 @@ export interface RotationConfig {
   readonly userTypeKeyDays: number;
   readonly userKeyDays: number;
   readonly jwtKeyDays: number;
+  /** A replaced master-key version is deleted from the vault this long after it stopped working. */
+  readonly trimAfterDays: number;
   readonly rewrapBatchSize: number;
 }
 
@@ -144,9 +146,15 @@ export interface AiControlConfig {
   readonly keepFreeBytes: number;
 }
 
+/** How long the worker's daily clean-up leaves things alone. */
+export interface WorkerLimitsConfig extends Pick<LimitsConfig, 'trashRetentionDays'> {
+  /** Entries of the audit log older than this are removed. */
+  readonly auditRetentionDays: number;
+}
+
 export interface WorkerConfig {
   readonly runtime: RuntimeConfig;
-  readonly limits: Pick<LimitsConfig, 'trashRetentionDays'>;
+  readonly limits: WorkerLimitsConfig;
   /** The worker retires a signing-key version once the longest-lived token has expired. */
   readonly auth: Pick<AuthConfig, 'accessTokenTtlSeconds'>;
   readonly ocr: OcrConfig;
@@ -183,6 +191,8 @@ export interface WebConfig {
   readonly cookieSecret: string;
   /** Largest file the API accepts (`MAX_UPLOAD_BYTES`). */
   readonly maxUploadBytes: number;
+  /** How long the audit log is kept (`AUDIT_RETENTION_DAYS`), to say so next to it. */
+  readonly auditRetentionDays: number;
   /** Origin of the member portal, e.g. `https://scanova.example.org`. */
   readonly siteOrigin: string;
   /** Origin of the admin console; null when it is not served (no admin host). */

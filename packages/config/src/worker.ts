@@ -2,6 +2,7 @@ import { parseAiConfig } from './ai.js';
 import { parseDatabaseConfig } from './database.js';
 import { readEnvSource, type EnvSource, type EnvSourceOptions } from './env-source.js';
 import {
+  auditShape,
   caShape,
   keyNamesShape,
   kmsShape,
@@ -25,6 +26,7 @@ const workerShape = {
   ...kmsShape,
   ...keyNamesShape,
   ...rotationShape,
+  ...auditShape,
   TRASH_RETENTION_DAYS: envInt(0, 3650).default(30),
   ACCESS_TOKEN_TTL_SECONDS: envInt(30, 86_400).default(600),
   WORKER_OCR_CONCURRENCY: envInt(1, 16).default(1),
@@ -43,7 +45,10 @@ export function parseWorkerConfig(source: EnvSource): WorkerConfig {
   const env = parseEnvWith('worker', workerShape, source);
   return {
     runtime: toRuntime(env),
-    limits: { trashRetentionDays: env.TRASH_RETENTION_DAYS },
+    limits: {
+      trashRetentionDays: env.TRASH_RETENTION_DAYS,
+      auditRetentionDays: env.AUDIT_RETENTION_DAYS,
+    },
     auth: { accessTokenTtlSeconds: env.ACCESS_TOKEN_TTL_SECONDS },
     ocr: {
       concurrency: env.WORKER_OCR_CONCURRENCY,

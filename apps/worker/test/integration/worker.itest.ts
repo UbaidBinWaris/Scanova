@@ -54,7 +54,7 @@ const pg = (target: 'main' | 'keys'): ReturnType<typeof buildPostgresConfig> =>
 const scratch = mkdtempSync(join(tmpdir(), 'scanova-worker-it-'));
 const config: WorkerConfig = {
   runtime: { nodeEnv: 'test', logLevel: 'fatal' },
-  limits: { trashRetentionDays: 30 },
+  limits: { trashRetentionDays: 30, auditRetentionDays: 365 },
   auth: { accessTokenTtlSeconds: 600 },
   ocr: { concurrency: 1, languages: 'eng', tmpDir: join(scratch, 'ocr') },
   database: pg('main'),
@@ -75,7 +75,13 @@ const config: WorkerConfig = {
     secretId: state.openbao.worker.secretId,
   },
   keys: state.openbao.keys,
-  rotation: { userTypeKeyDays: 90, userKeyDays: 180, jwtKeyDays: 30, rewrapBatchSize: 2 },
+  rotation: {
+    userTypeKeyDays: 90,
+    userKeyDays: 180,
+    jwtKeyDays: 30,
+    trimAfterDays: 14,
+    rewrapBatchSize: 2,
+  },
   ai: { provider: 'none' },
 };
 
@@ -797,6 +803,28 @@ describe('accounts whose purge job was lost', () => {
     expect(await purge.purgeUser(doomed.id)).toBe(true);
     expect(await database.user.findUnique({ where: { id: doomed.dbId } })).toBeNull();
     expect(await database.user.findUnique({ where: { id: alive.dbId } })).not.toBeNull();
+  });
+});
+
+describe('the audit log', () => {
+  it('forgets what is older than its retention, in portions, and keeps the rest', async () => {
+    const user = await seedUser();
+    const event = (
+      days: number,
+    ): { actorId: number; action: string; payloadEnc: Buffer<ArrayBuffer>; createdAt: Date } => ({
+      actorId: user.dbId,
+      action: 'LOGIN_SUCCEEDED',
+      payloadEnc: Buffer.alloc(1),
+      createdAt: new Date(Date.now() - days * DAY_MS),
+    });
+    await database.auditEvent.createMany({
+      data: [...Array.from({ length: 2100 }, () => event(366)), event(364), event(0)],
+    });
+    expect(await worker.get(PurgeService).removeOldAuditEvents()).toBeGreaterThanOrEqual(2100);
+    const left = await database.auditEvent.findMany({ where: { actorId: user.dbId } });
+    expect(left).toHaveLength(2);
+    expect(left.every((row) => row.createdAt.getTime() > Date.now() - 365 * DAY_MS)).toBe(true);
+    expect(await worker.get(PurgeService).removeOldAuditEvents()).toBe(0);
   });
 });
 

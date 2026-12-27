@@ -83,7 +83,13 @@ export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
       secretId: state.openbao.api.secretId,
     },
     keys: state.openbao.keys,
-    rotation: { userTypeKeyDays: 90, userKeyDays: 180, jwtKeyDays: 30, rewrapBatchSize: 3 },
+    rotation: {
+      userTypeKeyDays: 90,
+      userKeyDays: 180,
+      jwtKeyDays: 30,
+      trimAfterDays: 14,
+      rewrapBatchSize: 3,
+    },
     ...overrides,
   };
 }

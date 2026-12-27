@@ -338,10 +338,14 @@ step_services() {
 	s3_external || wait_healthy garage 120
 
 	# The bundled instance: nobody but the superuser enters the maintenance
-	# databases, so a role sees only the database it was provisioned for.
+	# databases, so a role sees only the database it was provisioned for. The query
+	# statistics are kept there too: out of the applications' reach, and out of the
+	# dumps that backup.sh makes of the applications' databases.
 	pg_super -d postgres <<'SQL'
+SET client_min_messages = warning;
 REVOKE ALL ON DATABASE postgres FROM PUBLIC;
 REVOKE ALL ON DATABASE template1 FROM PUBLIC;
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 SQL
 
 	provision_database "$(env_require POSTGRES_DB)" \
@@ -448,14 +452,15 @@ ensure_approle_file() { # ROLE POLICY FILE
 revoke_stray_root_tokens() {
 	local own accessor
 	own="$(bao_root token lookup -format=json | jq -r .data.accessor)"
-	while IFS= read -r accessor; do
+	# The list comes in on 3: the `bao` calls in the loop would read it empty on 0.
+	while IFS= read -r accessor <&3; do
 		[[ -n "$accessor" && "$accessor" != "$own" ]] || continue
 		if bao_root token lookup -format=json -accessor "$accessor" 2>/dev/null |
 			jq -e '.data.policies | index("root")' >/dev/null; then
 			bao_root token revoke -accessor "$accessor" >/dev/null
 			changed "revoked a stray root token"
 		fi
-	done < <(bao_root list -format=json auth/token/accessors 2>/dev/null | jq -r '.[]')
+	done 3< <(bao_root list -format=json auth/token/accessors 2>/dev/null | jq -r '.[]')
 }
 
 configure_openbao() {

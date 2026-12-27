@@ -35,7 +35,13 @@ const migratorConfig = buildPostgresConfig({
   tls,
 });
 
-const ROTATION = { userTypeKeyDays: 90, userKeyDays: 180, jwtKeyDays: 30, rewrapBatchSize: 2 };
+const ROTATION = {
+  userTypeKeyDays: 90,
+  userKeyDays: 180,
+  jwtKeyDays: 30,
+  trimAfterDays: 14,
+  rewrapBatchSize: 2,
+};
 const DAY_MS = 86_400_000;
 
 /** Direct view of the key database, for assertions only. */
@@ -818,6 +824,87 @@ describe('token-signing key rotation', () => {
     const after = await vault.getKeyInfo(names.jwt);
     expect(after.minDecryptionVersion).toBe(2);
     expect(after.versions.map((version) => version.version)).toEqual([2]);
+  });
+});
+
+describe('deleting old master-key versions from the vault', () => {
+  const later = (clock: { now: Date }, days: number): void => {
+    clock.now = new Date(clock.now.getTime() + days * DAY_MS);
+  };
+
+  it('waits for the delay, then deletes what the rotation replaced and nothing else', async () => {
+    const { api, worker, vault, names, clock, fresh } = world();
+    const userId = randomUUID();
+    await api.provisionUser(userId, 'MEMBER');
+    const old = (await inspect.userKey.findFirstOrThrow({ where: { userId } })).wrappedKey!;
+    const before = await snapshot(api, userId, []);
+    // Nothing was ever rotated: nothing to delete, however much time passes.
+    later(clock, 100);
+    expect(await worker.rotation.trim()).toEqual([]);
+
+    const member = await api.rotation.request({
+      scope: 'USER_TYPE_MASTER',
+      userType: 'MEMBER',
+      trigger: 'MANUAL',
+    });
+    const signing = await api.rotation.request({ scope: 'JWT_SIGNING', trigger: 'MANUAL' });
+    expect((await worker.rotation.run(member.id)).run.state).toBe('COMPLETED');
+    expect((await worker.rotation.run(signing.id)).state).toBe('WAITING');
+    clock.now = new Date(clock.now.getTime() + 721_000);
+    expect((await worker.rotation.run(signing.id)).run.state).toBe('COMPLETED');
+
+    later(clock, 13);
+    expect(await worker.rotation.trim()).toEqual([]);
+    expect((await vault.getKeyInfo(names.userTypeMember)).minAvailableVersion).toBe(1);
+
+    later(clock, 1);
+    // The API's vault policy cannot delete a version, whoever asks for it.
+    expect(await api.rotation.trim()).toEqual([
+      { keyName: names.userTypeMember, version: 2, outcome: 'NOT_ALLOWED' },
+      { keyName: names.jwt, version: 2, outcome: 'NOT_ALLOWED' },
+    ]);
+    expect(await worker.rotation.trim()).toEqual([
+      { keyName: names.userTypeMember, version: 2, outcome: 'TRIMMED' },
+      { keyName: names.jwt, version: 2, outcome: 'TRIMMED' },
+    ]);
+    expect(await worker.rotation.trim()).toEqual([]);
+    expect((await vault.getKeyInfo(names.userTypeAdmin)).minAvailableVersion).toBe(1);
+
+    // An old copy of the key database is worthless even to someone who may reconfigure the vault…
+    expect(await codeOf(vault.setMinDecryptionVersion(names.userTypeMember, 1))).toBe('REJECTED');
+    expect(await codeOf(vault.decrypt(names.userTypeMember, old, userId))).toBe('REJECTED');
+    // …and everything that is still there opens as before, also in a new process.
+    expect(await snapshot(fresh('api'), userId, [])).toEqual(before);
+  });
+
+  it('never deletes a version a user key is still wrapped under', async () => {
+    const { api, worker, vault, names, clock } = world();
+    const run = await api.rotation.request({
+      scope: 'USER_TYPE_MASTER',
+      userType: 'MEMBER',
+      trigger: 'MANUAL',
+    });
+    const straggler = randomUUID();
+    const wrapped = await vault.encrypt(names.userTypeMember, randomBytes(32), straggler);
+    expect((await worker.rotation.run(run.id)).run.state).toBe('COMPLETED');
+    // Cannot happen in normal operation; a hand-edited or half-restored database could look so.
+    await inspect.userKey.create({
+      data: {
+        userId: straggler,
+        version: 1,
+        wrappedKey: wrapped,
+        masterKeyName: names.userTypeMember,
+        masterKeyVersion: 1,
+      },
+    });
+    later(clock, 30);
+    expect(await worker.rotation.trim()).toEqual([
+      { keyName: names.userTypeMember, version: 2, outcome: 'STILL_IN_USE' },
+    ]);
+    expect((await vault.getKeyInfo(names.userTypeMember)).minAvailableVersion).toBe(1);
+    // Opened up again by hand, the version is still there to rescue the key with.
+    await vault.setMinDecryptionVersion(names.userTypeMember, 1);
+    expect(await vault.decrypt(names.userTypeMember, wrapped, straggler)).toHaveLength(32);
   });
 });
 

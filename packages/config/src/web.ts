@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { readEnvSource, type EnvSource, type EnvSourceOptions } from './env-source.js';
 import { ConfigError, type ConfigIssue } from './errors.js';
-import { runtimeShape, toRuntime } from './fragments.js';
+import { auditShape, runtimeShape, toRuntime } from './fragments.js';
 import { envInt, envSecret, envString, parseEnvWith } from './parse.js';
 import { hostOrigin, parseOrigin, portalAddress, portalShape } from './portal-origin.js';
 import type { WebConfig } from './sections.js';
@@ -17,6 +17,7 @@ const webShape = {
   WEB_COOKIE_SECRET: envSecret(32),
   /** The API's own limit, so the browser can refuse a larger file before sending it. */
   MAX_UPLOAD_BYTES: envInt(1).default(104_857_600),
+  ...auditShape,
   ...portalShape,
   /** Explicit origin (development). Empty: derived from SCANOVA_ADMIN_HOST. */
   WEB_ADMIN_ORIGIN: optionalString,
@@ -60,6 +61,7 @@ export function parseWebConfig(source: EnvSource): WebConfig {
     serviceToken: env.WEB_SERVICE_TOKEN,
     cookieSecret: env.WEB_COOKIE_SECRET,
     maxUploadBytes: env.MAX_UPLOAD_BYTES,
+    auditRetentionDays: env.AUDIT_RETENTION_DAYS,
     siteOrigin,
     adminOrigin,
   };

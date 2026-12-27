@@ -19634,6 +19634,11 @@
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
                               },
+                              "minAvailableVersion": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
                               "latestVersionCreatedAt": {
                                 "type": "string",
                                 "format": "date-time",
@@ -19658,6 +19663,7 @@
                               "purpose",
                               "latestVersion",
                               "minDecryptionVersion",
+                              "minAvailableVersion",
                               "latestVersionCreatedAt",
                               "ageDays",
                               "rotationDue",

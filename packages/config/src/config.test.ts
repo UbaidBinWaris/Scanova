@@ -118,6 +118,18 @@ describe('per-process loaders', () => {
       languages: 'eng',
       tmpDir: '/run/scanova-tmp',
     });
+    // What the daily clean-up leaves alone, until told otherwise.
+    expect(config.limits).toEqual({ trashRetentionDays: 30, auditRetentionDays: 365 });
+    expect(config.rotation.trimAfterDays).toBe(14);
+  });
+
+  it('refuses to forget who did what within a month', () => {
+    const daysOf = (value: string): number =>
+      parseWorkerConfig(source({ ...SHARED, ...WORKER_ONLY, AUDIT_RETENTION_DAYS: value })).limits
+        .auditRetentionDays;
+    expect(daysOf('30')).toBe(30);
+    expect(() => daysOf('29')).toThrow(ConfigError);
+    expect(() => daysOf('0')).toThrow(ConfigError);
   });
 
   it('does not require the worker secrets for the API', () => {
